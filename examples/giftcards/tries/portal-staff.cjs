@@ -42,6 +42,21 @@ require('./people.cjs')(({ trial }) => [
     await card.getByRole('button', { name: 'Cambiar el nombre' }).click(); await staff.write('Nombre nuevo', name + ' grande'); await staff.click('Cambiarlo'); await staff.see(name + ' grande');
     await bruno.go('/historial'); await bruno.see(`Corrigió el valor de ${name}: $ 1.400 → $ 1.500. Faltaban cien`);
   }),
+  trial('an account is seen whole before it is verified, and one is loaded for a merchant', async person => {
+    const staff = await person('equipo@example.com'), hugo = await person('hugo@example.com');
+    await staff.go('/plataforma/comercios?ver=waiting'); await staff.follow('Librería del Puerto');
+    await staff.see(/Banco del Sur, ARS, termina en 5201/); await staff.click('Ver los datos'); await staff.see('2850590940090418135201'); await staff.see('No es la razón social'); await staff.see('Ver la constancia'); await staff.picture('staff-bank');
+    await staff.click('Rechazarla'); await staff.write('Por qué no sirve', 'El titular tiene que ser la empresa'); await staff.click('Rechazarla'); await staff.see('Rechazada: El titular tiene que ser la empresa');
+    await staff.click('Cargarle una cuenta'); await staff.write('Banco', 'Banco del Norte'); await staff.write('CBU o CVU', '2850590940090418135201'); await staff.click('Cargarla ya verificada'); await staff.wronged(); await staff.picture('staff-bank-load');
+    await staff.write('CUIT o CUIL del titular', '30-71234567-1'); await staff.click('Cargarla ya verificada'); await staff.see(/Banco del Norte, ARS, termina en 5201/);
+    await hugo.go('/banco'); await hugo.see('La cargamos nosotros, con los datos que nos mandaste.');
+    await hugo.go('/historial'); await hugo.see('Abrió los datos de la cuenta de Banco del Sur terminada en 5201');
+  }),
+  trial('who is billed in each country is loaded', async person => {
+    const staff = await person('equipo@example.com'), chile = staff.page.locator('article', { hasText: 'Chile' });
+    await staff.go('/plataforma/facturacion'); await staff.see('210000000018');
+    await chile.getByRole('button').first().click(); await staff.click('Guardarla'); await staff.wronged(); await staff.write('Razón social', 'Regalos Chile SpA'); await staff.write('Número fiscal', '76.123.456-7'); await staff.write('Domicilio', 'Providencia 100, Santiago'); await staff.click('Guardarla'); await chile.getByText('Regalos Chile SpA').waitFor(); await staff.picture('staff-billed');
+  }),
   trial('an agreement with decimals, on a phone', async person => {
     const staff = await person('equipo@example.com', phone), { n } = await merchant(staff, person, 'Kiosco ' + Date.now());
     await staff.page.locator('.screen').waitFor(); await staff.picture('staff-file-phone'); await staff.click('Revisarlo y confirmarlo'); await staff.write('Comisión de gift cards (%)', '120'); await staff.click('Confirmar el acuerdo'); await staff.wronged();

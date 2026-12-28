@@ -1,7 +1,9 @@
 -- All that there is of a merchant, for those who run the platform, and what they do to it.
 module Dossier (dossier, clientMark, deeds) where
 
+import Accounts (bankInputs, picking)
 import Api
+import Banks (bankCountries)
 import Data.Maybe (isJust)
 import qualified Data.String as S
 import Desk
@@ -74,9 +76,13 @@ dossier m n section' = case m.client of
              , div [class_ "pair"] [chosen Wrote f "every" "Se liquida" "" [("Month", "Cada mes"), ("Fortnight", "Cada quincena"), ("Week", "Cada semana")], t "days" "Plazo de pago, en días" "" [attribute "inputmode" "numeric"]] ]
         ++ [ section [] ([h2 [] [text "Cuentas bancarias"]] ++ (if null c.banks then [p [class_ "hint"] [text "No cargó ninguna."]] else concat
                [ [div [class_ "row"] ([text (b.bank ++ ", " ++ b.currency ++ ", termina en " ++ b.ending ++ ", de " ++ b.holder)] ++ [mark "warn" "Otro titular" | b.otherHolder] ++ [bank b]
-                   ++ (if b.status == ToVerify then [quick m (Judge b.id) "Está bien", small' (Open (Just (b.id, "bank")) [("why", "")]) "Rechazarla"] else []))]
+                   ++ (if opened m b.id "whole" then [] else [small' (Whole b.id) "Ver los datos"]))]
+                   ++ (if not (opened m b.id "whole") then [] else [div [class_ "change"] (once' m.whole (Whole b.id) (either (\w -> [notice "bad" [text w.why]]) (\w -> [wholeOf w]))
+                        ++ [div [class_ "row"] ((if b.status == ToVerify then [does' m (Judge b.id) "Está bien: verificarla", act (Open (Just (b.id, "bank")) [("why", "")]) "Rechazarla"] else []) ++ [act (Open Nothing []) "Cerrar"])])])
                    ++ because m b.id "bank" "Por qué no sirve" "Le llega por mail" (Judge b.id) "Rechazarla"
-               | b <- c.banks ])) ]
+               | b <- c.banks ]) ++ [act (open' "load" [("country", c.client.country), ("holder", pr.legalName)]) "Cargarle una cuenta" | not (isJust m.open)]) ]
+        ++ doing m n "load" Load' "Cargarla ya verificada"
+             (bankInputs Wrote f ("Se le paga en " ++ bankCurrency (f # "country")) bankCountries [] ++ [picking Pick f "proof" "Constancia bancaria" "Opcional, en PDF, JPG o PNG" m.proof, p [class_ "hint"] [text "Reemplaza a la que tenga en esa moneda, y se lo avisamos por mail."]])
         ++ [section [] [h2 [] [text "Contactos"], if null pr.contacts then p [class_ "hint"] [text "No cargó ninguno."] else grid ["Nombre", "Email", "Celular", "Para qué"] [(show x.id, [text x.name, text x.email, text x.phone, text x.about]) | x <- pr.contacts]]]
         ++ [section [] [h2 [] [text "Sucursales"], if null c.branches then p [class_ "hint"] [text "No cargó ninguna."] else grid ["Nombre", "Dirección", "Teléfono", "Estado"] [(show b.id, [text b.name, text (S.intercalate ", " [x | x <- [b.address, b.city], x /= ""]), text b.phone, if b.active then mark "good" "Activa" else mark "" "Inactiva"]) | b <- c.branches]]]
         ++ [ section [] [h2 [] [text "Qué puede hacer"], div [class_ "row"] [span [] [text "Claves para la API: "], if c.keysOn then mark "good" "Habilitadas" else mark "" "Apagadas", quick m (Do (SetKeys (not c.keysOn))) (if c.keysOn then "Apagarlas" else "Habilitarlas")]

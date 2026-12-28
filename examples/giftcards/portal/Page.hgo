@@ -206,7 +206,7 @@ look m = div []
             ++ [select [aria "label" "Comercio", class_ "store", value (maybe "" (show . (.id)) me.merchant), onInput Change] [option [value (show n)] [text name'] | (n, name') <- me.others] | length me.others > 1]
             ++ [p [class_ "store"] [text s.name] | Just s <- [me.merchant], length me.others <= 1]
             ++ concat [group name' items | (name', items) <- maybe [] (\seat -> groups (Env {server = noServer, person = me, seat})) me.merchant, not (null items)]
-            ++ (if me.staff then group "Plataforma" [(["plataforma"], "Lo que espera"), (["plataforma", "comercios"], "Comercios"), (["plataforma", "publicaciones"], "Publicaciones"), (["plataforma", "liquidaciones"], "Liquidaciones"), (["plataforma", "correos"], "Correos"), (["plataforma", "equipo"], "Equipo"), (["plataforma", "historial"], "Historial")] else [])
+            ++ (if me.staff then group "Plataforma" [(["plataforma"], "Lo que espera"), (["plataforma", "comercios"], "Comercios"), (["plataforma", "publicaciones"], "Publicaciones"), (["plataforma", "liquidaciones"], "Liquidaciones"), (["plataforma", "facturacion"], "A quién se factura"), (["plataforma", "correos"], "Correos"), (["plataforma", "equipo"], "Equipo"), (["plataforma", "historial"], "Historial")] else [])
             ++ [div [class_ "me"] [span [] [text me.name], span [class_ "hint"] [text (maybe "" (roleName' . (.role)) me.merchant)], small' Leave "Salir"]])
       , main_ [class_ "sheet"]
           ([notice "bad" [strong [] [text "Tu cuenta está suspendida. "], text s.statusNote] | Just s <- [me.merchant], s.status == Suspended]

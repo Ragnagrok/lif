@@ -1,6 +1,6 @@
 -- The accounts where a merchant is paid: what is asked for is what the banks of
 -- each country use, and afterwards only the end of the number is seen.
-module Accounts (Model, Msg, start, update, view) where
+module Accounts (Model, Msg, start, update, view, bankInputs, bankOf, picking) where
 
 import Api
 import Banks
@@ -49,7 +49,7 @@ update env msg m = case msg of
   Picked (Left why) -> (m {form = f {wrong = Just (Wrong {field = "proof", why})}}, [], Quiet)
   Picked (Right u) -> (m {proof = Just u}, [], Quiet)
   Send | f.sending -> (m, [], Quiet)
-       | otherwise -> (m {form = sent f}, [ask env.server portal.addBank (NewBank {country = f # "country", holder = f # "holder", bank = f # "bank", details = [(d.key, f # d.key) | d <- detailsOf (f # "country")], proof = m.proof}) Sent], Quiet)
+       | otherwise -> (m {form = sent f}, [ask env.server portal.addBank (bankOf f m.proof) Sent], Quiet)
   Sent r -> case answered r f of
     Right () -> (m {open = False, form = blank}, load env, Say "Cuenta guardada: la verificamos y te avisamos")
     Left f' -> (m {form = f'}, toWrong f', Quiet)
@@ -72,16 +72,12 @@ view env m = screen "Datos bancarios" [main' (Open Nothing) (case m.banks of { G
     f = m.form
     mine = may env EditBank
     land = f # "country"
-    t k title' hint = typed Wrote f k title' hint []
     local = land `elem` ["AR", "MX", "UY", "CO", "PE", "US"]
     loading = form [onSubmit Send, novalidate True, class_ "change"]
-      ([chosen Wrote f "country" "País del banco" (if local then "Se te paga en " ++ bankCurrency land ++ ", la moneda de ese país" else "Vas a recibir una transferencia internacional desde Estados Unidos, en dólares") [(k, name) | (k, name) <- bankCountries, maybe True (== bankCurrency k) m.currency]
-       , div [class_ "pair"] [t "holder" "Titular" "Como figura en el banco", t "bank" "Banco" ""]]
-        ++ [notice "warn" [text "El titular no coincide con tu razón social: se puede, y la revisamos con más cuidado. Si podés, adjuntá la constancia."] | m.legal /= "", f # "holder" /= "", S.toLower (S.strip (f # "holder")) /= S.toLower m.legal]
-        ++ map detail (detailsOf land)
-        ++ [ labelled f "proof" "Constancia bancaria" "Opcional, en PDF, JPG o PNG: ayuda a que la verifiquemos más rápido" (div [class_ "row"] (button [type_ "button", id_ "proof", onClick Pick] [text (if isJust m.proof then "Cambiar el archivo" else "Elegir un archivo")] : [text u.name | Just u <- [m.proof]]))
+      (bankInputs Wrote f (if local then "Se te paga en " ++ bankCurrency land ++ ", la moneda de ese país" else "Vas a recibir una transferencia internacional desde Estados Unidos, en dólares") [(k, name) | (k, name) <- bankCountries, maybe True (== bankCurrency k) m.currency]
+         [notice "warn" [text "El titular no coincide con tu razón social: se puede, y la revisamos con más cuidado. Si podés, adjuntá la constancia."] | m.legal /= "", f # "holder" /= "", S.toLower (S.strip (f # "holder")) /= S.toLower m.legal]
+        ++ [ picking Pick f "proof" "Constancia bancaria" "Opcional, en PDF, JPG o PNG: ayuda a que la verifiquemos más rápido" m.proof
            , p [class_ "hint"] [text "Revisá bien los números: después de guardar sólo se ve el final."], ending f "Guardar" [act Shut "Cancelar"] ])
-    detail d = if null d.oneOf' then typed Wrote f d.key d.name d.hint [attribute "autocomplete" "off"] else chosen Wrote f d.key d.name d.hint (("", "Elegí uno") : [(x, x) | x <- d.oneOf'])
     account bs b = article [class_ "lot", keyed (show b.id)]
       ([header [] [h3 [] [text (b.bank ++ " •••• " ++ b.ending)], state b.status, span [class_ "hint"] [text (b.currency ++ ", de " ++ b.holder)]]]
         ++ [p [class_ "hint"] [text "La cargamos nosotros, con los datos que nos mandaste."] | b.byStaff]
@@ -98,3 +94,17 @@ view env m = screen "Datos bancarios" [main' (Open Nothing) (case m.banks of { G
       BankRejected -> mark "bad" "Rechazada"
       BankReplaced -> mark "" "Reemplazada"
       Withdrawn -> mark "" "Retirada"
+
+-- The form of an account, as its country asks for it: also who runs the platform loads one.
+bankInputs :: Writer msg -> Form -> String -> [(String, String)] -> [Html msg] -> [Html msg]
+bankInputs w f hint lands said =
+  [chosen w f "country" "País del banco" hint lands, div [class_ "pair"] [typed w f "holder" "Titular" "Como figura en el banco" [], typed w f "bank" "Banco" "" []]] ++ said ++ map detail (detailsOf (f # "country"))
+  where detail d = if null d.oneOf' then typed w f d.key d.name d.hint [attribute "autocomplete" "off"] else chosen w f d.key d.name d.hint (("", "Elegí uno") : [(x, x) | x <- d.oneOf'])
+
+bankOf :: Form -> Maybe Upload -> NewBank
+bankOf f proof = NewBank {country = f # "country", holder = f # "holder", bank = f # "bank", details = [(d.key, f # d.key) | d <- detailsOf (f # "country")], proof}
+
+-- A file that goes with a form.
+picking :: msg -> Form -> String -> String -> String -> Maybe Upload -> Html msg
+picking pick f name' title' hint chosen' = labelled f name' title' hint
+  (div [class_ "row"] (button [type_ "button", id_ name', onClick pick] [text (if isJust chosen' then "Cambiar el archivo" else "Elegir un archivo")] : [text u.name | Just u <- [chosen']]))

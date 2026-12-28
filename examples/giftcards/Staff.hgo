@@ -150,6 +150,9 @@ newClient set inviteCode t w c = do
   needs "name" "Falta el nombre del comercio" (S.strip c.name /= "")
   land <- orWrong "Elegí el país" (pure (country c.country))
   needs "kinds" "Elegí al menos uno" (c.kinds /= [])
+  -- what was made and had no answer is not made twice
+  same <- selectOne (do { x <- from merchants; where_ (x.name .== val (S.strip c.name) .&& x.email .== val (S.toLower (S.strip c.email)) .&& x.status ./= tag Closed); pure (col x.id) })
+  needs "name" "Ya hay un comercio con ese nombre y ese email" (isNothing same)
   now <- moment
   m@(MerchantsId n) <- insertGet (Merchants
     { id = fresh, name = val (S.strip c.name), country = val land.code, currency = val land.currency, zone = val land.zone, vat = val Nothing

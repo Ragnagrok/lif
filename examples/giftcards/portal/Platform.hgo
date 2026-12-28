@@ -39,6 +39,8 @@ view m = case m.which of
     ++ [searching m "Comercio o referencia" [("", "Todas"), ("toPay", "Para pagar"), ("late", "Vencidas"), (show Invoiced, "Con factura para aprobar"), ("issue", "Con reclamo"), (show Pending, "Esperan la factura"), (show Paid, "Pagadas"), (show Rejected, "Anuladas")]]
     ++ once' m.payouts Again (\l -> if null l.rows then [empty' "No hay ninguna así." []] else map (payout m) l.rows ++ [pager 30 m.page' l.count To]))
   Mails -> screen "Correos enviados" [act Again "Actualizar"] (searching m "Email o asunto" [] : once' m.mails Again (\l -> if null l.rows then [empty' "No hay ninguno así." []] else mails l.rows ++ [pager 30 m.page' l.count To]))
+  Billed -> screen "A quién se factura" [] (trouble m : p [class_ "lead"] [text "La empresa a la que los comercios de cada país hacen la factura de sus vouchers. Si un país no tiene, es la internacional."]
+    : once' m.companies Again (\cs -> [bill i land name (find (\c -> c.country == land) cs) | (i, (land, name)) <- zip [1 ..] (("", "Internacional") : [(c.code, c.name) | c <- countries])]))
   Team -> screen "Equipo de la plataforma" [main' (Open (Just (0, "join")) [("name", ""), ("email", "")]) "Sumar a alguien" | not (isJust m.open)] (trouble m
     : doing m 0 "join" Join' "Sumarlo" [div [class_ "pair"] [t "name" "Nombre" "" [], t "email" "Email" "Si ya tiene cuenta entra con ella; si no, le llega una invitación" [type_ "email"]]]
     ++ once' m.team Again (\cs ->
@@ -49,6 +51,11 @@ view m = case m.which of
     f = m.form
     t = typed Wrote f
     goesTo path' which' = (at ["plataforma", path']) {query = [("ver", which') | which' /= ""]}
+    bill i land title' found = article [class_ "lot", keyed title']
+      ([header [] [h3 [] [text title'], if isJust found then nothing else mark (if land == "" then "warn" else "") "Sin cargar"]]
+        ++ (case found of { Just c | not (opened m i "bill") -> [facts [("Razón social", text c.name), (c.taxName, text c.taxId), ("Domicilio", text c.address)]]; _ -> [] })
+        ++ [div [class_ "row"] [small' (Open (Just (i, "bill")) ([("name", maybe "" (.name) found), ("country", land), ("taxName", maybe (maybe "Tax ID" (.tax) (country land)) (.taxName) found)] ++ [(k, v) | Just c <- [found], (k, v) <- [("taxId", c.taxId), ("address", c.address)]])) (if isJust found then "Cambiarla" else "Cargarla")] | not (isJust m.open)]
+        ++ doing m i "bill" Bill "Guardarla" [t "name" "Razón social" "" [], div [class_ "pair"] [t "taxName" "Cómo se llama su número fiscal" "RUT, CUIT, EIN" [], t "taxId" "Número fiscal" "" []], t "address" "Domicilio" "" []])
     pub (store, x) = article [class_ "lot", keyed (show x.id)]
       ([ header [] [h3 [] [text (store ++ ": " ++ x.name)], slip x.kind, if x.status == InReview then mark "warn" "Para revisar" else if x.seen == "" then nothing else mark "good" x.seen]
        , div [] [p [] [text x'] | x' <- [x.short, x.long], x' /= ""], ul [] [li [] [text (withOffer q.name q.offer)] | q <- x.products], div [class_ "thumbs"] [picture ph.file "" | ph <- x.photos], details [] [summary [] [text "Condiciones de uso"], termsOf x.termsText]

@@ -153,6 +153,7 @@ theFirstAdminAcceptsTheTerms = onDatabase migrations $ \db -> do
       come terms = Accept {token = "a-token", password = "secreto123", terms}
   bad <- transaction db (new "eva")
   n <- does db (new "eva@example.com")
+  twice <- transaction db (new "eva@example.com")
   asked <- always db (invitation set "a-token")
   no <- transaction db (accept "hash" False (come False))
   user <- does db (accept "hash" False (come True))
@@ -160,7 +161,7 @@ theFirstAdminAcceptsTheTerms = onDatabase migrations $ \db -> do
   page <- file db s
   again <- transaction db (accept "hash" False (come True))
   let theirs = number s == n && page.terms
-  pure (conjoin [why bad === "Ese email no es válido", ((\i -> (i.store, i.role, i.known, i.terms)) <$> asked) === Just ("Nueva", "Administrador", False, True), why (() <$ no) === "Para seguir hay que aceptar los Términos y Condiciones", property theirs, property (why (() <$ again) /= "")])
+  pure (conjoin [why bad === "Ese email no es válido", either (.why) show twice === "Ya hay un comercio con ese nombre y ese email", ((\i -> (i.store, i.role, i.known, i.terms)) <$> asked) === Just ("Nueva", "Administrador", False, True), why (() <$ no) === "Para seguir hay que aceptar los Términos y Condiciones", property theirs, property (why (() <$ again) /= "")])
 
 whoRunsThePlatform :: Property
 whoRunsThePlatform = onDatabase migrations $ \db -> do
