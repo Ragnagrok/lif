@@ -261,11 +261,15 @@ agree set merchant a = do
       when (status == Invoiced) $
         tell merchant [Admin, Accounting] ("Cambió el neto de la " ++ formattedPayout number) ("Cambió tu acuerdo comercial: hacé una factura nueva por el neto, " ++ shown (minus gross commission) ++ ".\n\n" ++ link set n)
 
+-- Paid, and nobody has said a word.
+unanswered :: Tx e [PayoutsId]
+unanswered = select (do { p <- from payouts; where_ (p.status .== tag Paid .&& isNull p.receivedAt .&& not_ p.issueOpen); pure (col p.id) })
+
 -- Ten working days with no word is a yes, and at the fifth we ask again.
-assume :: Settings -> Tx e ()
-assume set = do
+assume :: Settings -> PayoutsId -> Tx e ()
+assume set payout = do
   now <- moment
-  open <- select (do { p <- from payouts; m <- from merchants; where_ (m.id .== p.merchantId .&& p.status .== tag Paid .&& isNull p.receivedAt .&& not_ p.issueOpen); pure ((,,,,,) <$> col p.id <*> col p.merchantId <*> col p.number <*> col p.assumedFrom <*> col p.reminded <*> col m.zone) })
+  open <- selectOne (do { p <- from payouts; m <- from merchants; where_ (p.id .== val payout .&& m.id .== p.merchantId .&& p.status .== tag Paid .&& isNull p.receivedAt .&& not_ p.issueOpen); pure ((,,,,,) <$> col p.id <*> col p.merchantId <*> col p.number <*> col p.assumedFrom <*> col p.reminded <*> col m.zone) })
   forM_ open $ \(PayoutsId n, merchant, number, from', reminded, zone) -> forM_ from' $ \t -> do
     let today = dayAt zone now
         paidOn = dayAt zone t

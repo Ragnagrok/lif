@@ -92,6 +92,37 @@ transaction. What is known to be missing: only five types of column; a migration
 those there are is only seen when it runs; what cannot be in a transaction (`create index concurrently`); an update does not
 check that a model's translation was used.
 
+## Work on everything is a job for each
+
+A transaction that reads what everybody writes is undone by any of them. `tries/Money.hgo` found it: one that looked for the payments
+to take as received, of all the merchants, met those who were selling two hundred times, and gave up. So what is planned for a day only
+writes a job for each merchant and each payout, with the hour it was planned for, and each job is a small transaction.
+
+A job of `doing` is done and crossed out in one transaction: once. One of `telling` goes outside, and is done once at least, with the
+same number each time.
+
+## A key belongs to what is done, and not to the try
+
+`once` is worth what its key is. The portal made one for each request: a till that lost the answer of a partial redemption, and pressed
+again, would have redeemed twice. The key is made when the person starts, by chance, and is forgotten when an answer comes.
+
+## What the example showed (2026-12-28)
+
+| | |
+| --- | --- |
+| `tries/Money.hgo`: 12 merchants at once, 1200 sales, periods closed, invoices, payments, rejections and changes of commission in any order | every sum is right after each, and what was agreed does not change |
+| The same with a mistake planted (a due that a rejection forgets, a commission that is not made again, a day less of waiting) | the three are found |
+| `tries/Till.hgo`, `tries/Web.hgo` | 25 and 33 checks pass |
+| `tries/portal.cjs`: eleven people at once, one with a network that loses an answer | eleven pass |
+| The worker away for two days | what was planned is done, and nothing twice |
+
+What it found wrong, in what was thought finished: a right password counted against the limit of wrong ones; a file that said it was a
+PDF and was not; two purchases with one reference, made of the clock; a chart that failed because Postgres takes two equal parameters for
+different ones; and several mistakes of Hago's compiler, corrected there.
+
+What is known to be missing: the page weighs 3 MB, compressed, the first time; nobody has measured it with many merchants, or against
+the same in Laravel Go; the durable `Flow` is not written: jobs were enough here.
+
 ## The example: a platform of gift cards
 
 Stores sell gift cards, vouchers and discounts through channels, and redeem them at the counter.
@@ -100,4 +131,4 @@ Stores sell gift cards, vouchers and discounts through channels, and redeem them
 2. **Lots.** Extend, shorten, replace, annul; reserve and sell; alerts of stock; import and export of sheets.
 3. **Money.** Commission kept at the sale; payouts by period, currency and kind; invoices, reopening, receipt after ten working days.
 4. **Outside.** Channels, coupons in a shop with their webhooks, mail, files.
-5. **Portal.** Sign-up and approval, five roles and their branches, metrics, three languages, in Vef.
+5. **Portal.** Sign-up and approval, five roles and their branches, metrics, in Vef. Its other two languages are not written.

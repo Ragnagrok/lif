@@ -35,7 +35,7 @@ view env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) []
        , div [class_ "row"] [input [id_ "quick", type_ "text", class_ "code", value m.code', onInput Wrote, attribute "autocomplete" "off", attribute "spellcheck" "false"] [], button [type_ "submit", class_ "main"] [text "Buscar"]] ]
    | may env Redeem ]
    ++ once' m.home Again (\h ->
-     [ notice "warn" [p [] [text "Tu cuenta está en revisión. Para aprobarla falta: "], ul [] [li [] [goes ["perfil"] what] | (what, _) <- h.missing]] | not (null h.missing) ]
+     [notice "warn" [p [] [text "Tu cuenta está en revisión. Para aprobarla falta: "], ul [] [li [] [goes ["perfil"] what] | (what, _) <- h.missing]] | not (null h.missing)]
        ++ (if null h.steps then [] else
          [ section [] [h2 [] [text "Primeros pasos"], ol [class_ "steps"] [li [class_ (if st.done then "done" else "")]
              [ div [] [strong [] [text st.title], p [class_ "hint"] [text st.about]]

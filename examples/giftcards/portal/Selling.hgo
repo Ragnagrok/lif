@@ -195,7 +195,7 @@ view :: Env -> Model -> Html Msg
 view env m = case m.which of
   List -> screen "Catálogo" [goesMain ["catalogo", "nuevo"] "Nuevo producto" | may env EditProducts] (once' m.list Again (\ps ->
     if null ps then [empty' "Un producto es lo que alguien compra: una gift card de $ 1.000, una merienda para dos, un 20% off." [goesMain ["catalogo", "nuevo"] "Crear el primero" | may env EditProducts]] else
-      [ section [] [h2 [] [text (snd (kindNames k))], grid ["Producto", "Ofrece", "Quedan", "Vendidos", "Usados", "Estado"] [row p | p <- mine]] | k <- [GiftCard, Voucher, Discount], let mine = [p | p <- ps, kindOf p.offer == k], not (null mine) ]))
+      [section [] [h2 [] [text (snd (kindNames k))], grid ["Producto", "Ofrece", "Quedan", "Vendidos", "Usados", "Estado"] [row p | p <- mine]] | k <- [GiftCard, Voucher, Discount], let mine = [p | p <- ps, kindOf p.offer == k], not (null mine)]))
   New -> screen "Nuevo producto" [] [productForm env m False]
   Edit _ -> screen "Editar producto" [] (inPage (\x -> [productForm env m (x.product.status /= Draft)]))
   Load _ -> screen "Cargar códigos" [] (inPage (\x -> [p [class_ "lead"] [text (withOffer x.product.name (offerText x.product.currency x.product.offer))], lotForm env m x]))
@@ -225,7 +225,7 @@ onePage env m x = screen p'.name
   ([ div [class_ ("ticket flat " ++ kindClass (kindOf p'.offer))]
        [ div [class_ "stub"] [span [class_ "stub-kind"] [text (fst (kindNames (kindOf p'.offer)))], p [class_ "offer"] [text (offerText p'.currency p'.offer)]]
        , div [class_ "body"]
-           [ facts ([("Estado", statusMark p'.status), ("Se usa en", text (if p'.everywhere then "Cualquier país" else S.intercalate ", " [maybe c (.name) (country c) | c <- p'.countries]) )]
+           [ facts ([("Estado", statusMark p'.status), ("Se usa en", text (if p'.everywhere then "Cualquier país" else S.intercalate ", " [maybe c (.name) (country c) | c <- p'.countries]))]
                ++ [("Sucursales", text (if null p'.branches then "Todas" else S.intercalate ", " [b.name | b <- env.seat.branches, b.id `elem` p'.branches]))]
                ++ [("Saldo", text (case u of { Many -> "Se usa de a poco"; Once -> "Se usa de una sola vez" })) | Card _ u <- [p'.offer]]
                ++ [("Pide", text ("Documento (" ++ S.intercalate ", " a.documents ++ ")" ++ (if a.fullName then " y nombre completo" else ""))) | Just a <- [p'.asks]]
@@ -241,13 +241,13 @@ onePage env m x = screen p'.name
     next
       | not edits = []
       | otherwise = case m.asking of
-          Just Ended -> [notice "warn" [p [] [text "Terminar un producto no tiene vuelta: deja de venderse y sus lotes se cierran. Lo que ya se vendió sigue valiendo."], div [class_ "row"] [danger (Set Ended) "Terminarlo", act (Asking Nothing) "Cancelar"]]]
-          Just Draft -> [notice "warn" [p [] [text "Se elimina el borrador, con los códigos que tenga cargados."], div [class_ "row"] [danger Delete "Eliminarlo", act (Asking Nothing) "Cancelar"]]]
-          _ -> [div [class_ "row"] (case p'.status of
-            Draft -> [main' (Set Active) "Activar", act (Asking (Just Draft)) "Eliminar"]
-            Active -> [act (Set Paused) "Poner en pausa", act (Asking (Just Ended)) "Terminar"]
-            Paused -> [main' (Set Active) "Volver a vender", act (Asking (Just Ended)) "Terminar"]
-            Ended -> [])]
+        Just Ended -> [notice "warn" [p [] [text "Terminar un producto no tiene vuelta: deja de venderse y sus lotes se cierran. Lo que ya se vendió sigue valiendo."], div [class_ "row"] [danger (Set Ended) "Terminarlo", act (Asking Nothing) "Cancelar"]]]
+        Just Draft -> [notice "warn" [p [] [text "Se elimina el borrador, con los códigos que tenga cargados."], div [class_ "row"] [danger Delete "Eliminarlo", act (Asking Nothing) "Cancelar"]]]
+        _ -> [div [class_ "row"] (case p'.status of
+          Draft -> [main' (Set Active) "Activar", act (Asking (Just Draft)) "Eliminar"]
+          Active -> [act (Set Paused) "Poner en pausa", act (Asking (Just Ended)) "Terminar"]
+          Paused -> [main' (Set Active) "Volver a vender", act (Asking (Just Ended)) "Terminar"]
+          Ended -> [])]
     lot l = article [keyed (show l.id), class_ (if l.status == Selling then "lot" else "lot closed")]
       ([ header [] [h3 [] [text ("Lote " ++ show l.id)], lotMark l.status, span [class_ "hint"] [text ("Cargado el " ++ dated (S.take 10 l.created))]]
        , facts ([ ("Son", text (case (l.kind, l.units, l.budget, l.shared) of
@@ -258,7 +258,7 @@ onePage env m x = screen p'.name
                       (_, n, _, _) -> plural (fromMaybe 0 n) "código" "códigos"))
                 , ("Vendidos", text (show l.sold ++ ", y " ++ plural l.used "usado" "usados")) ]
                 ++ [("Quedan", text (show n)) | Just n <- [l.free]]
-                ++ [ ("Se canjean", text (if l.place == Here then "En el portal" else "En tu sistema")), ("Vencimiento", text l.expiry) ]
+                ++ [("Se canjean", text (if l.place == Here then "En el portal" else "En tu sistema")), ("Vencimiento", text l.expiry)]
                 ++ [("Se vende hasta", text (dated l.sellUntil)) | l.sellUntil /= ""]
                 ++ [("Reemplaza al", text ("lote " ++ show r)) | Just r <- [l.replaces]] ++ [("Sigue en el", text ("lote " ++ show r)) | Just r <- [l.replacedBy]]
                 ++ [("Nota", text l.note) | l.note /= ""]) ]
@@ -296,7 +296,7 @@ lotMark = \case
 
 expiryFields :: Form -> [String] -> [Html Msg]
 expiryFields f ks =
-  [ picks Wrote f "when" "Cuándo vencen" [(k, t, about) | (k, t, about) <- [("same", "Como están", ""), ("days", "Unos días después de la venta", ""), ("day", "Todos el mismo día", ""), ("never", "Nunca", "")], k `elem` ks] ]
+  [picks Wrote f "when" "Cuándo vencen" [(k, t, about) | (k, t, about) <- [("same", "Como están", ""), ("days", "Unos días después de la venta", ""), ("day", "Todos el mismo día", ""), ("never", "Nunca", "")], k `elem` ks]]
     ++ [typed Wrote f "days" "Días" "" [attribute "inputmode" "numeric"] | f # "when" == "days"] ++ [typed Wrote f "day" "Fecha" "" [type_ "date"] | f # "when" == "day"]
 
 productForm :: Env -> Model -> Bool -> Html Msg
@@ -315,7 +315,7 @@ productForm env m alive = form [onSubmit Save, novalidate True]
           "good" -> [sum' "amount" "Precio de referencia"]
           _ -> [sum' "amount" "Monto"])
     ++ [picks Wrote f "use" "Cómo se usa el saldo" [("Many", "De a poco", "En varias compras, hasta que se termina"), ("Once", "De una sola vez", "Lo que no use se pierde")] | f # "kind" == "GiftCard"]
-    ++ [ div [class_ "pair"] [chosen Wrote f "currency" "Moneda" "" [(c, c) | c <- currencies], chosen Wrote f "country" "Dónde se usa" "" ([("*", "En cualquier país")] ++ [(c.code, c.name) | c <- countries] ++ [(f # "country", "Varios países") | S.elem ',' (f # "country")])] ]
+    ++ [div [class_ "pair"] [chosen Wrote f "currency" "Moneda" "" [(c, c) | c <- currencies], chosen Wrote f "country" "Dónde se usa" "" ([("*", "En cualquier país")] ++ [(c.code, c.name) | c <- countries] ++ [(f # "country", "Varios países") | S.elem ',' (f # "country")])]]
     ++ [ticks Wrote f "branches" "En qué sucursales" "Sin elegir ninguna, vale en todas" [(b.id, b.name) | b <- env.seat.branches] | not (null env.seat.branches)]
     ++ [ticked Wrote f "asks" "Pedir los datos de quien lo usa: se verifica el documento al canjear" | env.seat.asksOn]
     ++ (if on' f "asks" then

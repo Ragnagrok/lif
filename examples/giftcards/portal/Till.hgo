@@ -114,7 +114,7 @@ view env m = screen "Canjear" [goesAct ["canjear", "varios"] "Canjear varios jun
     what x =
       [ h2 [] [text x.product]
       , p [class_ "offer"] [text (case x.balance of { Just b | isNothing m.done -> price x.currency b; _ -> x.offer })]
-      , p [class_ "hint"] [text (S.intercalate ". " ([ "Es el saldo que le queda, de " ++ price x.currency a | Just a <- [x.amount], Just b <- [x.balance], a /= b, isNothing m.done] ++ [if x.expires == "" then "No vence" else "Vence el " ++ dated x.expires]))] ]
+      , p [class_ "hint"] [text (S.intercalate ". " (["Es el saldo que le queda, de " ++ price x.currency a | Just a <- [x.amount], Just b <- [x.balance], a /= b, isNothing m.done] ++ [if x.expires == "" then "No vence" else "Vence el " ++ dated x.expires]))] ]
     todo x = case x.asks of
       Just a | not (verified a) ->
         [ form [onSubmit Check, novalidate True]

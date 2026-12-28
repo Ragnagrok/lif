@@ -3,6 +3,49 @@
 A backend framework for [Hago](https://hago.ragnagrok.com), in a functional style: what Laravel Go solves, the resources
 declared in code of Encore, and programs that go on after a crash. In the Edda, Líf is who lives through Ragnarök.
 
-Nothing here is to be used yet. [docs/design.md](docs/design.md) is its design, `Lif` the library, and
-[examples/giftcards](examples/giftcards) a whole application that is being written with it: gift cards, vouchers and
-discounts that merchants sell and redeem.
+It is an experiment: one application is written with it, and nothing runs on it. [docs/design.md](docs/design.md) says why it
+is as it is, and what each trial showed.
+
+## What there is
+
+| Module | |
+| --- | --- |
+| `Lif.Migration`, `Lif.Schema`, `Lif.Commands` | migrations, which say what the tables are, and `Schema.hgo`, written from them |
+| `Lif.Sql` | queries and transactions with types; a transaction has no IO, so it is serializable and runs again by itself |
+| `Lif.Queue`, `Lif.Mail` | work for later, written in the transaction that asks for it |
+| `Lif.Schedule` | what is done at its hour, once, by one of the servers, also if nobody was there then |
+| `Lif.Safe` | passwords, secrets, sessions and limits |
+| `Lif.Money`, `Lif.Clock` | exact amounts, which a page can use too, and days as they are in a zone |
+
+The server, the typed calls between a page and it, and logs are those of Hago and Vef.
+
+## The example
+
+[examples/giftcards](examples/giftcards) is a platform on which merchants sell gift cards, vouchers and discounts through a
+channel, and redeem them at the counter: products and their lots of codes, payouts with their invoices, a team with roles, an
+API with keys, the coupons of a shop, the platform's own staff, and the portal of all that, in [Vef](https://hago.ragnagrok.com/vef).
+
+It wants a Postgres, and `hago` and `vef` beside this repository. From `examples/giftcards`:
+
+```sh
+export DATABASE_URL=postgres://... SECRET=$(openssl rand -hex 32)
+hago run Demo.hgo                                   # the tables, and a merchant with months of sales
+vef web portal -i . -base / -o web                  # the portal
+hago run Server.hgo all 8080                        # the server and its worker
+```
+
+`ana@example.com` runs the merchant and `demo12345` is everyone's password; `Demo.hgo` has the others. With no `SMTP_URL`, mails
+are read in the platform's screen of mails.
+
+What is outside is played by the example itself: the shop (`FakeShop.hgo`, which speaks as Tiendanube's API does), the channel and
+the bank, whose transfers a person writes down. The portal is in Spanish only.
+
+## The trials
+
+```sh
+hago test PeriodsTest.hgo                           # periods: no day is left out, none is in two
+hago run -i . tries/Till.hgo                        # the counter, on an empty database
+hago run -i . tries/Money.hgo                       # 1200 things in any order, and the sums made again after each
+hago run -i . tries/Web.hgo http://localhost:8080   # the calls and the API, on the demonstration
+node tries/portal.cjs http://localhost:8080         # the portal, in a browser, with Playwright
+```

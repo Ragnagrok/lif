@@ -1,0 +1,39 @@
+module PeriodsTest (itIsOver, everyDayOfItSaysTheSame, theyFollowOneAnother, whatTheyAre, theirNames) where
+
+import qualified Data.String as S
+import Domain
+import Lif.Clock
+import Periods
+import Test.QuickCheck
+
+every' :: Int -> Every
+every' n = case mod n 3 of
+  0 -> Month
+  1 -> Fortnight
+  _ -> Week
+
+-- Of some thirty years, with their leap days.
+day :: Int -> String
+day n = addDays "2024-01-01" (mod n 11000)
+
+itIsOver :: Int -> Int -> Property
+itIsOver e n = let today = day n; (since, until) = closed (every' e) today in property (since <= until && until < today)
+
+-- The one that ended is the same until the next one does.
+everyDayOfItSaysTheSame :: Int -> Int -> Property
+everyDayOfItSaysTheSame e n =
+  let (since, until) = closed (every' e) (day n)
+      after = addDays until 1
+      (since', until') = closed (every' e) after
+   in (since', until') === (since, until) .&&. property (daysBetween after (day n) < 31)
+
+theyFollowOneAnother :: Int -> Int -> Property
+theyFollowOneAnother e n = let (since, _) = closed (every' e) (day n) in snd (closed (every' e) since) === addDays since (-1)
+
+whatTheyAre :: Property
+whatTheyAre =
+  [closed Month "2028-03-01", closed Month "2027-01-31", closed Fortnight "2027-03-15", closed Fortnight "2027-03-16", closed Fortnight "2028-03-01", closed Week "2026-12-28", closed Week "2027-01-03"]
+    === [("2028-02-01", "2028-02-29"), ("2026-12-01", "2026-12-31"), ("2027-02-16", "2027-02-28"), ("2027-03-01", "2027-03-15"), ("2028-02-16", "2028-02-29"), ("2026-12-21", "2026-12-27"), ("2026-12-21", "2026-12-27")]
+
+theirNames :: Property
+theirNames = [periodName Month "2026-12-01", periodName Fortnight "2027-01-01", periodName Fortnight "2027-01-16"] === ["diciembre de 2026", "1.ª quincena de enero de 2027", "2.ª quincena de enero de 2027"]

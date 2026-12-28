@@ -17,10 +17,10 @@ lif plain migrations = lookupEnv "DATABASE_URL" >>= \case
       ["migrate"] -> migrate db migrations >>= either stop (mapM_ putStrLn)
       ["schema"] -> made db >>= writeFile "Schema.hgo" >>= either (stop . show) pure
       ["check"] -> do
-        now <- made db
-        kept <- readFile "Schema.hgo"
-        if kept == Right now then putStrLn "Schema.hgo is what the migrations make"
-          else stop "Schema.hgo is not what the migrations make: run lif schema"
+         now <- made db
+         kept <- readFile "Schema.hgo"
+         if kept == Right now then putStrLn "Schema.hgo is what the migrations make"
+           else stop "Schema.hgo is not what the migrations make: run lif schema"
       ["show"] -> mapM_ (\m -> putStrLn ("-- " ++ m.name) >> mapM_ (putStrLn . (++ ";")) m.does) migrations
       _ -> stop "migrate, schema, check or show"
   where

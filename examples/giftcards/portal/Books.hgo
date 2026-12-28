@@ -125,7 +125,7 @@ payoutMark x = case x.status of
 
 viewPayout :: Env -> Model -> PayoutPage -> Html Msg
 viewPayout env m x = screen (stl p'.number) [goesAct ["liquidaciones"] "Todas las liquidaciones"]
-  ([ p [class_ "row"] [payoutMark p', span [class_ "hint"] [text (p'.period ++ (if p'.kind == PaymentOrder then ". No tenés que hacer nada: te pagamos y te avisamos." else ". Se paga contra tu factura."))]] ]
+  ([p [class_ "row"] [payoutMark p', span [class_ "hint"] [text (p'.period ++ (if p'.kind == PaymentOrder then ". No tenés que hacer nada: te pagamos y te avisamos." else ". Se paga contra tu factura."))]]]
     ++ [notice "warn" [text p'.note] | p'.note /= ""] ++ [div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
     ++ [ div [class_ "receipt"]
            [ dl [] (concat [[dt [] [text k], dd [class_ c] [text v]] | (k, v, c) <- [("Se canjeó", price p'.currency p'.gross, ""), ("Comisión", "− " ++ price p'.currency p'.commission, ""), ("Te pagamos", price p'.currency p'.net, "sum")]])

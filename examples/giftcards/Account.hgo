@@ -80,9 +80,9 @@ confirmMail :: Settings -> Who -> String -> Tx Wrong (Either Wrong ())
 confirmMail set who code = do
   now <- moment
   (kept, until, tries) <- orWrong "Pedí un código nuevo" $ selectOne $ do
-    u <- from users
-    where_ (u.id .== val who.user)
-    pure ((,,) <$> col u.emailCode <*> col u.emailCodeUntil <*> col u.emailCodeTries)
+     u <- from users
+     where_ (u.id .== val who.user)
+     pure ((,,) <$> col u.emailCode <*> col u.emailCodeUntil <*> col u.emailCodeTries)
   if tries >= 5 || maybe True (< now) until || isNothing kept then refuse (Wrong {field = "code", why = "El código venció: pedí otro"})
     else if kept /= Just (Hash.sha256 (S.strip code)) then do
       -- the try is counted, so this is no refusal of the transaction
@@ -147,10 +147,10 @@ me who = do
     all' <- branchNames s.merchant
     now <- moment
     (note', keysOn, asksOn, invite, hadKeys) <- fmap (fromMaybe ("", False, False, "", False)) $ selectOne $ do
-      m <- from merchants
-      where_ (m.id .== val s.merchant)
-      had <- exists (do { k <- from apiKeys; where_ (k.merchantId .== m.id) })
-      pure ((,,,,) <$> col m.statusNote <*> col m.keysOn <*> col m.asksOn <*> col m.inviteCode <*> col had)
+       m <- from merchants
+       where_ (m.id .== val s.merchant)
+       had <- exists (do { k <- from apiKeys; where_ (k.merchantId .== m.id) })
+       pure ((,,,,) <$> col m.statusNote <*> col m.keysOn <*> col m.asksOn <*> col m.inviteCode <*> col had)
     sold <- selectOne (do { x <- from sales; where_ (x.merchantId .== val s.merchant .&& x.kind ./= tag Discount); page 1 0; pure (col x.id) })
     shop <- selectOne (do { x <- from shops; where_ (x.merchantId .== val s.merchant .&& x.connected); pure (col x.name) })
     let MerchantsId n = s.merchant
@@ -184,7 +184,7 @@ lacks land kinds p = [(what, field) | (what, field, there) <- wanted, not there]
   where
     tax = maybe "Identificación fiscal" (.tax) (country land)
     wanted =
-      [ ("Razón social", "legalName", p.legalName /= ""), (tax, "taxId", p.taxId /= "" && isNothing (wrongTax land p.taxId)) ]
+      [("Razón social", "legalName", p.legalName /= ""), (tax, "taxId", p.taxId /= "" && isNothing (wrongTax land p.taxId))]
         ++ (if any paid kinds then [("Domicilio fiscal", "address", p.address /= "" && p.city /= "")] ++ [("Condición frente al IVA", "vat", isJust p.vat) | land == "AR"] else [])
         ++ [("Descripción", "description", p.description /= ""), ("Logo", "logo", isJust p.logo), ("Mail de contacto", "email", p.email /= ""), ("Celular de contacto", "phone", p.phone /= "")]
 
@@ -286,12 +286,12 @@ setKind :: Settings -> Seat -> SetKind -> Tx Wrong ()
 setKind set s k = do
   now <- sells s.merchant
   if k.on then unless (k.kind `elem` now) $ do
-      p <- profile s
-      when (s.status == Approved) $ case lacks s.country (k.kind : now) p of
-        [] -> pure ()
-        ws -> refuse (wrong ("Antes completá en tu perfil: " ++ intercalate ", " (map fst ws)))
-      insert (MerchantKinds {merchantId = val s.merchant, kind = tag k.kind})
-      note s ("Activó " ++ kindName k.kind)
+     p <- profile s
+     when (s.status == Approved) $ case lacks s.country (k.kind : now) p of
+       [] -> pure ()
+       ws -> refuse (wrong ("Antes completá en tu perfil: " ++ intercalate ", " (map fst ws)))
+     insert (MerchantKinds {merchantId = val s.merchant, kind = tag k.kind})
+     note s ("Activó " ++ kindName k.kind)
     else do
       needs "" "Es lo único que vendés: activá antes otro tipo" (now /= [k.kind])
       alive <- select (do { p <- from products; where_ (p.merchantId .== val s.merchant .&& p.kind .== tag k.kind .&& p.status ./= tag Ended); pure ((,) <$> col p.id <*> tagged p.status) })
@@ -340,9 +340,9 @@ saveBranch s b = do
   needs "country" "Elegí el país" (isJust (country b.country))
   needs "spot" "La ubicación es latitud, longitud: -34.6037,-58.3816" (b.spot == "" || spotted b.spot)
   if b.id == 0 then do
-      BranchesId n <- insertGet (Branches {id = fresh, merchantId = val s.merchant, name = val b.name, address = val b.address, city = val b.city, country = val b.country, spot = val b.spot, phone = val b.phone, notes = val b.notes, active = val True, deletedAt = val Nothing}) (\x -> col x.id)
-      note s ("Cargó la sucursal " ++ b.name)
-      pure n
+     BranchesId n <- insertGet (Branches {id = fresh, merchantId = val s.merchant, name = val b.name, address = val b.address, city = val b.city, country = val b.country, spot = val b.spot, phone = val b.phone, notes = val b.notes, active = val True, deletedAt = val Nothing}) (\x -> col x.id)
+     note s ("Cargó la sucursal " ++ b.name)
+     pure n
     else do
       n <- update branches (\x -> [x.name .= val b.name, x.address .= val b.address, x.city .= val b.city, x.country .= val b.country, x.spot .= val b.spot, x.phone .= val b.phone, x.notes .= val b.notes, x.active .= val b.active]) (\x -> x.id .== val (BranchesId b.id) .&& x.merchantId .== val s.merchant)
       needs "" "Esa sucursal no está" (n == 1)
@@ -525,16 +525,16 @@ wrongAccount n
   | S.strip n.holder == "" = at "holder" "Falta el titular"
   | S.strip n.bank == "" = at "bank" "Falta el banco"
   | otherwise = case n.country of
-      "AR" | not (cbu account) -> at "account" "El CBU no es válido: revisá los 22 números"
-           | not (cuit (digitsOf n.taxId)) -> at "taxId" "El CUIT o CUIL no es válido"
-      "MX" | not (clabe account) -> at "account" "La CLABE no es válida: revisá los 18 números"
-           | S.length n.taxId `notElem` [12, 13] -> at "taxId" "Va el RFC del titular: la CURP no sirve para cobrar"
-      "PE" | length (digitsOf account) /= 20 -> at "account" "El CCI tiene 20 números"
-      "US" | not (routing n.more) -> at "more" "El routing number no es válido"
-      c | c `elem` ["ES", "CR"], not (iban account) -> at "account" "El IBAN no es válido"
-        | c `elem` ["ES", "FR"], n.swift == "" -> at "swift" "Falta el SWIFT/BIC"
-      _ | S.length account < 5 -> at "account" "Falta el número de cuenta"
-        | otherwise -> Nothing
+    "AR" | not (cbu account) -> at "account" "El CBU no es válido: revisá los 22 números"
+         | not (cuit (digitsOf n.taxId)) -> at "taxId" "El CUIT o CUIL no es válido"
+    "MX" | not (clabe account) -> at "account" "La CLABE no es válida: revisá los 18 números"
+         | S.length n.taxId `notElem` [12, 13] -> at "taxId" "Va el RFC del titular: la CURP no sirve para cobrar"
+    "PE" | length (digitsOf account) /= 20 -> at "account" "El CCI tiene 20 números"
+    "US" | not (routing n.more) -> at "more" "El routing number no es válido"
+    c | c `elem` ["ES", "CR"], not (iban account) -> at "account" "El IBAN no es válido"
+      | c `elem` ["ES", "FR"], n.swift == "" -> at "swift" "Falta el SWIFT/BIC"
+    _ | S.length account < 5 -> at "account" "Falta el número de cuenta"
+      | otherwise -> Nothing
   where
     account = S.replace " " "" n.account
     at field why = Just (Wrong {field, why})

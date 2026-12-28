@@ -104,7 +104,7 @@ view env m = case m.which of
   Nothing -> screen "Publicaciones" [goesMain ["publicaciones", "nueva"] "Nueva publicación" | edits] (once' m.list Again (\ps ->
     if null ps then [empty' "Una publicación es lo que se ve en el canal: junta tus productos de un mismo tipo, con fotos y condiciones de uso." [goesMain ["publicaciones", "nueva"] "Crear la primera" | edits]] else
       [ul [class_ "covers"] [li [keyed (show x.id)] [link (at ["publicaciones", show x.id]) [class_ ("cover " ++ kindClass x.kind)]
-        [ div [class_ "cover-photo"] [picture ph.file "" | ph : _ <- [x.photos]], strong [] [text x.name], span [] [text (plural (length x.products) "producto" "productos" ++ " en " ++ x.currency)], pubMark x.status ]] | x <- ps]]))
+        [div [class_ "cover-photo"] [picture ph.file "" | ph : _ <- [x.photos]], strong [] [text x.name], span [] [text (plural (length x.products) "producto" "productos" ++ " en " ++ x.currency)], pubMark x.status]] | x <- ps]]))
   Just 0 -> screen "Nueva publicación" [] (once' m.products Again (\ps -> [productsForm ps Nothing "Crear la publicación"]))
   Just _ -> div [] (case m.this of
     Got (Just x) -> [one x]
@@ -113,7 +113,7 @@ view env m = case m.which of
     edits = may env Publish
     f = m.form
     one x = screen x.name []
-      ([ p [class_ "row"] [slip x.kind, pubMark x.status, span [class_ "hint"] [text (S.intercalate ". " [t | t <- [x.shownIn, x.seen], t /= ""])]] ]
+      ([p [class_ "row"] [slip x.kind, pubMark x.status, span [class_ "hint"] [text (S.intercalate ". " [t | t <- [x.shownIn, x.seen], t /= ""])]]]
         ++ [notice "warn" [strong [] [text "Hay que corregir algo: "], text x.note] | x.note /= ""]
         ++ [div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
         ++ [notice "" [p [] [text "Antes de que salga, falta:"], ul [] [li [] [text t] | t <- nub' (x.stops ++ x.lacks)]] | x.status == PubDraft, x.stops ++ x.lacks /= []]
@@ -126,11 +126,11 @@ view env m = case m.which of
     steps x
       | m.closing = notice "warn" [p [] [text "Dar de baja no tiene vuelta: deja de verse, y sus productos quedan libres para otra."], div [class_ "row"] [danger (Set PubClosed) "Darla de baja", act (Closing False) "Cancelar"]]
       | otherwise = div [class_ "row"] ((case x.status of
-          PubDraft -> [main' (Set InReview) "Avisar que está lista" | null x.stops]
-          InReview -> [act (Set PubDraft) "Volver a borrador"]
-          PubActive -> [act (Set PubPaused) "Poner en pausa"]
-          PubPaused -> [main' (Set PubActive) "Volver a mostrarla"]
-          PubClosed -> []) ++ [act (Closing True) "Dar de baja"])
+        PubDraft -> [main' (Set InReview) "Avisar que está lista" | null x.stops]
+        InReview -> [act (Set PubDraft) "Volver a borrador"]
+        PubActive -> [act (Set PubPaused) "Poner en pausa"]
+        PubPaused -> [main' (Set PubActive) "Volver a mostrarla"]
+        PubClosed -> []) ++ [act (Closing True) "Dar de baja"])
     photos x =
       [ ul [class_ "photos"] [li [keyed (show ph.id)] (picture ph.file ("Foto " ++ show i ++ " de " ++ x.name) : [p [class_ "hint"] [text ("Mide " ++ grouped ph.width ++ " px de ancho: conviene de 1.200 o más")] | ph.width > 0, ph.width < 1200] ++ [div [class_ "row"]
           ([small' (Move ph.id (-1)) "Antes" | i > 1] ++ [small' (Move ph.id 1) "Después" | i < length x.photos] ++ [small' (Remove ph.id) "Borrar"]) | edits]) | (i, ph) <- zip [1 :: Int ..] x.photos] | not (null x.photos) ]
@@ -145,7 +145,7 @@ view env m = case m.which of
             , ending f label' [] ]
     termsView x = div [class_ "split"]
       [ form [onSubmit SaveTerms, novalidate True]
-          ([ picks WroteTerms t "used" "Dónde se usa" [("InStore", "En el local", ""), ("Online", "En la tienda online", ""), ("Both", "En los dos", "")] ]
+          ([picks WroteTerms t "used" "Dónde se usa" [("InStore", "En el local", ""), ("Online", "En la tienda online", ""), ("Both", "En los dos", "")]]
             ++ [typed WroteTerms t "shop" "Dirección de la tienda" "Con https. Vacío es la de tu perfil" [type_ "url"] | t # "used" /= "InStore"]
             ++ [ area WroteTerms t "steps" "Cómo se usa, paso a paso" "Vacío, ponemos los pasos de siempre" 3
                , div [class_ "pair"] [typed WroteTerms t "days" "Días y horarios" "" [], typed WroteTerms t "booking" "Reserva" "" []]

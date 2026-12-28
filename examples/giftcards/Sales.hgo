@@ -30,13 +30,13 @@ buy code sealed buyer b = once (wrong "Esa referencia ya se usó para otra compr
   now <- moment
   let p = ProductsId b.product
   (merchant, zone, currency, offer, asks) <- orWrong "Ese producto no está a la venta" $ selectOne $ do
-    x <- from products
-    m <- from merchants
-    pp <- from publicationProducts
-    pub <- from publications
-    where_ (x.id .== val p .&& m.id .== x.merchantId .&& pp.productId .== x.id .&& pub.id .== pp.publicationId)
-    where_ (x.status .== tag Active .&& m.status .== tag Approved .&& pub.status .== tag PubActive)
-    pure ((,,,,) <$> col m.id <*> col m.zone <*> col x.currency <*> readOffer x <*> col x.asks)
+     x <- from products
+     m <- from merchants
+     pp <- from publicationProducts
+     pub <- from publications
+     where_ (x.id .== val p .&& m.id .== x.merchantId .&& pp.productId .== x.id .&& pub.id .== pp.publicationId)
+     where_ (x.status .== tag Active .&& m.status .== tag Approved .&& pub.status .== tag PubActive)
+     pure ((,,,,) <$> col m.id <*> col m.zone <*> col x.currency <*> readOffer x <*> col x.asks)
   price' <- case offer of
     Card (Fixed m) _ -> pure m
     Card (Between low high) _ -> do

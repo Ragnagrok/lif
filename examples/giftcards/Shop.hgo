@@ -58,14 +58,14 @@ connectShop db s seals (address, secret) = do
         Right store
           | store.currency /= s.currency -> no "address" ("La tienda vende en " ++ store.currency ++ " y tu cuenta es en " ++ s.currency)
           | otherwise -> do
-              sealed <- seals (S.strip secret)
-              transaction db $ do
-                now <- moment
-                before <- selectOne (do { x <- from shops; where_ (x.merchantId .== val s.merchant); pure ((,) <$> col x.url <*> col x.everyLot) })
-                let every' = case before of { Just (u, e) | u == url -> e; _ -> True }
-                _ <- delete shops (\x -> x.merchantId .== val s.merchant)
-                insert (Shops {merchantId = val s.merchant, name = val store.name, url = val url, currency = val store.currency, token = val sealed, everyLot = val every', connected = val True, why = val "", createdAt = val now})
-                note s ("Conectó la tienda " ++ store.name)
+            sealed <- seals (S.strip secret)
+            transaction db $ do
+              now <- moment
+              before <- selectOne (do { x <- from shops; where_ (x.merchantId .== val s.merchant); pure ((,) <$> col x.url <*> col x.everyLot) })
+              let every' = case before of { Just (u, e) | u == url -> e; _ -> True }
+              _ <- delete shops (\x -> x.merchantId .== val s.merchant)
+              insert (Shops {merchantId = val s.merchant, name = val store.name, url = val url, currency = val store.currency, token = val sealed, everyLot = val every', connected = val True, why = val "", createdAt = val now})
+              note s ("Conectó la tienda " ++ store.name)
   where no field why = pure (Left (Api.Wrong {field, why}))
 
 data Link = Link {url, secret :: String, every :: Bool, currency :: String}
@@ -83,10 +83,10 @@ syncs every currency b offer productCurrency shopProduct
   | b.coupons == "" && not every = Just "Tu tienda sólo toma los lotes que marques"
   | productCurrency /= currency = Just "El producto está en otra moneda que tu tienda"
   | otherwise = case offer of
-      Gift _ _ -> Just "Un regalo no se puede crear como cupón"
-      Good _ | shopProduct == "" -> Just "Falta elegir el producto de tu tienda"
-             | b.kind == ByAll -> Just "Un voucher con un código para todos no se crea como cupón"
-      _ -> Nothing
+    Gift _ _ -> Just "Un regalo no se puede crear como cupón"
+    Good _ | shopProduct == "" -> Just "Falta elegir el producto de tu tienda"
+           | b.kind == ByAll -> Just "Un voucher con un código para todos no se crea como cupón"
+    _ -> Nothing
 
 -- The coupon of a sale, if its lot makes them.
 specOf :: String -> SalesId -> Tx e (Maybe (MerchantsId, LotsId, Maybe CodesId, Link, Spec))

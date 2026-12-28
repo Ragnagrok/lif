@@ -61,9 +61,9 @@ judgeBank :: Settings -> (Int, String) -> Tx Wrong ()
 judgeBank set (n, why) = do
   (m, currency, bank) <- orWrong "Esa cuenta no está por verificar" (selectOne (do { b <- from bankAccounts; where_ (b.id .== val (BankAccountsId n) .&& b.status .== tag ToVerify); pure ((,,) <$> col b.merchantId <*> col b.currency <*> col b.bank) }))
   if why == "" then do
-      _ <- update bankAccounts (\b -> [b.status .= tag BankReplaced]) (\b -> b.merchantId .== val m .&& b.currency .== val currency .&& b.status .== tag BankVerified)
-      _ <- update bankAccounts (\b -> [b.status .= tag BankVerified, b.note .= val ""]) (\b -> b.id .== val (BankAccountsId n))
-      tell m [Admin, Accounting] "Verificamos tu cuenta bancaria" ("Desde ahora te pagamos en " ++ currency ++ " a tu cuenta de " ++ bank ++ ".")
+     _ <- update bankAccounts (\b -> [b.status .= tag BankReplaced]) (\b -> b.merchantId .== val m .&& b.currency .== val currency .&& b.status .== tag BankVerified)
+     _ <- update bankAccounts (\b -> [b.status .= tag BankVerified, b.note .= val ""]) (\b -> b.id .== val (BankAccountsId n))
+     tell m [Admin, Accounting] "Verificamos tu cuenta bancaria" ("Desde ahora te pagamos en " ++ currency ++ " a tu cuenta de " ++ bank ++ ".")
     else do
       _ <- update bankAccounts (\b -> [b.status .= tag BankRejected, b.note .= val why]) (\b -> b.id .== val (BankAccountsId n))
       tell m [Admin, Accounting] "No pudimos verificar tu cuenta bancaria" (why ++ "\n\n" ++ set.address ++ "/banco")
@@ -87,11 +87,11 @@ judgePub set (n, why) = do
   p <- mineIs s n
   needs "" "Esa publicación no está en revisión" (p.status == InReview)
   if why == "" then do
-      case p.lacks of
-        what : _ -> refuse (wrong ("No se puede aprobar: " ++ what))
-        [] -> pure ()
-      _ <- update publications (\x -> [x.status .= tag PubActive, x.note .= val ""]) (\x -> x.id .== val this)
-      noteAs s.merchant set.brand ("Aprobó la publicación " ++ p.name)
+     case p.lacks of
+       what : _ -> refuse (wrong ("No se puede aprobar: " ++ what))
+       [] -> pure ()
+     _ <- update publications (\x -> [x.status .= tag PubActive, x.note .= val ""]) (\x -> x.id .== val this)
+     noteAs s.merchant set.brand ("Aprobó la publicación " ++ p.name)
     else do
       _ <- update publications (\x -> [x.status .= tag PubDraft, x.note .= val why]) (\x -> x.id .== val this)
       noteAs s.merchant set.brand ("Devolvió la publicación " ++ p.name)

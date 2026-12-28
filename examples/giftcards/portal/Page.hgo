@@ -195,7 +195,7 @@ look m = div []
       [ header [class_ "bar"] [p [class_ "brand"] [text brand], button [type_ "button", class_ "plain", aria "expanded" (if m.menu then "true" else "false"), aria "controls" "menu", onClick (Menu (not m.menu))] [text (if m.menu then "Cerrar" else "Menú")]]
       , nav [id_ "menu", class_ "side", aria "label" "Portal"]
           ([p [class_ "brand"] [text brand]]
-            ++ [ select [aria "label" "Comercio", class_ "store", value (maybe "" (show . (.id)) me.merchant), onInput Change] [option [value (show n)] [text name'] | (n, name') <- me.others] | length me.others > 1 ]
+            ++ [select [aria "label" "Comercio", class_ "store", value (maybe "" (show . (.id)) me.merchant), onInput Change] [option [value (show n)] [text name'] | (n, name') <- me.others] | length me.others > 1]
             ++ [p [class_ "store"] [text s.name] | Just s <- [me.merchant], length me.others <= 1]
             ++ concat [group name' items | (name', items) <- maybe [] (\seat -> groups (Env {server = noServer, person = me, seat})) me.merchant, not (null items)]
             ++ (if me.staff then group "Plataforma" [(["plataforma", "comercios"], "Comercios"), (["plataforma", "publicaciones"], "Publicaciones"), (["plataforma", "liquidaciones"], "Liquidaciones"), (["plataforma", "correos"], "Correos")] else [])
@@ -215,14 +215,14 @@ look m = div []
       (Platform' s, _) -> InPlatform <$> Platform.view s
       (Blank, _) -> p [role "status", class_ "waiting"] [text "Cargando…"]
       (s', Just seat) -> let env = Env {server = noServer, person = me, seat} in case s' of
-        Home' s -> InHome <$> Home.view env s
-        Till' s -> InTill <$> Till.view env s
-        Bulk' s -> InBulk <$> Bulk.view env s
-        Redeemed' s -> InRedeemed <$> Redeemed.view env s
-        Selling' s -> InSelling <$> Selling.view env s
-        Publishing' s -> InPublishing <$> Publishing.view env s
-        Books' s -> InBooks <$> Books.view env s
-        Office' s -> InOffice <$> Office.view env s
-        _ -> nowhere
+         Home' s -> InHome <$> Home.view env s
+         Till' s -> InTill <$> Till.view env s
+         Bulk' s -> InBulk <$> Bulk.view env s
+         Redeemed' s -> InRedeemed <$> Redeemed.view env s
+         Selling' s -> InSelling <$> Selling.view env s
+         Publishing' s -> InPublishing <$> Publishing.view env s
+         Books' s -> InBooks <$> Books.view env s
+         Office' s -> InOffice <$> Office.view env s
+         _ -> nowhere
       _ -> nowhere
     nowhere = screen "Esta página no está" [] [p [] [text "Puede que tu rol no la vea, o que la dirección haya cambiado."], goesAct [] "Ir al inicio"]

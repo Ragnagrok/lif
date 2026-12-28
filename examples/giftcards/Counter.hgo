@@ -51,8 +51,8 @@ mine s code = item code >>= \case
     refuse (if isJust forAll then ForAll' else NotFound)
   Just i
     | i.merchant /= s.merchant -> do
-        also <- selectOne (do { m <- from members; where_ (m.userId .== val s.user .&& m.merchantId .== val i.merchant .&& isNull m.invitation); pure (col m.id) })
-        refuse (if isJust also then OtherOfYours i.store else OtherMerchant)
+      also <- selectOne (do { m <- from members; where_ (m.userId .== val s.user .&& m.merchantId .== val i.merchant .&& isNull m.invitation); pure (col m.id) })
+      refuse (if isJust also then OtherOfYours i.store else OtherMerchant)
     | i.status == Free -> refuse NotSold
     | otherwise -> pure i
 
@@ -132,8 +132,8 @@ verify secret s v = do
       hour = addSeconds 3600 now
       end = addSeconds 900 now
   if same then do
-      set (\c -> [c.wrong .= val 0, c.verifiedUntil .= val (Just end), c.verifiedFor .= val (here s v.branch)])
-      pure (Verified' {match = True, fullName = person.fullName, until = formatIn s.zone "15:04" end, left = most, locked = ""})
+     set (\c -> [c.wrong .= val 0, c.verifiedUntil .= val (Just end), c.verifiedFor .= val (here s v.branch)])
+     pure (Verified' {match = True, fullName = person.fullName, until = formatIn s.zone "15:04" end, left = most, locked = ""})
     else if wrong >= most then do
       set (\c -> [c.wrong .= val 0, c.lockedUntil .= val (Just hour), c.verifiedUntil .= val Nothing])
       pure (Verified' {match = False, fullName = "", until = "", left = 0, locked = formatIn s.zone "15:04" hour})
@@ -155,13 +155,13 @@ confirm metadata s c = if c.key == "" then act else once Repeated (let UsersId u
         refuseWhen (not (verifiedBy s c.branch now i)) NotVerified
       taken <- case (i.offer, i.balance) of
         (Card _ use, Just balance) -> do
-          let asks = fromMaybe balance c.amount
-          refuseWhen (asks <= zero || asks > balance) (TooMuch balance)
-          refuseWhen (use == Once && asks /= balance) NoParts
-          pure (Just asks)
+           let asks = fromMaybe balance c.amount
+           refuseWhen (asks <= zero || asks > balance) (TooMuch balance)
+           refuseWhen (use == Once && asks /= balance) NoParts
+           pure (Just asks)
         (_, balance) -> do
-          refuseWhen (isJust c.amount && c.amount /= balance) NoParts
-          pure balance
+           refuseWhen (isJust c.amount && c.amount /= balance) NoParts
+           pure balance
       let rest = minus <$> i.balance <*> taken
           over = maybe True isZero rest
       n <- nextNumber s.merchant redemptions (.merchantId) (.number)
@@ -229,8 +229,8 @@ judge :: Seat -> Maybe Int -> String -> Tx Refusal (Item, BulkResult)
 judge s branch code = do
   i <- mine s code
   if i.place == TheirSystem then do
-      refuseWhen (i.status == Used) AlreadyReported
-      pure (i, WillReport)
+     refuseWhen (i.status == Used) AlreadyReported
+     pure (i, WillReport)
     else do
       _ <- good s code branch
       refuseWhen (isJust i.asks) AskedElsewhere
@@ -265,9 +265,9 @@ confirmOne s b code = once Repeated (let UsersId u = s.user in "bulk/" ++ show u
   placed s b.branch
   (i, will) <- judge s b.branch code
   if will == WillReport then do
-      now <- moment
-      report i.id s.merchant b.branch s.medium now
-      pure (line i.value (Just i) Reported)
+     now <- moment
+     report i.id s.merchant b.branch s.medium now
+     pure (line i.value (Just i) Reported)
     else do
       r <- confirm Nothing s (Confirm {code, branch = b.branch, amount = Nothing, key = ""})
       pure (line i.value (Just i) (Redeemed r.number))

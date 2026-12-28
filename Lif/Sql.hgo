@@ -401,9 +401,9 @@ render ps = (S.concat (reverse texts), reverse params)
     step (ts, vs, n, seen) = \case
       (T t, _) -> (t : ts, vs, n, seen)
       (P v, "") -> (("$" ++ show n) : ts, v : vs, n + 1, seen)
-      (P v, t) -> case Map.lookup (v, t) seen of
-        Just k -> (("$" ++ show k) : ts, vs, n, seen)
-        Nothing -> (("$" ++ show n) : ts, v : vs, n + 1, Map.insert (v, t) n seen)
+      (P v, t)  -> case Map.lookup (v, t) seen of
+         Just k -> (("$" ++ show k) : ts, vs, n, seen)
+         Nothing -> (("$" ++ show n) : ts, v : vs, n + 1, Map.insert (v, t) n seen)
     typeOf = \case
       T t | S.isPrefixOf "::" t -> S.takeWhile (\c -> isAlphaNum c || c == ':' || c == '_' || c == '[' || c == ']') t
       _ -> ""

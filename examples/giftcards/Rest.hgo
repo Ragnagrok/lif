@@ -64,11 +64,11 @@ keyed db writing may go r = case header "Authorization" r >>= S.stripPrefix "Bea
     Just (ApiKeysId n, writes, Just s)
       | s.status == Closed -> pure (failed lang 401 "ACCOUNT_CLOSED" [])
       | otherwise -> limited db ("api/" ++ show n) 120 60 >>= \case
-          Left wait -> pure (withHeader "Retry-After" (show wait) (withHeader "X-RateLimit-Remaining" "0" (failed lang 429 "TOO_MANY_REQUESTS" ["retryAfter" .= wait])))
-          Right left' -> withHeader "X-RateLimit-Limit" "120" . withHeader "X-RateLimit-Remaining" (show left') <$>
-            if writing && not writes then pure (failed lang 403 "API_KEY_SCOPE_MISSING" ["requiredScope" .= "write"])
-              else if not (can s.role may) then pure (failed lang 403 "FORBIDDEN" [])
-              else go lang s r
+        Left wait -> pure (withHeader "Retry-After" (show wait) (withHeader "X-RateLimit-Remaining" "0" (failed lang 429 "TOO_MANY_REQUESTS" ["retryAfter" .= wait])))
+        Right left' -> withHeader "X-RateLimit-Limit" "120" . withHeader "X-RateLimit-Remaining" (show left') <$>
+          if writing && not writes then pure (failed lang 403 "API_KEY_SCOPE_MISSING" ["requiredScope" .= "write"])
+            else if not (can s.role may) then pure (failed lang 403 "FORBIDDEN" [])
+            else go lang s r
     _ -> pure (failed lang 401 "UNAUTHENTICATED" [])
   _ -> pure (failed lang 401 "UNAUTHENTICATED" [])
   where lang = langOf (fromMaybe "" (header "Accept-Language" r))
@@ -114,10 +114,10 @@ codeJson s value asking = do
       let money' m = maybe JNull (\x -> object ["amount" .= x, "currency" .= currency]) m
           text t = if t == "" then JNull else JString t
           (percentage, off, reward, condition) = case offer of
-            Percent n w -> (toJson n, JNull, JNull, text w)
-            Off m w -> (JNull, money' (Just m), JNull, text w)
-            Gift g w -> (JNull, JNull, text g, text w)
-            _ -> (JNull, JNull, JNull, JNull)
+             Percent n w -> (toJson n, JNull, JNull, text w)
+             Off m w -> (JNull, money' (Just m), JNull, text w)
+             Gift g w -> (JNull, JNull, text g, text w)
+             _ -> (JNull, JNull, JNull, JNull)
        in object
             [ "id" .= idOf "cod" c, "stockLotId" .= idOf "lot" l, "productId" .= idOf "prd" p, "productName" .= name, "balanceUsage" .= (case offer of { Card _ Many -> Just "multiple"; Card _ Once -> Just "single"; _ -> Nothing })
             , "deliveryKind" .= "code", "codeValue" .= v, "redemptionTracked" .= True, "shared" .= False, "expiresAt" .= fmap iso8601 expires, "amount" .= money' amount, "currentBalance" .= money' balance

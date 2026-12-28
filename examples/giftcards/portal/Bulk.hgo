@@ -97,7 +97,7 @@ view env m = screen "Canjear varios" [goesAct ["canjear"] "Canjear de a uno"] (c
       | null ls = nothing
       | otherwise = section [] ([h2 [] [text (t ++ ": " ++ show (length ls))]] ++ [p [class_ "hint"] [text about] | about /= ""]
           ++ [p [] [text ("Suman " ++ sums [(c, total [x | l <- ls, l.currency == c, Just x <- [l.amount]]) | c <- nub [l.currency | l <- ls, l.amount /= Nothing]])] | any (\l -> l.amount /= Nothing) ls]
-          ++ [grid ["Código", "Producto", "Resultado"] [(l.code ++ show i, [codeText l.code, text (l.product ++ (if l.offer == "" then "" else ", " ++ l.offer)), text (said l.result)]) | (i, l) <- zip [0 :: Int ..] ls]])
+          ++ [grid ["Código", "Producto", "Resultado"] [(l.code ++ show i, [codeText l.code, text (withOffer l.product l.offer), text (said l.result)]) | (i, l) <- zip [0 :: Int ..] ls]])
 
 said :: BulkResult -> String
 said = \case

@@ -1,0 +1,146 @@
+-- What is owed and what is paid, against a real database: hago run -i . tries/Money.hgo
+-- Twelve merchants at once, each with a hundred things that happen in any order,
+-- and after each of them the sums are made again, by Postgres and from nothing.
+module Main where
+
+import Access
+import Account
+import Api
+import Catalog
+import Control.Concurrent.Async (mapConcurrently)
+import Control.Monad
+import Counter
+import Data.Encoding (base64Encode)
+import Data.Json (toJson)
+import Data.List (sort)
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Lif.Clock
+import Lif.Migration (migrate)
+import Lif.Money
+import Lif.Safe
+import Lif.Sql
+import Migrations
+import Payouts
+import Sales
+import Schema
+import System.Environment (lookupEnv)
+import System.Exit (exitFailure)
+import System.Random
+
+must :: Show e => String -> Either e a -> IO a
+must what = either (\e -> error (what ++ ": " ++ show e)) pure
+
+set :: Settings
+set = Settings {secret = "a secret for a trial, of 32 or so", address = "http://localhost", brand = "Regalos"}
+
+-- A merchant that can sell and be paid, with a card and a voucher.
+merchant :: DB -> IO (Seat, [Int])
+merchant db = do
+  mark <- token digits 10
+  hash <- pure "not one"
+  code <- token letterDigits 8
+  user <- transaction db (signUp set hash "123456" code (SignUp {kinds = [GiftCard, Voucher], merchant = "Prueba " ++ mark, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True})) >>= must "sign up"
+  s <- always db (whoIs "Portal" user Nothing) >>= \w -> case w >>= (.seat) of { Just x -> pure x; Nothing -> error "no seat" }
+  _ <- always db (update merchants (\m -> [m.status .= tag Approved, m.taxStatus .= tag Verified, m.legalName .= val "UNO"]) (\m -> m.id .== val s.merchant))
+  transaction db (agree set s.merchant (Agreement {cardPoints = 1000, voucherPoints = 1250, every = Month, days = 10, confirmed = True, since = ""})) >>= must "agree"
+  always db $ do
+    now <- moment
+    insert (BankAccounts {id = fresh, merchantId = val s.merchant, country = val "UY", currency = val "UYU", holder = val "UNO", bank = val "Banco", details = val "", ending = val "0001", status = tag BankVerified, note = val "", byStaff = val False, proof = val Nothing, createdAt = val now})
+  ids <- forM [("Tarjeta", Card (Fixed (units 1000)) Many), ("Masaje", Good (units 890))] $ \(name, offer) -> do
+    i <- transaction db (saveProduct s (Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""})) >>= must "product"
+    seed <- token letterDigits 30
+    _ <- transaction db (createLot seed s (NewLot {product = i, stock = Units 200 Here, when = Forever, sellUntil = "", coupons = ""})) >>= must "lot"
+    transaction db (setProduct s (i, Active)) >>= must "activate"
+    always db $ do
+      now <- moment
+      pub <- insertGet (Publications {id = fresh, merchantId = val s.merchant, name = val name, short = val "", long = val "", kind = tag (kindOf offer), currency = val "UYU", status = tag PubActive, note = val "", terms = val (toJson ()), termsOk = val True, seenAt = val (Just now), hidden = val Nothing, pausedAt = val Nothing, createdAt = val now}) (\x -> col x.id)
+      insert (PublicationProducts {publicationId = val pub, productId = val (ProductsId i), position = val 1})
+    pure i
+  pure (s, ids)
+
+-- What is wrong with the sums of a merchant, made here and not by what is tried.
+wrongs :: DB -> MerchantsId -> IO [String]
+wrongs db m = always db $ do
+  let dues = "(select r.payout_id, r.amount, round(r.amount * s.points / 10000, 2) as commission from redemptions r join codes c on c.id = r.code_id join sales s on s.id = c.sale_id where r.merchant_id = "
+      of' = P (put m)
+  lines' <- sql [T "select p.number, p.status, p.gross, p.commission, coalesce(sum(d.amount), 0), coalesce(sum(d.commission), 0), count(d.*) from payouts p left join ", T dues, of', T ") d on d.payout_id = p.id where p.merchant_id = ", of'
+    , T " group by p.id having case when p.status = 'Rejected' then count(d.*) > 0 else p.gross <> coalesce(sum(d.amount), 0) or p.commission <> coalesce(sum(d.commission), 0) end"]
+  -- all that was redeemed is in a payout that stands, or waits for one
+  whole <- sql [T "select r.total, r.waits, p.total from (select coalesce(sum(amount), 0) as total, coalesce(sum(amount) filter (where payout_id is null), 0) as waits from redemptions where merchant_id = ", of', T ") r, (select coalesce(sum(gross), 0) as total from payouts where status <> 'Rejected' and merchant_id = ", of', T ") p where r.total <> r.waits + p.total"]
+  -- and what a card has left is what was not redeemed of it
+  cards <- sql [T "select c.id, c.amount, c.balance from codes c join sales s on s.id = c.sale_id left join redemptions r on r.code_id = c.id where s.merchant_id = ", of', T " and c.amount is not null group by c.id having c.balance <> c.amount - coalesce(sum(r.amount), 0)"]
+  pure (map (("a payout: " ++) . unwords) lines' ++ map (("the whole: " ++) . unwords) whole ++ map (("a code: " ++) . unwords) cards)
+
+-- What may happen, as it may be refused. A payout that was accepted does not
+-- change its sums whatever comes after.
+happens :: DB -> Seat -> [Int] -> Int -> Int -> Int -> IO String
+happens db s ids step what luck = do
+  ps <- always db (payoutsOf (Just s.merchant) Nothing)
+  let one = ps !! mod luck (max 1 (length ps))
+      on' name go = case one of { Just p -> either (\w -> name ++ " no: " ++ (w :: Wrong).why) (const name) <$> transaction db (go p.id); Nothing -> pure (name ++ ", but there is none") }
+      today = fst (S.breakOn " " (addMonths "2027-01-01" (div step 12)))
+  case mod what 20 of
+    n | n < 9 -> do
+       code <- token letterDigits 12
+       i <- pure (fromMaybe 0 (ids !! mod n 2))
+       b <- transaction db (buy code Nothing "comprador" (Buy {product = i, amount = Nothing, reference = code, person = Nothing})) >>= must "buy"
+       let parts = if mod n 2 == 0 then [Just (units (1 + mod luck 400)), parseAmount (show (mod luck 300) ++ "." ++ show (10 + mod luck 90))] else [Nothing]
+       forM_ (zip [1 :: Int ..] parts) $ \(k, amount) -> transaction db (confirm Nothing s (Confirm {code = b.code, branch = Nothing, amount, key = code ++ show k}))
+       pure "sold and redeemed"
+      | n < 12 -> ("closed: " ++) . show <$> always db (closePeriod set today s.merchant)
+      | n < 14 -> on' "invoice" (\i -> sendInvoice s (i, Upload {name = "f.pdf", type_ = "application/pdf", content = base64Encode ("%PDF-1.4 " ++ show s.merchant ++ show step), width = 0}))
+      | n < 15 -> on' "accept" (acceptInvoice set)
+      | n < 16 -> on' "pay" (\i -> pay set (i, "TRF"))
+      | n < 17 -> on' "received" (received s)
+      | n < 18 -> on' "reject" (\i -> rejectPayout set (i, "un error"))
+      | otherwise -> either (.why) (const "a new agreement") <$> transaction db (agree set s.merchant (Agreement {cardPoints = mod luck 3001, voucherPoints = mod (luck * 7) 3001, every = Month, days = 10, confirmed = True, since = ""}))
+
+trial :: DB -> Int -> IO [String]
+trial db seed = do
+  (s, ids) <- merchant db
+  let numbers = take 200 (randomRs (0, 100000) (mkStdGen seed)) :: [Int]
+      go _ _ [] = pure []
+      go _ _ [_] = pure []
+      go step fixed (a : b : rest) = do
+        said <- happens db s ids step a b
+        bad <- wrongs db s.merchant
+        ps <- always db (payoutsOf (Just s.merchant) Nothing)
+        let now = [(p.id, p.gross, p.commission) | p <- ps, p.status `elem` [Accepted, OnTheWay, Paid]]
+            moved = [show x | x@(i, _, _) <- fixed, Just p <- [find (\p -> p.id == i) ps], p.status /= Rejected, x `notElem` now]
+        if null bad && null moved then go (step + 1) now rest else pure ["seed " ++ show seed ++ ", step " ++ show step ++ ", " ++ said ++ ": " ++ S.intercalate "; " (bad ++ map ("it was agreed and changed: " ++) moved)]
+  bad <- go 0 [] numbers
+  if not (null bad) then pure bad else (++) <$> pure bad <*> silence db s
+
+-- A payment that nobody says a word about: asked at the fifth working day, once,
+-- and taken as received after the tenth.
+silence :: DB -> Seat -> IO [String]
+silence db s = do
+  i <- always db $ do
+    now <- moment
+    (PayoutsId i) <- insertGet (Payouts {id = fresh, merchantId = val s.merchant, number = val 9000, kind = tag PaymentOrder, currency = val "USD", every = tag Month, since = val "2026-01-01", until = val "2026-01-31", gross = val zero, commission = val zero, status = tag Paid, note = val "", payBy = val Nothing, invoice = val Nothing, reference = val "", proof = val Nothing
+      , paidAt = val (Just now), receivedAt = val Nothing, receivedBy = val "", assumedFrom = val (Just now), issue = val "", issueOpen = val False, reminded = val False, createdAt = val now}) (\p -> col p.id)
+    pure i
+  let today = always db (dayAt s.zone <$> moment)
+      after days = do
+        now <- today
+        -- so many working days ago: the last day from which as many have gone by
+        let since = head [d | n <- [0 .. 40], let d = addDays now (-n), workingDays days d <= now]
+        always db (change i (\x -> [x.assumedFrom .= val (startOf s.zone =<< since)]))
+        always db (assume set (PayoutsId i)) >> always db (assume set (PayoutsId i))
+        always db (payoutsOf (Just s.merchant) (Just i)) >>= \ps -> pure (any (\p -> p.received /= "") ps)
+      asked' = always db (sql [T "select count(*) from lif_mail where subject like '%STL-9000%' and address = (select u.email from users u join members m on m.user_id = u.id where m.merchant_id = ", P (put s.merchant), T ")"])
+  rs <- mapM after [1, 4, 5, 9, 10]
+  n <- asked'
+  late <- after 11
+  pure (["it was taken as received at " ++ show rs | or rs] ++ ["it was not taken as received" | not late] ++ ["it was asked " ++ show n | n /= [["=1"]]])
+
+main :: IO ()
+main = do
+  url <- fromMaybe "" <$> lookupEnv "DATABASE_URL"
+  db <- connect url
+  _ <- migrate db migrations
+  bad <- concat <$> mapConcurrently (trial db) [1 .. 12]
+  mapM_ putStrLn bad
+  if null bad then putStrLn "1200 things happened, and the sums are right after each" else exitFailure

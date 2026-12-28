@@ -66,8 +66,8 @@ shopOf web t = if S.strip t.shop == "" then web else S.strip t.shop
 wrongTerms :: Terms -> Maybe Wrong
 wrongTerms t = case [(f, "Va sin links ni los signos < y >") | (f, x) <- free, S.any (`S.elem` "<>") x || S.isInfixOf "http" x] ++ [("notes", "Hasta 1.000 caracteres") | S.length t.notes > 1000]
     ++ [("shop", "Tiene que empezar con https://") | S.strip t.shop /= "", not (S.isPrefixOf "https://" (S.strip t.shop))] of
-  (field, why) : _ -> Just (Wrong {field, why})
-  [] -> Nothing
+      (field, why) : _ -> Just (Wrong {field, why})
+      [] -> Nothing
   where free = [("steps", t.steps), ("days", t.days), ("perPerson", t.perPerson), ("minimum", t.minimum), ("cap", t.cap), ("excludes", t.excludes), ("refunds", t.refunds), ("notes", t.notes)]
 
 -- The whole text, as who buys reads it. A line that starts with - is of a list.
@@ -192,15 +192,15 @@ savePub s p = do
   now <- moment
   let links to' = insertAll [PublicationProducts {publicationId = val to', productId = val i.id, position = val k} | (i, k) <- zip is [1 ..]]
   if p.id == 0 then do
-      web <- fromMaybe "" <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.web) })
-      let there = any ((> 0) . (.working)) is
-          terms = (standard kind) {used = if there || not (S.isPrefixOf "https://" web) then InStore else Online}
-      new@(PublicationsId n) <- insertGet (Publications
-        { id = fresh, merchantId = val s.merchant, name = val (S.strip p.name), short = val (S.strip p.short), long = val (S.strip p.long), kind = tag kind, currency = val first.currency, status = tag PubDraft, note = val ""
-        , terms = val (toJson terms), termsOk = val False, seenAt = val Nothing, hidden = val Nothing, pausedAt = val Nothing, createdAt = val now }) (\x -> col x.id)
-      links new
-      Access.note s "Creó una publicación"
-      pure n
+     web <- fromMaybe "" <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.web) })
+     let there = any ((> 0) . (.working)) is
+         terms = (standard kind) {used = if there || not (S.isPrefixOf "https://" web) then InStore else Online}
+     new@(PublicationsId n) <- insertGet (Publications
+       { id = fresh, merchantId = val s.merchant, name = val (S.strip p.name), short = val (S.strip p.short), long = val (S.strip p.long), kind = tag kind, currency = val first.currency, status = tag PubDraft, note = val ""
+       , terms = val (toJson terms), termsOk = val False, seenAt = val Nothing, hidden = val Nothing, pausedAt = val Nothing, createdAt = val now }) (\x -> col x.id)
+     links new
+     Access.note s "Creó una publicación"
+     pure n
     else do
       old <- mineIs s p.id
       needs "" "Una publicación dada de baja no se cambia" (old.status /= PubClosed)
@@ -264,16 +264,16 @@ setPub s (n, to') = do
       set changes what = update publications changes this >> Access.note s (what ++ " la publicación " ++ p.name)
   case (p.status, to') of
     (PubDraft, InReview) -> case p.stops of
-      [] -> set (\x -> [x.status .= tag InReview, x.note .= val ""]) "Avisó que está lista"
-      why : _ -> refuse (wrong why)
+       [] -> set (\x -> [x.status .= tag InReview, x.note .= val ""]) "Avisó que está lista"
+       why : _ -> refuse (wrong why)
     (InReview, PubDraft) -> set (\x -> [x.status .= tag PubDraft]) "Volvió a borrador"
     (PubActive, PubPaused) -> set (\x -> [x.status .= tag PubPaused, x.pausedAt .= val (Just now)]) "Pausó"
     (PubPaused, PubActive) -> do
-      needs "" "Para reanudarla, tu cuenta tiene que estar aprobada" (s.status == Approved)
-      set (\x -> [x.status .= tag PubActive, x.pausedAt .= val Nothing]) "Reanudó"
+       needs "" "Para reanudarla, tu cuenta tiene que estar aprobada" (s.status == Approved)
+       set (\x -> [x.status .= tag PubActive, x.pausedAt .= val Nothing]) "Reanudó"
     (was, PubClosed) | was /= PubClosed -> do
-      _ <- delete publicationProducts (\x -> x.publicationId .== val (PublicationsId n))
-      set (\x -> [x.status .= tag PubClosed]) "Dio de baja"
+       _ <- delete publicationProducts (\x -> x.publicationId .== val (PublicationsId n))
+       set (\x -> [x.status .= tag PubClosed]) "Dio de baja"
     _ -> refuse (wrong "Esa publicación no puede pasar a ese estado")
 
 -- What a channel shows: what is active, whole, and has something to sell.

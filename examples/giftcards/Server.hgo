@@ -16,7 +16,7 @@ import Data.Encoding (base64DecodeBytes)
 import Data.Json (decode)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
-import Data.Time (getCurrentTime)
+import Data.Time (Time, getCurrentTime)
 import Domain
 import qualified Exports
 import FakeShop
@@ -31,7 +31,7 @@ import Migrations
 import Network.HTTP.Call (callRoutes)
 import Network.HTTP.Server hiding (Handler, Settings)
 import qualified Network.HTTP.Server as Http
-import Payouts (assume, closePeriod)
+import Payouts (assume, closePeriod, unanswered)
 import Rest
 import Schema hiding (files)
 import qualified Schema
@@ -68,19 +68,30 @@ main = do
 
 working :: DB -> Settings -> Maybe (String, String) -> IO ()
 working db set smtp = do
-  let handlers = mails smtp : Exports.handler : Shop.handlers db set.secret
+  let handlers = mails smtp : Exports.handler : doing closing closeOf : doing assuming (assume set . PayoutsId) : Shop.handlers db set.secret
   -- several at once: a shop that does not answer does not hold the mails
   forM_ [1 .. 3 :: Int] (\_ -> forkIO (work db handlers))
   keep db
-    [ planned "close-periods" (daily 9) (\now -> Staff.everyone >>= mapM_ (closeOf now))
-    , planned "assume-received" (daily 10) (\_ -> assume set)
+    [ planned "close-periods" (daily 9) (\at -> Staff.everyone >>= mapM_ (\(MerchantsId n) -> enqueue closing (n, at)))
+    , planned "assume-received" (daily 10) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue assuming n))
     , planned "forget-people" (daily 6) (\_ -> () <$ forgetPeople)
     , planned "sweep-coupons" (daily 7) (\_ -> Shop.sweep)
     ]
   where
-    closeOf now m = do
+    -- One transaction for each merchant and each payout: one of them all would
+    -- meet whoever is selling, again and again, and undo everyone's for one.
+    closeOf (n, at) = do
+      let m = MerchantsId n
       zone <- selectOne (do { x <- from merchants; where_ (x.id .== val m); pure (col x.zone) })
-      () <$ closePeriod set (dayAt (fromMaybe "UTC" zone) now) m
+      () <$ closePeriod set (dayAt (fromMaybe "UTC" zone) at) m
+
+-- A merchant, and the hour it was planned for: what passed while nobody was
+-- there is closed period by period.
+closing :: Queue (Int, Time)
+closing = queue "close-period"
+
+assuming :: Queue Int
+assuming = queue "assume-received"
 
 -- The server -----------------------------------------------------------
 
@@ -100,7 +111,7 @@ serving db set port = do
 -- What the browser is told for every page.
 guarded :: Http.Handler -> Http.Handler
 guarded go r = go r >>= \a -> pure (foldl (\x (k, v) -> withHeader k v x) a
-  [ ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin") ])
+  [("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin")])
 
 session, inMerchant, buyerName :: String
 session = "sesion"
