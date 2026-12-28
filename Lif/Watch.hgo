@@ -49,8 +49,9 @@ watch db at allowed =
     numbered r go base' = maybe (pure Nothing) (go base') (read (pathValue "id" r))
     page path body = route ("GET " ++ base ++ path) $ guarded $ \r -> do
       nonce <- token letterDigits 20
-      -- a search among millions of rows is not to weigh on the database
-      done <- try (loosely db (sql [T "set local statement_timeout = '5s'"] >> framed base (path == "/{$}" || path == "") r (body r base)))
+      -- a search among millions of rows is not to weigh on the database, and all the rest is small and has its index, which
+      -- Postgres leaves for reading it all when it does not know that few are asked for
+      done <- try (loosely db (sql [T "select set_config('statement_timeout', '5s', true), set_config('enable_seqscan', 'off', true), set_config('jit', 'off', true)"] >> framed base (path == "/{$}" || path == "") r (body r base)))
       pure $ case done of
         Right (Right (title, inside)) -> secured nonce (Http.html (document nonce title style script icon inside))
         Right (Left ()) -> secured nonce (withStatus 404 (Http.html (document nonce "Not found" style "" icon [el "main" [] [el "h1" [] [text "There is no such thing"], el "p" [] [text "It may have ended and been swept away: what was done is kept for a week. ", el "a" [("href", base ++ "/")] [text "Go to the beginning"]]]])))
@@ -158,7 +159,7 @@ queueLines = do
     , T ", (select count(*) from (select from lif_jobs where queue = n.queue and failed_at is null and worker is null and run_at > now() limit ", P (put (limit + 1)), T "::bigint) a)"
     , T ", (select count(*) from lif_jobs where queue = n.queue and worker is not null), (select count(*) from (select from lif_jobs where queue = n.queue and failed_at is not null limit ", P (put (limit + 1)), T "::bigint) a)"
     , T ", (select (extract(epoch from now() - run_at) * 1000)::bigint from lif_jobs where queue = n.queue and failed_at is null and worker is null and run_at <= now() order by run_at limit 1)"
-    , T ", (select paused_at from lif_queues where name = n.queue), (select why from lif_jobs where queue = n.queue and failed_at is null and why is not null and run_at < now() + interval '1 hour' order by run_at limit 1) from names n order by n.queue"
+    , T ", (select paused_at from lif_queues where name = n.queue), (select why from (select why from lif_jobs where queue = n.queue and failed_at is null and run_at < now() + interval '1 hour' order by run_at desc limit 200) a where why is not null limit 1) from names n order by n.queue"
     ]
   pure [Line {queue = texted q, waiting = counted w, later = counted l, inHand = counted h, failed = counted f, oldest = fromMaybe Nothing (get o), paused = timed p, why = fromMaybe Nothing (get y)} | [q, w, l, h, f, o, p, y] <- rows]
 

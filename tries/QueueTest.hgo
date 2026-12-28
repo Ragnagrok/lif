@@ -1,6 +1,6 @@
 -- The queue and what is commanded of it: hago test -i . tries/QueueTest.hgo
 module QueueTest
-  ( beginsAtOnce, beginsAtItsTime, isWrittenOnce, seesWhatWasWritten, oneForAKey, aKeySurvives, noMoreAtOnce, noMoreInATime, takesTurns, waitsWhilePaused
+  ( beginsAtOnce, beginsAtItsTime, isWrittenOnce, waitsForWhoFoundIt, keepsItsKey, seesWhatWasWritten, oneForAKey, aKeySurvives, noMoreAtOnce, takesThePlaceOfWhoEnds, noMoreInATime, takesTurns, waitsWhilePaused
   , triesAgainWhatFailed, forgetsAndCancels, saysWhatItDid, keepsNoSecret, isThereWhileItWorks, passesWhenItStops, olderDatabase
   ) where
 
@@ -88,6 +88,27 @@ seesWhatWasWritten = onDatabase migrations $ \db -> do
     ok <- until' ((== [["=t"]]) <$> rows db "select (select count(*) from lif_jobs) = 0 and exists (select from log where what like '%=60%')")
     pure ok
 
+-- Who finds one that waits goes on writing: the job does not begin before that is seen by it.
+waitsForWhoFoundIt :: Property
+waitsForWhoFoundIt = onDatabase migrations $ \db -> do
+  always db (pauseQueue numbers >> enqueueOnce "a" numbers 1 >> pure ())
+  found <- newEmptyMVar
+  withAsync (work db 2 [doing numbers (\_ -> sql [T "select what from log"] >>= \r -> wrote ("saw " ++ show (length r)))]) $ \_ -> do
+    _ <- forkIO (always db (enqueueOnce "a" numbers 2 >>= \new -> sql [T "select pg_sleep(0.6)"] >> wrote "more" >> pure new) >>= putMVar found)
+    threadDelay 150000
+    always db (resumeQueue numbers)
+    new <- takeMVar found
+    ok <- until' ((== 2) . length <$> written db)
+    w <- written db
+    pure ((ok, new, w) === (True, False, ["more", "saw 1"]))
+
+-- One that failed and will be tried again is the one that waits for its key.
+keepsItsKey :: Property
+keepsItsKey = onDatabase migrations $ \db -> do
+  _ <- always db (enqueueOnce "a" numbers 1)
+  drain db [telling numbers (\_ _ -> pure (Left "no"))]
+  (=== False) <$> always db (enqueueOnce "a" numbers 2)
+
 -- One fails, and meanwhile another with its key was written: that one does for both.
 oneForAKey :: Property
 oneForAKey = onDatabase migrations $ \db -> do
@@ -142,6 +163,17 @@ noMoreAtOnce = onDatabase migrations $ \db -> do
   m <- readIORef most
   -- fifteen rounds of thirty milliseconds, if the place of one that ends is taken at once
   pure (counterexample (show (m, diffSeconds t' t)) (ok && m == 4 && diffSeconds t' t < 1.5))
+
+-- Those that wait are asleep by the time that one ends, and its end wakes them.
+takesThePlaceOfWhoEnds :: Property
+takesThePlaceOfWhoEnds = onDatabase migrations $ \db -> do
+  done <- newIORef (0 :: Int)
+  let handlers = [atOnce 1 (telling numbers (\_ _ -> threadDelay 500000 >> atomicModifyIORef' done (\n -> (n + 1, Right ()))))]
+  always db (forM_ [1 .. 4] (enqueue numbers))
+  t <- getCurrentTime
+  ok <- withAsync (work db 5 handlers) (\_ -> until' ((== 4) <$> readIORef done))
+  t' <- getCurrentTime
+  pure (counterexample (show (diffSeconds t' t)) (ok && diffSeconds t' t < 2.6))
 
 -- Ten in each second, in two processes: in no second there are more, and the ten first do not wait.
 noMoreInATime :: Property
