@@ -49,7 +49,7 @@ merchant db = do
     now <- moment
     insert (BankAccounts {id = fresh, merchantId = val s.merchant, country = val "UY", currency = val "UYU", holder = val "UNO", bank = val "Banco", details = val "", ending = val "0001", status = tag BankVerified, note = val "", byStaff = val False, proof = val Nothing, createdAt = val now})
   ids <- forM [("Tarjeta", Card (Fixed (units 1000)) Many), ("Masaje", Good (units 890))] $ \(name, offer) -> do
-    i <- transaction db (saveProduct s (Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""})) >>= must "product"
+    i <- transaction db (saveProduct s (Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = ""})) >>= must "product"
     seed <- token letterDigits 30
     _ <- transaction db (createLot seed s (NewLot {product = i, stock = Units 200 Here, when = Forever, sellUntil = "", coupons = ""})) >>= must "lot"
     transaction db (setProduct s (i, Active)) >>= must "activate"

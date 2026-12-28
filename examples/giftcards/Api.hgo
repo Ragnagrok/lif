@@ -48,11 +48,11 @@ data Me = Me
 data Here' = Here'
   { id :: Int, name :: String, role :: Role, kinds :: [Kind], country, currency, zone :: String, status :: MerchantStatus, statusNote :: String
   -- keysLeft is that some key still lets a system in
-  , keysOn, keysLeft, asksOn, money, shop :: Bool, branches :: [Spot], lands :: [String], mine :: [Int], today, hour, invite :: String } -- hour says which: "Hora de Uruguay (UTC−3)"
+  , keysOn, keysLeft, asksOn, money, shop :: Bool, branches :: [Spot], lands :: [String], mine :: [Int], today, hour, invite, web :: String, logo :: Bool } -- hour says which: "Hora de Uruguay (UTC−3)"
   deriving (Eq, Show, ToJson, FromJson)
 
 -- A branch, and its country.
-data Spot = Spot {id :: Int, name, country :: String}
+data Spot = Spot {id :: Int, name, country :: String, active :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Named' = Named' {id :: Int, name :: String}
@@ -117,7 +117,19 @@ data Event = Event {who, what, at :: String}
 
 data Product = Product
   { id :: Int, name, description :: String, offer :: Offer, currency :: String, everywhere :: Bool, countries :: [String], branches :: [Int]
-  , status :: ProductStatus, asks :: Maybe Asks, free :: Maybe Int, budget :: Maybe Money, sold, used :: Int, publication :: Maybe Named', shopProduct :: String }
+  , status :: ProductStatus, asks :: Maybe Asks, free :: Maybe Int, budget :: Maybe Money, sold, used :: Int, publication :: Maybe InPub, stage :: Stage, step :: Maybe Creation, shopProduct :: String }
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- The publication that it is in, or that it joins when it is active.
+data InPub = InPub {id :: Int, name :: String, status :: PubStatus, joined :: Bool}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- Those of a kind, of a name, at a stage or in a publication, where 0 is in none.
+data AskedProducts = AskedProducts {kind :: Maybe Kind, text :: String, stage :: Maybe Stage, publication :: Maybe Int, page :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- With how many there are of each kind, and the publications that they are in.
+data Catalog = Catalog {rows :: [Product], count :: Int, kinds :: [(Kind, Int)], pubs :: [Named']}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Asks = Asks {documents :: [String], country :: String, fullName :: Bool}
@@ -128,7 +140,7 @@ data Lot = Lot
   , status :: LotStatus, note, created, downloaded, closed, coupons :: String, replaces, replacedBy :: Maybe Int, made :: Bool }
   deriving (Eq, Show, ToJson, FromJson)
 
-data ProductPage = ProductPage {product :: Product, lots :: [Lot], fixedPlace :: Maybe Place, frozen :: Bool, loads :: [Load]}
+data ProductPage = ProductPage {product :: Product, lots :: [Lot], fixedPlace :: Maybe Place, frozen :: Bool, loads :: [Load], lacks :: [String]} -- lacks is what its publication does
   deriving (Eq, Show, ToJson, FromJson)
 
 -- Days as a person writes them: "2026-12-28", or "" for none.
@@ -189,6 +201,14 @@ data Photo = Photo {id, file, width :: Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data SavePub = SavePub {id :: Int, name, short, long :: String, products :: [Int]}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- Where one uses a discount, and the shop if it is online.
+data Wanted = Wanted {used :: Where, shop :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- Where a product that is being created will be offered. A new one has its texts.
+data Offering = NowhereYet | InNew SavePub | InThis Int
   deriving (Eq, Show, ToJson, FromJson)
 
 -- The counter --------------------------------------------------------
@@ -356,10 +376,16 @@ data Portal f = Portal
   , withdrawBank :: f Int Done
   , history :: f Int (Listed Event)
   , products :: f () [Product]
+  , catalog :: f AskedProducts Catalog
   , product :: f Int (Maybe ProductPage)
   , saveProduct :: f (Bool, Product) (Either Wrong Int) -- and whether one is sure, after a doubt
   , setProduct :: f (Int, ProductStatus) Done
   , deleteProduct :: f Int Done
+  , keepStep :: f (Int, Creation) Done -- where who creates it goes on from
+  , firstLot :: f (Wanted, NewLot) (Either Wrong Int) -- of a discount
+  , offerIn :: f (Int, Offering) Done
+  , finish :: f Int Done -- it is active, in its publication, and that one is sent to be reviewed
+  , joinPub :: f Int Done
   , createLot :: f NewLot (Either Wrong Int)
   , previewLoad :: f (Int, Upload) (Either Wrong Seen)
   , startLoad :: f StartLoad Done

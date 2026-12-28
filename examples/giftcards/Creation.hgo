@@ -1,0 +1,112 @@
+-- A product created step by step, which can be left at any of them: where one goes on
+-- from, where it will be offered, and the end, that does all that was left for then.
+module Creation where
+
+import Access
+import Account (kindName)
+import Api
+import Catalog
+import Control.Monad
+import Data.Json (toJson)
+import qualified Data.String as S
+import Domain
+import Lif.Sql
+import Publications
+import Schema
+
+theProduct :: Seat -> Int -> Tx Wrong Product
+theProduct s n = productsOf s (Just n) >>= \case
+  p : _ -> pure p
+  [] -> refuse (wrong "Ese producto no está")
+
+-- One that goes back to a step does not lose those that were done after it.
+keepStep :: Seat -> (Int, Creation) -> Tx Wrong ()
+keepStep s (n, step) = do
+  p <- theProduct s n
+  when (p.step < Just step) (setStep s (n, step))
+
+setStep :: Seat -> (Int, Creation) -> Tx Wrong ()
+setStep s (n, step) = do
+  p <- theProduct s n
+  when (p.status == Draft) (() <$ update products (\x -> [x.step .= val (Just (show step))]) (\x -> x.id .== val (ProductsId n)))
+
+-- The first codes of a discount say where it is used too, and so are half of its terms.
+firstLot :: String -> Seat -> (Wanted, NewLot) -> Tx Wrong Int
+firstLot seed s (w, l) = do
+  _ <- theProduct s l.product
+  case w.used of
+    Online -> needs "shop" "Escribí la dirección de tu tienda, con https://" (S.isPrefixOf "https://" (S.strip w.shop) && S.length (S.strip w.shop) > 10)
+    _ -> do
+      open <- select (do { b <- from branches; where_ (b.merchantId .== val s.merchant .&& isNull b.deletedAt .&& b.active); pure (col b.id) })
+      needs "used" "Para usarlo en tu local, necesitás al menos una sucursal activa" (open /= [])
+  _ <- update products (\x -> [x.wanted .= val (Just (toJson w))]) (\x -> x.id .== val (ProductsId l.product))
+  createLot seed s l
+
+-- In a publication that is a draft it is put at once, and one that is out waits for it to
+-- be active. What it was in before is left as it was, or closed if nothing else is in it.
+offerIn :: Seat -> (Int, Offering) -> Tx Wrong ()
+offerIn s (n, to') = do
+  p <- theProduct s n
+  needs "" "El alta de ese producto ya terminó" (p.status == Draft)
+  let was = case p.publication of { Just x | x.joined -> Just x.id; _ -> Nothing }
+      joining k = () <$ update products (\x -> [x.joins .= val k]) (\x -> x.id .== val (ProductsId n))
+  joining Nothing
+  case to' of
+    NowhereYet -> leave was >> setStep s (n, AtSummary)
+    InNew texts -> do
+      -- one that was made in this step is the one that is written again
+      mine <- maybe (pure False) (\k -> (\x -> x.status == PubDraft && map (.id) x.products == [n]) <$> mineIs s k) was
+      unless mine (leave was)
+      k <- savePub s texts {id = if mine then fromMaybe 0 was else 0, products = [n]}
+      wanted <- selectOne (do { x <- from products; where_ (x.id .== val (ProductsId n)); pure (col x.wanted) })
+      -- they are there to be looked at, and not as looked at already
+      forM_ (unless' mine (join wanted >>= fromJson')) $ \w -> do
+        new <- mineIs s k
+        let said = wanting w new.terms
+        update publications (\x -> [x.terms .= val (toJson said)]) (\x -> x.id .== val (PublicationsId k))
+      setStep s (n, AtTerms)
+    InThis k -> do
+      there <- mineIs s k
+      when (was /= Just k) (leave was)
+      if there.status == PubDraft then do
+        when (was /= Just k) (() <$ savePub s (SavePub {id = k, name = there.given, short = there.short, long = there.long, products = map (.id) there.products ++ [n]}))
+        setStep s (n, AtTerms)
+       else do
+         needs "publication" "Esa publicación está dada de baja" (there.status /= PubClosed)
+         needs "publication" ("Esa publicación es de " ++ S.toLower (kindName there.kind) ++ " en " ++ there.currency) (there.kind == kindOf p.offer && there.currency == p.currency)
+         joining (Just (PublicationsId k))
+         setStep s (n, AtSummary)
+  where
+    unless' b x = if b then Nothing else x
+    leave = \case
+      Nothing -> pure ()
+      Just k -> do
+        _ <- delete publicationProducts (\x -> x.productId .== val (ProductsId n))
+        there <- mineIs s k
+        when (null there.products) (setPub s (k, PubClosed))
+
+-- One that is active goes into the publication it was meant for.
+joinPub :: Seat -> Int -> Tx Wrong ()
+joinPub s n = do
+  p <- theProduct s n
+  needs "" "Activá antes el producto" (p.status /= Draft)
+  case p.publication of
+    Just x | not x.joined -> do
+      there <- mineIs s x.id
+      _ <- savePub s (SavePub {id = x.id, name = there.given, short = there.short, long = there.long, products = map (.id) there.products ++ [n]})
+      () <$ update products (\y -> [y.joins .= val Nothing]) (\y -> y.id .== val (ProductsId n))
+    _ -> pure ()
+
+-- The last step does everything or nothing: active, in its publication, and that one sent
+-- to be reviewed if it was not.
+finish :: Seat -> Int -> Tx Wrong ()
+finish s n = do
+  p <- theProduct s n
+  when (p.status == Draft) (setProduct s (n, Active))
+  joinPub s n
+  forM_ p.publication $ \x -> do
+    there <- mineIs s x.id
+    when (there.status == PubDraft) (setPub s (x.id, InReview))
+
+wanting :: Wanted -> Terms -> Terms
+wanting w t = (t {used = w.used}) {shop = w.shop}

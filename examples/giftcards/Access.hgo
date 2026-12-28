@@ -127,7 +127,7 @@ branchNames merchant = select $ do
   b <- from branches
   where_ (b.merchantId .== val merchant .&& isNull b.deletedAt)
   ascending b.id
-  pure ((\(BranchesId n) name country -> Spot {id = n, name, country}) <$> col b.id <*> col b.name <*> col b.country)
+  pure ((\(BranchesId n) name country active -> Spot {id = n, name, country, active}) <$> col b.id <*> col b.name <*> col b.country <*> col b.active)
 
 -- Where a merchant offers what it sells.
 offersIn :: MerchantsId -> Tx e [String]

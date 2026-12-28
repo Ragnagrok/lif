@@ -55,7 +55,7 @@ merchant db = do
   pure (s', bs)
 
 plainProduct :: String -> Offer -> Product
-plainProduct name offer = Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""}
+plainProduct name offer = Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = ""}
 
 -- On sale, but in no channel.
 product' :: DB -> Seat -> Product -> Stock -> When -> IO Int

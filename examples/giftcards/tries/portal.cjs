@@ -45,8 +45,8 @@ require('./people.cjs')(({ trial, buy }) => [
     await eva.write('Código', '000000'); await eva.click('Confirmar'); await eva.wronged();
     let code; for (let i = 0; i < 40 && !code; i++) { const { rows } = await staff.call('mail', { text: email, which: '', page: 0 }); code = rows[0] && (rows[0].body.match(/\b\d{6}\b/) || [])[0]; if (!code) await eva.page.waitForTimeout(200); }
     await eva.write('Código', code); await eva.click('Confirmar'); await eva.see('Primeros pasos'); await eva.picture('first-steps');
-    await eva.go('/catalogo'); await eva.follow('Crear el primero'); await eva.write('Nombre', 'Para leer'); await eva.write('Monto', '1.500'); await eva.click('Crear el producto');
-    await eva.page.getByRole('heading', { name: 'Para leer' }).waitFor(); await eva.follow('Crear lote'); await eva.choose('Se canjean en el portal'); await eva.write('¿Cuántos códigos?', '25'); await eva.choose('Sin vencimiento'); await eva.click('Cargar los códigos'); await eva.see('25 códigos'); await eva.click('Activar'); await eva.see('Activo');
+    await eva.go('/catalogo/nuevo?tipo=GiftCard'); await eva.write('Nombre', 'Para leer'); await eva.write('Monto', '1.500'); await eva.click('Guardar y salir');
+    await eva.page.getByRole('heading', { name: 'Para leer' }).waitFor(); await eva.follow('Crear lote'); await eva.choose('Se canjean en el portal'); await eva.write('¿Cuántos códigos?', '25'); await eva.choose('Sin vencimiento'); await eva.click('Cargar los códigos'); await eva.see('25 códigos'); await eva.click('Activar'); await eva.see('El producto está activo');
     await eva.go('/sucursales'); await eva.click('Crear sucursal'); await eva.write('Nombre', 'La única'); await eva.write('Dirección', 'Colonia 10'); await eva.write('Ciudad', 'Montevideo'); await eva.click('Guardar la sucursal'); await eva.page.locator('td', { hasText: 'La única' }).waitFor();
     await eva.go('/publicaciones'); await eva.follow('Crear la primera'); await eva.page.locator('#products').getByText(/Para leer/).click(); await eva.write('Descripción corta', 'Un libro, el que elija.'); await eva.click('Crear publicación'); await eva.see('¿Ya está todo?');
     const [c] = await Promise.all([eva.page.waitForEvent('filechooser'), eva.click('Subir imágenes')]); await c.setFiles(__dirname + '/../demo/snack.png'); await eva.click('Recortar y subir'); await eva.page.locator('.photos > li > img').waitFor();
@@ -56,14 +56,14 @@ require('./people.cjs')(({ trial, buy }) => [
   trial('a lot is changed after seeing what that does', async person => {
     const bruno = await person('bruno@example.com');
     await bruno.go('/catalogo/nuevo?tipo=GiftCard'); const name = 'Tarjeta ' + Date.now();
-    await bruno.click('Crear el producto'); await bruno.wronged();
-    await bruno.write('Nombre', name); await bruno.write('Monto', '2.000'); await bruno.click('Crear el producto'); await bruno.page.getByRole('heading', { name }).waitFor();
+    await bruno.click('Guardar y seguir'); await bruno.wronged();
+    await bruno.write('Nombre', name); await bruno.write('Monto', '2.000'); await bruno.click('Guardar y salir'); await bruno.page.getByRole('heading', { name }).waitFor();
     await bruno.follow('Crear lote'); await bruno.choose('Se canjean en el portal'); await bruno.choose('Días desde la venta'); await bruno.write('Días', '365'); await bruno.write('¿Cuántos códigos?', 'muchos'); await bruno.click('Cargar los códigos'); await bruno.see('Escribí cuántos códigos');
-    await bruno.write('¿Cuántos códigos?', '10'); await bruno.click('Cargar los códigos'); await bruno.see('10 códigos'); await bruno.click('Activar'); await bruno.see('Ya se puede vender');
+    await bruno.write('¿Cuántos códigos?', '10'); await bruno.click('Cargar los códigos'); await bruno.see('10 códigos'); await bruno.click('Activar'); await bruno.see('El producto está activo');
     await bruno.click('Extender la vigencia'); await bruno.choose('Días desde la venta'); await bruno.write('Días', '100'); await bruno.click('Revisar el cambio'); await bruno.see(/más de 365 días/);
     await bruno.write('Días', '500'); await bruno.click('Revisar el cambio'); await bruno.see('Esto es lo que va a cambiar:'); await bruno.picture('change');
     await bruno.click('Extender'); await bruno.see('A los 500 días de la compra');
-    await bruno.click('Poner en pausa'); await bruno.see('En pausa'); await bruno.click('Terminar'); await bruno.click('Terminarlo'); await bruno.page.locator('.mark', { hasText: 'Terminado' }).waitFor();
+    await bruno.click('Pausar'); await bruno.see('En pausa'); await bruno.click('Reanudar'); await bruno.see('Sin publicación');
   }),
   trial('what a role does not have is not there', async person => {
     const diego = await person('diego@example.com');

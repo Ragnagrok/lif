@@ -44,7 +44,7 @@ main = do
   _ <- always db (update merchants (\m -> [m.status .= tag Approved, m.asksOn .= val True]) (\m -> m.id .== val s.merchant))
   b1 <- transaction db (saveBranch s (Branch {id = 0, name = "Centro", address = "18 de Julio 1", city = "", province = "", postal = "", country = "UY", spot = "", phone = "", person = "", notes = "", active = True})) >>= must "branch"
   b2 <- transaction db (saveBranch s (Branch {id = 0, name = "Pocitos", address = "Rambla 2", city = "", province = "", postal = "", country = "UY", spot = "", phone = "", person = "", notes = "", active = True})) >>= must "branch"
-  let product name offer = Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""}
+  let product name offer = Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = ""}
       publish kind ids = always db $ do
         now <- moment
         pub <- insertGet (Publications {id = fresh, merchantId = val s.merchant, name = val "Todo", short = val "", long = val "", kind = tag kind, currency = val "UYU", status = tag PubActive, note = val "", terms = val (toJson ()), termsOk = val True, seenAt = val (Just now), hidden = val Nothing, pausedAt = val Nothing, createdAt = val now}) (\x -> col x.id)

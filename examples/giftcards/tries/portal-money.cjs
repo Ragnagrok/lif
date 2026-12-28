@@ -54,7 +54,7 @@ require('./people.cjs')(({ trial, buy }) => [
     const ana = await person('ana@example.com'), demo = __dirname + '/../demo/';
     // one of its own, of a voucher in dollars, that no other has
     const name = 'Cata ' + Date.now();
-    await ana.go('/catalogo/nuevo?tipo=Voucher'); await ana.write('Nombre', name); await ana.write('Precio de referencia', '40'); await ana.pick('Moneda', 'USD'); await ana.click('Crear el producto'); await ana.page.getByRole('heading', { name }).waitFor();
+    await ana.go('/catalogo/nuevo?tipo=Voucher'); await ana.write('Nombre', name); await ana.write('Precio de referencia', '40'); await ana.pick('Moneda', 'USD'); await ana.click('Guardar y salir'); await ana.page.getByRole('heading', { name }).waitFor();
     const id = ana.page.url().split('/').pop(); await ana.go('/publicaciones/nueva?producto=' + id); await ana.page.locator('#products input:checked').waitFor(); await ana.picture('pub-new');
     const there = await ana.page.getByText(/^Ya tenés una publicación de/).count();
     if (!there) { await ana.write('Descripción corta', 'Seis vinos y sus quesos'); await ana.click('Crear publicación'); } else await ana.page.locator('.notice a').first().click();

@@ -2,6 +2,7 @@
 module Look where
 
 import Api
+import Browser (square)
 import Control.Concurrent (threadDelay)
 import Control.Monad
 import Data.Json (FromJson, ToJson)
@@ -117,6 +118,12 @@ choosing most tooLarge types = do
       Left why -> Left why
       Right url -> Right (Upload {name = File.name f, type_ = mimeType f, content = S.drop 1 (snd (S.breakOn "," url)), width = 0})
 
+-- A logo is the middle of what was chosen, and no larger than it is ever shown.
+chooseLogo :: IO (Either String Upload)
+chooseLogo = choosing 8000000 "El archivo es demasiado grande: hasta 8 MB" ["image/png", "image/jpeg", "image/webp"] >>= \case
+  Left why -> pure (Left why)
+  Right u -> fmap (\url -> u {type_ = "image/png", content = S.drop 1 (snd (S.breakOn "," url))}) <$> square ("data:" ++ u.type_ ++ ";base64," ++ u.content) 512
+
 -- What tells one purchase or one redemption from every other, so that to send it
 -- twice is to do it once. Not from System.Random, which begins by the clock: a browser's
 -- has milliseconds, and two pages opened in the same one would have the same keys.
@@ -171,6 +178,14 @@ ticks w f name' title' hint os = fieldset [class_ "field ticks", id_ name', tabi
     ++ [label [class_ "tick"] [input [type_ "checkbox", checked (n `elem` now), onCheck (\b -> w name' (fromSeveral (if b then now ++ [n] else filter (/= n) now)))] [], span [] [text t]] | (n, t) <- os]
     ++ [p [class_ "wrong", role "alert"] [text x.why] | Just x <- [f.wrong], x.field == name'])
   where now = several f name'
+
+-- The same by their names, some of which cannot be chosen, and why.
+choices :: Writer msg -> Form -> String -> String -> String -> [(String, String, String)] -> Html msg
+choices w f name' title' hint os = fieldset [class_ "field ticks", id_ name', tabindex (-1)]
+  ([legend [] [text title']] ++ [p [class_ "hint"] [text hint] | hint /= ""]
+    ++ [label [class_ (if whyNot == "" then "tick" else "tick off")] [input [type_ "checkbox", checked (k `elem` now), disabled (whyNot /= ""), onCheck (\b -> w name' (S.intercalate "," (if b then now ++ [k] else filter (/= k) now)))] [], span [] (text t : [small [] [text whyNot] | whyNot /= ""])] | (k, t, whyNot) <- os]
+    ++ [p [class_ "wrong", role "alert"] [text x.why] | Just x <- [f.wrong], x.field == name'])
+  where now = [x | x <- S.splitOn "," (f # name'), x /= ""]
 
 -- What is wrong that is of no field, by the button.
 ending :: Form -> String -> [Html msg] -> Html msg

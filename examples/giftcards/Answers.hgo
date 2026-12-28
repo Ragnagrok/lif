@@ -9,6 +9,7 @@ import Banks
 import Catalog
 import Control.Monad
 import Counter
+import Creation
 import Data.Json (encode)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
@@ -67,10 +68,22 @@ portalOf db set = Portal
   , withdrawBank = writing EditBank withdrawBank
   , history = reading SeeHistory events
   , products = reading SeeCatalog (\s () -> productsOf s Nothing)
-  , product = reading SeeCatalog (\s n -> productPage s n >>= traverse (\x -> (\loads -> x {loads}) <$> Loads.loadsOf s n))
+  , catalog = reading SeeCatalog catalogOf
+  , product = reading SeeCatalog $ \s n -> productPage s n >>= traverse (\x -> do
+      loads <- Loads.loadsOf s n
+      -- what the sheet of its publication lacks, while it is not out
+      lacks <- case x.product.publication of
+        Just p | p.joined, p.status == PubDraft -> concatMap (map (.what) . (.lacks)) <$> pubsOf s (Just p.id)
+        _ -> pure []
+      pure x {loads, lacks})
   , saveProduct = writing EditProducts (savingProduct set.brand)
   , setProduct = writing EditProducts setProduct
   , deleteProduct = writing EditProducts deleteProduct
+  , keepStep = writing EditProducts keepStep
+  , firstLot = seated LoadCodes (\s l -> token letterDigits 30 >>= \seed -> transaction db (firstLot seed s l))
+  , offerIn = writing EditProducts offerIn
+  , finish = writing EditProducts finish
+  , joinPub = writing EditProducts joinPub
   , createLot = seated LoadCodes (\s l -> token letterDigits 30 >>= \seed -> transaction db (createLot seed s l))
   , previewLoad = seated LoadCodes (\s x -> limited db ("sheets/" ++ show s.merchant) 30 3600 >>= \case
       Left wait -> pure (Left (Wrong {field = "codes", why = "Subiste muchas planillas en la última hora. Probá de nuevo en " ++ show (quot (wait + 59) 60) ++ " minutos"}))

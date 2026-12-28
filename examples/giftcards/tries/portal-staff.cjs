@@ -34,7 +34,7 @@ require('./people.cjs')(({ trial, buy }) => [
   }),
   trial('a name and a value are corrected, and the merchant reads it', async person => {
     const staff = await person('equipo@example.com'), bruno = await person('bruno@example.com'), name = 'Taza ' + Date.now();
-    await bruno.go('/catalogo/nuevo?tipo=GiftCard'); await bruno.write('Nombre', name); await bruno.write('Monto', '1.400'); await bruno.click('Crear el producto'); await bruno.page.getByRole('heading', { name }).waitFor();
+    await bruno.go('/catalogo/nuevo?tipo=GiftCard'); await bruno.write('Nombre', name); await bruno.write('Monto', '1.400'); await bruno.click('Guardar y salir'); await bruno.page.getByRole('heading', { name }).waitFor();
     await staff.go('/plataforma/comercios'); await staff.write('Nombre, razón social, número fiscal o email', 'aurora'); await staff.click('Buscar'); await staff.page.locator('tbody tr').nth(1).waitFor({ state: 'detached' }); await staff.picture('staff-merchants'); await staff.follow('Café Aurora');
     await staff.see('Datos fiscales'); await staff.picture('staff-file'); await staff.follow('Productos');
     const card = staff.page.locator('article', { hasText: name });

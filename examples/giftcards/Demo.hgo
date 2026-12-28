@@ -2,7 +2,8 @@
 -- made with what the pages do; only the dates are moved to the past after.
 --
 -- ana@example.com, bruno@example.com, carla@example.com and diego@example.com,
--- and equipo@example.com for who runs the platform; the password is demo12345.
+-- hugo@example.com for a merchant that is being reviewed, nadia@example.com for one that only
+-- gives discounts and has just begun, and equipo@example.com for who runs the platform; the password is demo12345.
 module Main where
 
 import Access
@@ -110,8 +111,15 @@ main = do
   let theirs = NewBank {country = "AR", holder = "Hugo Lima", bank = "Banco del Sur", details = [("account", "2850590940090418135201"), ("alias", "PUERTO.LIBROS"), ("taxId", "20-12345678-6")], proof = Just (Upload {name = "constancia.pdf", type_ = "application/pdf", content = paper "Constancia de cuenta" [("Titular", "Hugo Lima"), ("CBU", "2850590940090418135201")], width = 0})}
   sealed2 <- seal secret (sealing theirs.details)
   ok "bank" (addBank s2 sealed2 theirs)
+  -- one that only gives discounts, and has just begun: it lacks its logo, which it uploads with the first
+  only <- ok "a third" (signUp set hash "000000" "NADIA024" (SignUp {kinds = [Discount], merchant = "Peluquería Nadia", country = "UY", zone, vat = Nothing, name = "Nadia Acosta", email = "nadia@example.com", phone = "098 222 333", password = "demo12345", invite = "", heard = "", terms = True}))
+  nadia <- always db (whoIs "Portal" only Nothing) >>= \w -> case w of { Just x -> pure x; Nothing -> putStrLn "nobody" >> exitWith (ExitFailure 1) }
+  ok "confirm" (() <$ confirmMail set nadia "000000")
+  s3 <- always db (whoIs "Portal" only Nothing) >>= \w -> case w >>= (.seat) of { Just x -> pure x; Nothing -> putStrLn "no seat" >> exitWith (ExitFailure 1) }
+  p3 <- always db (profile s3)
+  ok "profile" (saveProfile set s3 p3 {legalName = "Nadia Acosta", taxId = "218765430012", category = "Belleza", description = "Cortes, color y peinados."})
   -- what it sells
-  let product name description offer asks = ok name (saveProduct s (Product {id = 0, name, description, offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""}))
+  let product name description offer asks = ok name (saveProduct s (Product {id = 0, name, description, offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = ""}))
       lot i stock when_' = do
         seed <- token letterDigits 30
         ok "lot" (createLot seed s (NewLot {product = i, stock, when = when_', sellUntil = "", coupons = ""}))

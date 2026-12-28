@@ -439,6 +439,13 @@ migrations =
         column "province" "text" " default ''"
         column "postal" "text" " default ''"
         column "person" "text" " default ''" -- who is in charge
+
+  , migration "2026_12_29_creation_products" $ do
+      add "products" $ do
+        nullable (string "step") -- where who creates it left it, until it is active
+        nullable (foreignId "joins" "publications") -- the one it is to be added to when it is active
+        nullable (json "wanted") -- where it is used, as was said with its first codes, for the terms of its publication
+      add "products" $ among "step" [minBound .. maxBound :: Creation]
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

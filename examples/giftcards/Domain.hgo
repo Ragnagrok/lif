@@ -95,6 +95,47 @@ capital s = S.toUpper (S.take 1 s) ++ S.drop 1 s
 data ProductStatus = Draft | Active | Paused | Ended
   deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
 
+-- The steps in which one is created, after the product itself, which is what is kept from
+-- then on: one may leave at any of them and go on later.
+data Creation = AtCodes | AtPublication | AtTerms | AtImages | AtSummary
+  deriving (Eq, Ord, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+creationName :: Creation -> String
+creationName = \case
+  AtCodes -> "Códigos"
+  AtPublication -> "Publicación"
+  AtTerms -> "Condiciones"
+  AtImages -> "Imágenes"
+  AtSummary -> "Resumen"
+
+-- Whether it is being sold, and if not, what it lacks: of its own state, of its
+-- publication's and of its codes, the first that stops it.
+data Stage = HalfMade | InDraft | Unpublished | Unsent | BeingReviewed | OnSale | OnHold | NoCodes | Finished
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+stageOf :: ProductStatus -> Maybe Creation -> Maybe PubStatus -> Bool -> Stage
+stageOf status step pub codes = case (status, pub) of
+  (Ended, _) -> Finished
+  (Draft, _) -> if step == Nothing then InDraft else HalfMade
+  (Paused, _) -> OnHold
+  (_, Just PubPaused) -> OnHold
+  (_, Just PubDraft) -> Unsent
+  (_, Just InReview) -> BeingReviewed
+  (_, Just PubActive) -> if codes then OnSale else NoCodes
+  _ -> Unpublished
+
+stageName :: Stage -> String
+stageName = \case
+  HalfMade -> "Alta a medias"
+  InDraft -> "Borrador"
+  Unpublished -> "Sin publicación"
+  Unsent -> "Publicación sin enviar"
+  BeingReviewed -> "En revisión"
+  OnSale -> "A la venta"
+  OnHold -> "Pausado"
+  NoCodes -> "Sin códigos"
+  Finished -> "Vencido"
+
 -- Lots ----------------------------------------------------------------
 
 data Expiry = Never | DaysAfterSale Int | On Time

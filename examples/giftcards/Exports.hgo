@@ -59,8 +59,7 @@ newExport seed s e = do
 
 -- "Gift card $10.000" is gift-card-10000 in the name of a file.
 slug :: String -> String
-slug t = S.intercalate "-" (words (S.map (\c -> if isAscii c && isAlphaNum c then c else ' ') (S.filter (\c -> not (S.elem c ".,$")) (S.map plain (S.toLower t)))))
-  where plain c = fromMaybe c (lookup c (zip (unpack "áéíóúüñãõâêôç") (unpack "aeiouunaoaeoc")))
+slug t = S.intercalate "-" (words (S.map (\c -> if isAscii c && isAlphaNum c then c else ' ') (S.filter (\c -> not (S.elem c ".,$")) (plain' t))))
 
 -- Those of the team, of what one's role may ask for. Who has branches opens only their
 -- own: others' have what was redeemed in other places.

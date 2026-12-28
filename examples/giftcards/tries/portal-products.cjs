@@ -6,7 +6,7 @@ const must = (ok, what) => { if (!ok) throw new Error(what); };
 
 // a product with only its name and what it is worth
 const product = async (who, name) => {
-  await who.go('/catalogo/nuevo?tipo=GiftCard'); await who.write('Nombre', name); await who.write('Monto', '2.000'); await who.click('Crear el producto');
+  await who.go('/catalogo/nuevo?tipo=GiftCard'); await who.write('Nombre', name); await who.write('Monto', '2.000'); await who.click('Guardar y salir');
   await who.page.getByRole('heading', { name }).waitFor();
 };
 
@@ -42,5 +42,39 @@ require('./people.cjs')(({ trial }) => [
     const [d] = await Promise.all([ana.page.waitForEvent('download'), row.getByRole('button', { name: 'Descargar' }).click()]); must(/^codigos-disponibles_[\d-]+\.xlsx$/.test(d.suggestedFilename()), 'it is ' + d.suggestedFilename());
     await row.getByText('Descargada').waitFor();
     await carla.go('/exportaciones'); await carla.click('Nueva exportación'); await carla.page.locator('#kind option').first().waitFor({ state: 'attached' }); const kinds = await carla.page.getByLabel('Planilla', { exact: true }).locator('option').allInnerTexts(); must(kinds.join() === 'Canjes', 'at the counter there is ' + kinds); await carla.picture('sheets-phone');
+  }),
+  trial('the products by their kind, where they are and what they are called', async person => {
+    const bruno = await person('bruno@example.com'), name = 'Lista ' + Date.now();
+    await product(bruno, name);
+    await bruno.see('El alta de este producto quedó a medias'); await bruno.picture('half-made');
+    await bruno.follow('Gift cards'); await bruno.page.getByRole('row', { name: new RegExp(name) }).getByText('Alta a medias (Códigos)').waitFor(); await bruno.picture('products');
+    await bruno.write('Buscar por nombre', name.toLowerCase()); await bruno.page.keyboard.press('Enter'); await bruno.page.waitForURL(/buscar=lista/);
+    await bruno.pick('Estado', 'Alta a medias'); await bruno.page.waitForURL(/estado=HalfMade/); await bruno.page.waitForFunction(() => document.querySelectorAll('tbody tr').length === 1);
+    await bruno.follow(name); await bruno.click('Volver'); await bruno.page.waitForURL(/estado=HalfMade/); must(await bruno.page.getByLabel('Buscar por nombre').inputValue() === name.toLowerCase(), 'the list is as it was');
+    await bruno.click('Limpiar filtros'); await bruno.page.waitForURL(/gift-cards$/);
+    await bruno.follow(name); await bruno.click('Eliminar'); await bruno.click('Eliminar'); await bruno.see('Borrador eliminado');
+  }),
+  trial('a discount in steps, left in the middle and gone on with', async person => {
+    const bruno = await person('bruno@example.com'), name = 'Promo ' + Date.now();
+    await bruno.go('/catalogo/nuevo?tipo=Discount'); await bruno.write('Nombre', name); await bruno.write('Porcentaje', '15'); await bruno.picture('new-product');
+    // what is written is not lost by a click elsewhere
+    await bruno.follow('Publicaciones'); await bruno.see('¿Salir sin guardar?'); await bruno.picture('leaving'); await bruno.click('Quedarme'); must(await bruno.page.getByLabel('Nombre', { exact: true }).inputValue() === name, 'it is there');
+    await bruno.click('Guardar y seguir'); await bruno.see('¿Dónde lo usa tu cliente?'); await bruno.picture('first-codes');
+    await bruno.choose('Uno para todos'); await bruno.write('El código', 'P' + Date.now().toString(36)); await bruno.write('Tope', '100'); await bruno.choose('Fecha fija'); await bruno.write('Vencen el', '2027-06-30'); await bruno.click('Cargar los códigos');
+    await bruno.page.waitForURL(/alta\/publicacion/); await bruno.see('Guardar y seguir'); await bruno.picture('where-offered');
+    await bruno.click('Guardar y salir'); await bruno.see('El alta de este producto quedó a medias'); await bruno.follow('Seguir el alta'); await bruno.page.waitForURL(/alta\/(resumen|condiciones)/); await bruno.see('Guardar y salir'); await bruno.picture('go-on');
+  }),
+  // a merchant of its own, with nothing: the first discount goes to a publication of its own
+  trial('a first discount, from nothing to its last step', async person => {
+    const nadia = await person('nadia@example.com', phone), name = 'Primero ' + Date.now();
+    await nadia.go('/catalogo/nuevo'); await nadia.write('Nombre', name); await nadia.write('Porcentaje', '20'); await nadia.picture('phone-product'); await nadia.click('Guardar y seguir');
+    await nadia.see('Para usarlo en tu local, necesitás al menos una sucursal activa'); await nadia.picture('phone-place');
+    await nadia.choose('Online'); await nadia.write('Dirección de tu tienda', 'https://nadia.example.com'); await nadia.write('¿Cuántos códigos?', '50'); await nadia.choose('Sin vencimiento'); await nadia.click('Cargar los códigos');
+    await nadia.page.waitForURL(/publicacion$/); await nadia.write('Descripción corta', 'Un quinto menos en todo'); must(await nadia.page.getByText('¿Dónde se ofrece?').count() === 0, 'there is nothing to choose'); await nadia.click('Guardar y seguir');
+    await nadia.page.waitForURL(/condiciones$/); await nadia.see(/Online, en https:\/\/nadia\.example\.com/); await nadia.click('Guardar y seguir');
+    await nadia.page.waitForURL(/imagenes$/); await choose(nadia, 'Subir el logo', __dirname + '/../demo/snack.png'); await nadia.see('Logo guardado');
+    await choose(nadia, 'Subir imágenes', __dirname + '/../demo/snack.png'); await nadia.click('Recortar y subir'); await nadia.page.locator('.photos > li > img').waitFor(); await nadia.click('Seguir'); await nadia.see('Marcalo para seguir'); await nadia.picture('phone-images');
+    await nadia.choose('Las imágenes no tienen texto, logos ni porcentajes'); await nadia.click('Seguir'); await nadia.page.waitForURL(/resumen$/); await nadia.see('Vista previa en el canal'); await nadia.picture('phone-summary');
+    await nadia.click('Enviar a revisión'); await nadia.click('Enviar'); await nadia.see('Listo: estamos revisando tu publicación'); await nadia.see('En revisión'); await nadia.picture('phone-sent');
   }),
 ]);

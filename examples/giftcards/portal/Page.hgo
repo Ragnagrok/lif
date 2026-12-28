@@ -5,11 +5,13 @@ module Page (program, Model, Msg) where
 import Accounts
 import Api
 import Books
+import Browser (holding)
 import Bulk
 import Control.Concurrent (threadDelay)
 import Data.Json (FromJson, ToJson)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
+import qualified Creating
 import Domain
 import Entering
 import Home
@@ -25,6 +27,7 @@ import Selling
 import Sheets
 import Till
 import Vef
+import Vef.Event (key)
 import Vef.Html hiding (start)
 import Vef.Http (Error (..), Server (..), askTo, postJson)
 import Vef.Url
@@ -32,11 +35,11 @@ import Vef.Url
 data Screen
   = Blank | Nowhere
   | Entering' Entering.Model | Confirming Form
-  | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Sheets' Sheets.Model | Publishing' Publishing.Model
+  | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Creating' Creating.Model | Sheets' Sheets.Model | Publishing' Publishing.Model
   | Books' Books.Model | Metrics' Metrics.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
   deriving (ToJson, FromJson)
 
-data Model = Model {url :: Url', who :: Loading (Maybe Me), screen' :: Screen, toast :: String, told :: Int, menu :: Bool}
+data Model = Model {url :: Url', who :: Loading (Maybe Me), screen' :: Screen, toast :: String, told :: Int, menu :: Bool, held :: Bool, leaving :: Maybe Url'}
   deriving (ToJson, FromJson)
 
 -- An address, as it travels in the model.
@@ -44,8 +47,9 @@ type Url' = String
 
 data Msg
   = Moved Url
+  | Go Bool
   | Who (Either Error Me)
-  | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InSheets Sheets.Msg | InPublishing Publishing.Msg
+  | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InCreating Creating.Msg | InSheets Sheets.Msg | InPublishing Publishing.Msg
   | InBooks Books.Msg | InMetrics Metrics.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InPlatform Platform.Msg | InMarket Market.Msg
   | Wrote String String
   | Confirm'
@@ -69,12 +73,13 @@ begin :: Server -> Url -> (Model, [Cmd Msg])
 begin server url = case url.path of
   "canal" : _ -> open server url m
   _ -> (m, [whoAsk server])
-  where m = Model {url = address url, who = Waiting, screen' = Blank, toast = "", told = 0, menu = False}
+  where m = Model {url = address url, who = Waiting, screen' = Blank, toast = "", told = 0, menu = False, held = False, leaving = Nothing}
 
 -- What a screen waits for.
 listening :: Model -> [Sub Msg]
-listening m = case m.screen' of
+listening m = [onKeyDown (\e -> if key e == "Escape" then Go False else Silence 0) | isJust m.leaving] ++ case m.screen' of
   Selling' s -> map (fmap InSelling) (Selling.subscriptions s)
+  Creating' s -> map (fmap InCreating) (Creating.subscriptions s)
   Sheets' s -> map (fmap InSheets) (Sheets.subscriptions s)
   _ -> []
 
@@ -106,6 +111,7 @@ open server url m0 = case url.path of
       ["canjear"] | may env Redeem -> put Till' InTill (Till.start env url)
       ["canjear", "varios"] | may env Redeem -> put Bulk' InBulk (Bulk.start env)
       "canjes" : _ -> put Redeemed' InRedeemed (Redeemed.start env url)
+      "catalogo" : rest | may env EditProducts, take 1 rest == ["nuevo"] || take 1 (drop 1 rest) == ["alta"] -> put Creating' InCreating (Creating.start env url)
       "catalogo" : _ | may env SeeCatalog -> put Selling' InSelling (Selling.start env url)
       "publicaciones" : _ | may env SeeCatalog -> put Publishing' InPublishing (Publishing.start env url)
       x : _ | x == "ventas", may env SeeNumbers -> put Books' InBooks (Books.start env)
@@ -116,9 +122,27 @@ open server url m0 = case url.path of
             | Just _ <- find (\(path', _, _) -> path' == [x]) (office env) -> put Office' InOffice (Office.start env url)
       _ -> (m {screen' = Nowhere}, [])
 
+-- The browser asks before it goes elsewhere with something written, and the page, before
+-- it goes to another of its own.
 step :: Server -> Msg -> Model -> (Model, [Cmd Msg])
-step server msg m = case msg of
-  Moved url -> open server url m
+step server msg m =
+  let (m', cs) = step' server msg m
+      now = loses m'
+   in if now == m'.held then (m', cs) else (m' {held = now}, perform_ (holding now) : cs)
+
+loses :: Model -> Bool
+loses m = case m.screen' of
+  Creating' s -> Creating.unsaved s
+  Publishing' s -> Publishing.unsaved s /= []
+  _ -> False
+
+step' :: Server -> Msg -> Model -> (Model, [Cmd Msg])
+step' server msg m = case msg of
+  Moved url | loses m, address url == m.url -> (m, [])
+            | loses m -> (m {leaving = Just (address url), menu = False}, [goToInstead (fromAddress m.url), focus "leaving"])
+            | otherwise -> open server url m {leaving = Nothing}
+  Go really | really, Just to <- m.leaving -> (m {screen' = Blank, leaving = Nothing}, [goTo (fromAddress to)])
+            | otherwise -> (m {leaving = Nothing}, [])
   Who (Right me) -> let m' = m {who = Got (Just me)} in case m.screen' of
     s | settled s -> (m', [])
     _ -> open server here m'
@@ -133,6 +157,7 @@ step server msg m = case msg of
   InBulk x | Bulk' s <- m.screen' -> withEnv (\env -> news Bulk' InBulk (Bulk.update env x s))
   InRedeemed x | Redeemed' s <- m.screen' -> withEnv (\env -> news Redeemed' InRedeemed (Redeemed.update env x s))
   InSelling x | Selling' s <- m.screen' -> withEnv (\env -> news Selling' InSelling (Selling.update env x s))
+  InCreating x | Creating' s <- m.screen' -> withEnv (\env -> news Creating' InCreating (Creating.update env x s))
   InSheets x | Sheets' s <- m.screen' -> withEnv (\env -> news Sheets' InSheets (Sheets.update env x s))
   InPublishing x | Publishing' s <- m.screen' -> withEnv (\env -> news Publishing' InPublishing (Publishing.update env x s))
   InBooks x | Books' s <- m.screen' -> withEnv (\env -> news Books' InBooks (Books.update env x s))
@@ -201,6 +226,9 @@ look m = div []
         Got (Just me) -> shell me
         Lost why -> main_ [class_ "alone"] [notice "bad" [p [] [text why], a [class_ "button", href "/"] [text "Probar de nuevo"]]]
         _ -> main_ [class_ "alone"] [p [role "status", class_ "waiting"] [text "Cargando…"]]
+  , div [] (if isNothing m.leaving then [] else [div [class_ "ask", role "alertdialog", aria "modal" "true", aria "labelledby" "leaving"]
+      [ div [] [ h2 [id_ "leaving", tabindex (-1)] [text "¿Salir sin guardar?"], p [] [text "Lo que cambiaste acá se pierde."]
+               , div [class_ "row"] [act (Go False) "Quedarme", danger (Go True) "Salir sin guardar"] ] ]])
   , div [class_ "toast", role "status"] [span [] [text m.toast] | m.toast /= ""]
   ]
   where
@@ -228,11 +256,13 @@ look m = div []
     group name' items = [h2 [] [text name'] | name' /= ""] ++ [ul [] [li [] [link (at to) ([class_ "till-link" | to == ["canjear"]] ++ [aria "current" "page" | here to items]) [text t]] | (to, t) <- items]]
     -- the longest of them that the address begins with
     here to items = begins to && not (any (\(other, _) -> length other > length to && begins other) items)
-    begins to = to == path' || (to /= [] && take (length to) path' == to)
+    begins to = to == there || (to /= [] && take (length to) there == to)
+    -- a product is under its kind
+    there = case m.screen' of { Selling' s | u@(_ : _) <- Selling.under s -> u; Creating' s | Just k <- s.kind' -> Selling.kindPath (Just k); _ -> path' }
     groups env =
-      [ ("", [([], "Inicio")] ++ [(["canjear"], "Canjear") | may env Redeem] ++ [(["canjes"], "Canjes")])
-      , ("Vender", if may env SeeCatalog then [(["catalogo"], "Catálogo"), (["publicaciones"], "Publicaciones")] else [])
-      , ("Actividad", [(["ventas"], "Ventas") | may env SeeNumbers] ++ [(["metricas"], "Métricas") | may env SeeNumbers] ++ [(["exportaciones"], "Exportaciones")] ++ [(["liquidaciones"], "Liquidaciones") | may env SeePayouts, env.seat.money])
+      [ ("", [([], "Inicio")] ++ [(["canjear"], "Canjear") | may env Redeem])
+      , ("Catálogo", if may env SeeCatalog then [(Selling.kindPath (Just k), snd (kindNames k)) | k <- [Discount, GiftCard, Voucher], k `elem` env.seat.kinds] ++ [(["publicaciones"], "Publicaciones")] else [])
+      , ("Actividad", [(["canjes"], "Canjes")] ++ [(["ventas"], "Ventas") | may env SeeNumbers] ++ [(["metricas"], "Métricas") | may env SeeNumbers] ++ [(["exportaciones"], "Exportaciones")] ++ [(["liquidaciones"], "Liquidaciones") | may env SeePayouts, env.seat.money])
       , ("Mi comercio", [(to, t) | (to, t, True) <- business env]), ("Sistema", [(to, t) | (to, t, True) <- system env]) ]
     inner me = case (m.screen', me.merchant) of
       (Platform' s, _) -> InPlatform <$> Platform.view s
@@ -243,6 +273,7 @@ look m = div []
          Bulk' s -> InBulk <$> Bulk.view env s
          Redeemed' s -> InRedeemed <$> Redeemed.view env s
          Selling' s -> InSelling <$> Selling.view env s
+         Creating' s -> InCreating <$> Creating.view env s
          Sheets' s -> InSheets <$> Sheets.view env s
          Publishing' s -> InPublishing <$> Publishing.view env s
          Books' s -> InBooks <$> Books.view env s

@@ -1,0 +1,139 @@
+module CreationTest (whereAProductIs, theListIsAskedFor, creatingInSteps, anotherPublicationThatIsOut, nothingIsDoneByHalves, aDraftGoesWithItsSheets) where
+
+import Access
+import Api
+import Catalog
+import Control.Monad
+import Creation
+import Data.Encoding (base64Encode)
+import qualified Data.String as S
+import Domain
+import qualified Loads
+import Lif.Money
+import Lif.Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Publications
+import Schema
+import Test.QuickCheck
+
+card :: String -> Product
+card name = plainProduct name (Card (Fixed (units 100)) Many)
+
+one :: DB -> Seat -> Int -> IO Product
+one db s n = does db (theProduct s n :: Tx Wrong Product)
+
+texts :: SavePub
+texts = SavePub {id = 0, name = "", short = "Algo rico", long = "", products = []}
+
+-- The nine, each made by what the pages do.
+whereAProductIs :: Property
+whereAProductIs = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- does db (saveProduct s (card "A"))
+  let stage = (.stage) <$> one db s a
+  half <- stage
+  () <- does db (setProduct s (a, Active))
+  alone <- stage
+  pub <- does db (savePub s texts {products = [a]})
+  unsent <- stage
+  () <- does db (addPhoto s (pub, photo))
+  p <- does db (mineIs s pub)
+  () <- does db (saveTerms s (pub, p.terms) >> setPub s (pub, InReview))
+  review <- stage
+  _ <- does db (() <$ update publications (\x -> [x.status .= tag PubActive]) (\x -> x.id .== val (PublicationsId pub)) :: Tx Wrong ())
+  empty <- stage
+  _ <- does db (createLot "seed-of-a-lot" s (NewLot {product = a, stock = Units 3 Here, when = Forever, sellUntil = "", coupons = ""}))
+  sells' <- stage
+  () <- does db (setPub s (pub, PubPaused))
+  held <- stage
+  ended <- transaction db (setProduct s (a, Ended))
+  pure (conjoin [[half, alone, unsent, review, empty, sells', held] === [HalfMade, Unpublished, Unsent, BeingReviewed, NoCodes, OnSale, OnHold], property (why ended /= "")])
+
+theListIsAskedFor :: Property
+theListIsAskedFor = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- product' db s (card "Café con leche") (Units 3 Here) Forever
+  _ <- product' db s (plainProduct "Desayuno" (Good (units 50))) (Units 3 Here) Forever
+  c <- does db (saveProduct s (card "Té"))
+  pub <- publish db s [a]
+  let all' = AskedProducts {kind = Nothing, text = "", stage = Nothing, publication = Nothing, page = 0}
+      asked x = (\l -> (map (.name) l.rows, l.count, map snd l.kinds, map (.id) l.pubs)) <$> always db (catalogOf s x)
+  r <- forM [all', all' {kind = Just GiftCard}, all' {text = " cafe "}, all' {stage = Just OnSale}, all' {publication = Just 0}, all' {publication = Just pub, page = 1}] asked
+  _ <- pure c
+  let as names n = (names, n, [2, 1, 0], [pub])
+  pure (r === [as ["Té", "Desayuno", "Café con leche"] 3, as ["Té", "Café con leche"] 2, as ["Café con leche"] 1, as ["Café con leche"] 1, as ["Té", "Desayuno"] 2, as [] 1])
+
+creatingInSteps :: Property
+creatingInSteps = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- does db (saveProduct s (card "A"))
+  first <- (.step) <$> one db s a
+  () <- does db (keepStep s (a, AtPublication))
+  () <- does db (offerIn s (a, InNew texts))
+  -- written again, it is the same publication; and if it is changed for none, that is closed
+  () <- does db (offerIn s (a, InNew texts {short = "Más rico"}))
+  p <- one db s a
+  pubs <- always db (pubsOf s Nothing)
+  () <- does db (offerIn s (a, NowhereYet))
+  out <- one db s a
+  closed <- map (.status) <$> always db (pubsOf s Nothing)
+  () <- does db (offerIn s (a, InNew texts))
+  pub <- maybe 0 (.id) . (.publication) <$> one db s a
+  early <- transaction db (finish s a)
+  still <- (.status) <$> one db s a
+  () <- does db (addPhoto s (pub, photo))
+  x <- does db (mineIs s pub)
+  () <- does db (saveTerms s (pub, x.terms))
+  () <- does db (finish s a)
+  end <- one db s a
+  pure (conjoin
+    [ first === Just AtCodes, p.step === Just AtTerms, map (.short) pubs === ["Más rico"], (out.step, out.publication) === (Just AtSummary, Nothing), closed === [PubClosed]
+    , property (why early /= ""), still === Draft, (end.status, end.step, end.stage) === (Active, Nothing, BeingReviewed) ])
+
+anotherPublicationThatIsOut :: Property
+anotherPublicationThatIsOut = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- product' db s (card "A") (Units 3 Here) Forever
+  pub <- publish db s [a]
+  b <- does db (saveProduct s (card "B"))
+  c <- does db (saveProduct s (card "C"))
+  other' <- does db (saveProduct s (plainProduct "V" (Good (units 5))))
+  bad <- transaction db (offerIn s (other', InThis pub))
+  forM_ [b, c] (\n -> does db (offerIn s (n, InThis pub)))
+  waits <- one db s b
+  () <- does db (finish s b)
+  done <- one db s b
+  -- active from its page, before the end, it is added when it is said
+  () <- does db (setProduct s (c, Active))
+  half <- one db s c
+  () <- does db (joinPub s c)
+  joined <- one db s c
+  mine <- does db (mineIs s pub)
+  pure (conjoin
+    [ property (S.isInfixOf "gift cards en UYU" (why bad)), ((\x -> (x.id, x.joined)) <$> waits.publication, waits.step, waits.stage) === (Just (pub, False), Just AtSummary, HalfMade)
+    , (done.stage, (.joined) <$> done.publication) === (NoCodes, Just True), (half.stage, (.joined) <$> half.publication) === (Unpublished, Just False), joined.stage === NoCodes, (map (.id) mine.products, mine.status) === ([a, b, c], PubActive) ])
+
+-- With the account in review nothing of the end is done.
+nothingIsDoneByHalves :: Property
+nothingIsDoneByHalves = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- does db (saveProduct s (card "A"))
+  () <- does db (offerIn s (a, InNew texts))
+  pub <- maybe 0 (.id) . (.publication) <$> one db s a
+  () <- does db (addPhoto s (pub, photo))
+  x <- does db (mineIs s pub)
+  () <- does db (saveTerms s (pub, x.terms))
+  bad <- transaction db (finish s {status = Reviewing} a)
+  p <- one db s a
+  pure (conjoin [property (S.isInfixOf "revisión" (why bad)), (p.status, p.step) === (Draft, Just AtTerms)])
+
+aDraftGoesWithItsSheets :: Property
+aDraftGoesWithItsSheets = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- does db (saveProduct s (card "A"))
+  _ <- does db (Loads.preview set s (a, Upload {name = "a.csv", type_ = "text/csv", content = base64Encode "Código\nUNO1\n", width = 0}))
+  () <- does db (deleteProduct s a)
+  left <- always db (productsOf s Nothing)
+  pure (length left === 0)

@@ -1,5 +1,5 @@
 -- The publications: what a channel shows, its photos and its terms.
-module Publishing (Model, Msg, start, update, view) where
+module Publishing (Model (..), Msg (..), Part (..), start, update, view, viewPart, unsaved, changed) where
 
 import Api
 import Control.Concurrent (threadDelay)
@@ -50,7 +50,7 @@ data Msg
 
 start :: Env -> Url -> (Model, [Cmd Msg])
 start env url = case url.path of
-  ["publicaciones", "nueva"] -> let ps = param "producto" url in ((base (Just 0)) {form = formOf [("products", ps)]}, [products, ask env.server portal.pubs () Listed'])
+  ["publicaciones", "nueva"] -> let ps = param "producto" url in ((base (Just 0)) {form = formOf [("products", ps)], saved = formOf [("products", ps)]}, [products, ask env.server portal.pubs () Listed'])
   ["publicaciones", n] | Just k <- read n -> (base (Just k), [ask env.server portal.pub k Found', products])
   _ -> (base Nothing, [ask env.server portal.pubs () Listed'])
   where products = ask env.server portal.products () Products'
@@ -69,9 +69,8 @@ update env msg m = case msg of
     Right p' -> (m {preview = p', terms = m.terms {wrong = Nothing}}, [], Quiet)
     Left w -> (m {terms = m.terms {wrong = Just w}}, [], Quiet)
   Listed' l -> (m {list = l}, [], Quiet)
-  Products' l -> (m {products = l, form = case (n', l) of
-    (0, Got ps) | q : _ <- [q | q <- ps, q.id `elem` several f "products"] -> wrote "name" q.name f
-    _ -> f}, [], Quiet)
+  Products' l -> let named = case (n', l) of { (0, Got ps) | q : _ <- [q | q <- ps, q.id `elem` several f "products"] -> wrote "name" q.name; _ -> \x -> x }
+     in (m {products = l, form = named f, saved = named m.saved}, [], Quiet)
   Found' l -> (case l of
     Got (Just x) ->
       let now = formOf [("name", x.given), ("short", x.short), ("long", x.long), ("products", fromSeveral (map (.id) x.products))]
@@ -81,7 +80,7 @@ update env msg m = case msg of
   Again -> let (m', cs) = start env (at (case m.which of { Nothing -> ["publicaciones"]; Just 0 -> ["publicaciones", "nueva"]; Just n -> ["publicaciones", show n] })) in (m', cs, Quiet)
   Save -> (m {form = sent f}, [ask env.server portal.savePub (SavePub {id = n', name = f # "name", short = f # "short", long = f # "long", products = several f "products"}) Saved], Quiet)
   Saved r -> case answered r f of
-    Right n | n' == 0 -> (m, [goTo (at ["publicaciones", show n])], Say "Publicación creada")
+    Right n | n' == 0 -> (m {saved = f}, [goTo (at ["publicaciones", show n])], Say "Publicación creada")
             | otherwise -> (m {form = f {sending = False}, saved = f {sending = False}}, [again], Say "Guardado")
     Left f' -> (m {form = f'}, toWrong f', Quiet)
   SaveTerms -> case unread m.terms of
@@ -172,8 +171,18 @@ pubMark = \case
   PubPaused -> mark "warn" "En pausa"
   PubClosed -> mark "" "Dada de baja"
 
+-- What the steps of a new product show of it, with the word of the button.
+data Part = ItsTerms | ItsPhotos | AsShown
+
 view :: Env -> Model -> Html Msg
-view env m = case m.which of
+view env = viewPart env Nothing
+
+viewPart :: Env -> Maybe (Part, String) -> Model -> Html Msg
+viewPart env part m = case m.which of
+  _ | Just (what, _) <- part -> div [] (once' m.this Again (maybe [] (\x -> case what of
+        ItsTerms -> termsView x
+        ItsPhotos -> [InPhotos <$> Photos.view edits x.name x.photos m.photos']
+        AsShown -> once' m.products Again (\ps -> [channel' ps x]))))
   Nothing -> screen "Publicaciones" [goesMain ["publicaciones", "nueva"] "Nueva publicación" | edits] (once' m.list Again (\ps ->
     if null ps then [empty' "Una publicación es lo que se ve en el canal: junta tus productos de un mismo tipo, con fotos y condiciones de uso." [goesMain ["publicaciones", "nueva"] "Crear la primera" | edits]] else
       [ul [class_ "covers"] [li [keyed (show x.id)] [link (at ["publicaciones", show x.id]) [class_ ("cover " ++ kindClass x.kind)]
@@ -280,7 +289,7 @@ view env m = case m.which of
                           ([p [] [text v] | Just v <- [lookup "Saldo" x.known]] ++ [area WroteTerms t "refunds" "Devoluciones" "Vacío, va el texto estándar" 2])
                       , block "notes" "Aclaraciones" (case length (filter (/= "") (map S.strip (lines now.notes))) of { 0 -> "Ninguna"; n -> plural n "aclaración" "aclaraciones" })
                           [area WroteTerms t "notes" "Aclaraciones" "Una por renglón, hasta 1.000 caracteres, sin links. La cláusula legal la sumamos nosotros" 4]
-                      , ending t "Guardar condiciones" [span [class_ "hint"] [text "Hay cambios sin guardar"] | changed t m.savedTerms] ] ]
+                      , ending t (maybe "Guardar condiciones" snd part) ([span [class_ "hint"] [text "Hay cambios sin guardar"] | changed t m.savedTerms]) ] ]
           , section [class_ "client", aria "label" "Así lo ve tu cliente"]
               ([h3 [] [text "Así lo ve tu cliente"], div [role "status"] [notice "warn" [ul [] [li [] [lack' w] | w <- m.preview.warns]] | m.preview.warns /= []], termsOf (if m.preview.text == "" then x.termsText else m.preview.text), p [class_ "hint"] [text "Por ahora, el texto sale siempre en español."]]) ] ]
     lack' w = if w.goes /= [] then span [] [text (w.what ++ ". "), goes w.goes "Corregirlo ahí"] else button [type_ "button", class_ "plain", onClick (Go' w.field)] [text w.what]

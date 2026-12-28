@@ -1,6 +1,6 @@
 -- The lots of codes of a product: how they are loaded, by whoever has the codes, what can
 -- be done to one afterwards, and how its codes are downloaded.
-module Lots (Model, Msg, Then (..), begin, update, viewLots, loadForm, notDone, polling) where
+module Lots (Model (..), Msg (Load'), Then (..), begin, beginDiscount, update, viewLots, loadForm, quickForm, usedAt, touched, complete, notDone, polling) where
 
 import Api
 import Browser
@@ -55,13 +55,27 @@ data Then = Stay | Saying String | Renew String | Done' String
 begin :: ProductPage -> Model
 begin x = Model {form = formOf [("mode", "person"), ("who", if x.fixedPlace == Just TheirSystem then "" else "us"), ("place", maybe "" show x.fixedPlace), ("how", "units"), ("when", "")], sheet = Nothing, seen = Nothing, open = Nothing, preview = Nothing, getting = NotAsked', problem = ""}
 
+-- The first codes of a discount, by what one who has a shop knows: where it is used and
+-- who has the code. Until "used" is empty, which is the whole form.
+beginDiscount :: Env -> ProductPage -> Model
+beginDiscount env x = let m = begin x in m {form = foldr (\(k, v) -> wrote k v) m.form [("used", "InStore"), ("shop", env.seat.web), ("place", "Here"), ("untouched", "1")]}
+
+usedAt :: Model -> String
+usedAt m = m.form # "used"
+
+-- Whether something was written that would be lost, and whether it is all there is to write.
+touched, complete :: Model -> Bool
+touched m = m.form # "untouched" == "" && (any (\k -> m.form # k /= "") ["units", "code", "when"] || isJust m.sheet)
+complete m = isNothing m.sheet && either (const False) (const True) (toLot 0 m.form)
+
 -- Whether the page should ask again by itself: a sheet is going in.
 polling :: ProductPage -> Bool
 polling x = any (\l -> not l.done && not l.failed) x.loads
 
 update :: Env -> ProductPage -> Msg -> Model -> (Model, [Cmd Msg], Then)
 update env x msg m = case msg of
-  Wrote k v -> (m {form = wrote k v f, preview = if k `elem` ["note", "updated"] then m.preview else Nothing}, [], Stay)
+  Wrote "used" v | v /= "" -> (m {form = wrote "place" (if v == "Online" then "TheirSystem" else "Here") (wrote "used" v f)}, [], Stay)
+  Wrote k v -> (m {form = wrote "untouched" "" (wrote k v f), preview = if k `elem` ["note", "updated"] then m.preview else Nothing}, [], Stay)
   Load' | theirs, isNothing m.seen -> case (m.sheet, whenOf' f) of
           (Nothing, _) -> bad (Wrong {field = "codes", why = "Elegí la planilla con tus códigos"})
           (_, Left w) -> bad w
@@ -71,6 +85,7 @@ update env x msg m = case msg of
           Right w -> (m {form = sent f}, [ask env.server portal.startLoad (StartLoad {load = s.load, when = w, sellUntil = f # "sellUntil", coupons = f # "coupons"}) Started], Stay)
         | otherwise -> case toLot n' f of
           Left w -> bad w
+          Right l | Just used <- read (f # "used") -> (m {form = sent f}, [ask env.server portal.firstLot (Wanted {used, shop = if used == InStore then "" else f # "shop"}, l) Loaded'], Stay)
           Right l -> (m {form = sent f}, [ask env.server portal.createLot l Loaded'], Stay)
   Loaded' r -> case answered r f of
     Right _ -> (begin x, [], Done' "Lote cargado")
@@ -195,11 +210,7 @@ loadForm env x m label' others = case [l | l <- x.lots, l.kind == ByAll, l.statu
       | otherwise = ""
     fixed = x.fixedPlace <|> (if isJust x.product.asks then Just Here else Nothing)
     whyFixed = if isJust x.product.asks then "Pide los datos de quien usa el código: se canjea siempre en el portal." else "Es donde se canjean los códigos que ya tiene en juego. Para el otro lugar, usá otro producto."
-    forAll =
-      [ typed Wrote f "code" "El código" "De 4 a 32 letras sin tilde y números. Se guarda en mayúsculas" [class_ "code"]
-      , picks Wrote f "most" "¿Cuántas veces se puede usar?" [("", "Hasta un tope", "Después deja de ofrecerse"), ("no", "Sin límite", "Hasta que vence")] ]
-        ++ [typed Wrote f "units" "Tope" "Hasta 1.000.000" [attribute "inputmode" "numeric"] | f # "most" /= "no"]
-        ++ [p [class_ "hint"] [text "Se canjea en tu sistema: en tu caja o tu tienda. Cualquiera que vea el código lo puede usar."]]
+    forAll = forAllFields f
     forEach =
       [picks Wrote f "who" "¿Quién crea los códigos?" [("us", "Los creamos nosotros", "Uno distinto para cada venta"), ("them", "Ya tengo mis códigos", "Los subís en una planilla")] | fixed /= Just Here]
         ++ [p [class_ "hint"] [text "Tus propios códigos se canjean siempre en tu sistema, y este producto se canjea en el portal."] | fixed == Just Here]
@@ -214,6 +225,27 @@ loadForm env x m label' others = case [l | l <- x.lots, l.kind == ByAll, l.statu
         ++ (case m.sheet of { Just u -> [p [] [strong [] [text u.name]]]; Nothing -> [act PickSheet "Elegir la planilla"] })
         ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "codes"]
         ++ [act PickSheet "Elegir otra planilla" | isJust m.sheet, isNothing m.seen])]
+
+quickForm :: Env -> Bool -> Model -> [Html Msg] -> Html Msg
+quickForm env noPlace m others = form [onSubmit Load', novalidate True]
+  ([picks Wrote f "used" "¿Dónde lo usa tu cliente?" [("InStore", "En mi local", ""), ("Online", "Online", "")]]
+    ++ (if noPlace && f # "used" == "InStore" then [] else
+         [typed Wrote f "shop" "Dirección de tu tienda" "Con https://" [type_ "url"] | f # "used" == "Online"]
+           ++ [picks Wrote f "mode" "¿Cómo son los códigos?" [("person", "Uno por persona", "Cada uno se usa una vez"), ("all", "Uno para todos", "El mismo, como PROMO20, para cada cliente")]]
+           ++ [picks Wrote f "place" "¿Cómo validás cada código?" [("Here", "En este portal", "Quien atiende lo escribe en Canjear"), ("TheirSystem", "En tu caja", "Descargás la planilla y los cargás ahí")] | f # "used" == "InStore", f # "mode" == "person"]
+           ++ [p [class_ "hint"] [text "Los creamos nosotros, y descargás la planilla para cargarlos en tu tienda."] | f # "used" == "Online", f # "mode" == "person"]
+           ++ (if f # "mode" == "all" then forAllFields f else [typed Wrote f "units" "¿Cuántos códigos?" "Hasta 10.000 por lote" [attribute "inputmode" "numeric"]])
+           ++ until' env f (if f # "mode" == "all" then ["day"] else ["never", "days", "day"])
+           ++ [div [] [small' (Wrote "used" "") "Más opciones"]]
+           ++ [ending f "Cargar los códigos" others]))
+  where f = m.form
+
+forAllFields :: Form -> [Html Msg]
+forAllFields f =
+  [ typed Wrote f "code" "El código" "De 4 a 32 letras sin tilde y números. Se guarda en mayúsculas" [class_ "code"]
+  , picks Wrote f "most" "¿Cuántas veces se puede usar?" [("", "Hasta un tope", "Después deja de ofrecerse"), ("no", "Sin límite", "Hasta que vence")] ]
+    ++ [typed Wrote f "units" "Tope" "Hasta 1.000.000" [attribute "inputmode" "numeric"] | f # "most" /= "no"]
+    ++ [p [class_ "hint"] [text "Se canjea en tu sistema: en tu caja o tu tienda. Cualquiera que vea el código lo puede usar."]]
 
 placeName :: Place -> String
 placeName = \case

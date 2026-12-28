@@ -411,3 +411,16 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
   .offers > li > .units { grid-column: 1 / -1; padding: 0 1rem 1rem; }
 }
 .client .terms, .benefit-body > .terms { background: none; padding: 0; }
+
+/* the steps of what is made in several */
+.stages { display: flex; gap: .375rem; counter-reset: stage; overflow-x: auto; scrollbar-width: thin; }
+.stages li { counter-increment: stage; flex: 1 0 auto; border-top: 3px solid var(--line); padding: .5rem .25rem 0 0; }
+.stages li::before { content: counter(stage) ". "; color: var(--muted); }
+.stages li:has(a) { border-color: var(--green); } .stages li[aria-current] { border-color: var(--stamp); }
+.stages span { color: var(--muted); } .stages [aria-current] span { color: var(--stamp); font-weight: 700; }
+.tick.off { cursor: default; color: var(--muted); } .tick small { display: block; color: var(--muted); font-size: .9375rem; }
+.count { margin-left: .375rem; font-size: .875rem; color: var(--muted); font-weight: 500; }
+.ask { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1rem; background: rgb(52 23 92 / .45); }
+.ask > div { display: grid; gap: 1rem; max-width: 26rem; padding: 1.5rem; background: var(--sheet); border-radius: 12px; }
+.summary li { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; } .summary .hint { display: block; } .summary .done strong { color: var(--ink); font-weight: 600; }
+@media (min-width: 52.01rem) { .goods .rack :is(th, td):nth-child(n+2) { padding-inline: .625rem; } .goods .rack td { overflow-wrap: anywhere; } .goods .rack th:nth-child(1) { width: 10.5rem; } .goods .rack th:nth-child(n+3) { width: 6rem; } .goods .rack th:nth-child(6) { width: 9rem; } .goods .rack th:nth-child(7) { width: 9.5rem; } }

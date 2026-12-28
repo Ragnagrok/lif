@@ -2,9 +2,9 @@
 module Catalog where
 
 import Access
-import Account (endProduct, kindName)
+import Account (kindName)
 import qualified Api
-import Api (Asks (..), ChangeLot (..), LotChange (..), Named' (..), NewLot (..), Product (..), ProductPage (..), When (..), Wrong (..), wrong)
+import Api (Asks (..), ChangeLot (..), LotChange (..), AskedProducts (..), Catalog (..), InPub (..), Named' (..), NewLot (..), Product (..), ProductPage (..), When (..), Wrong (..), wrong)
 import Control.Monad
 import qualified Crypto.Hash as Hash
 
@@ -13,6 +13,7 @@ import Data.Json (FromJson, Json, encode, fromJson, toJson)
 import Data.List (nubBy)
 import Data.Maybe (isJust, isNothing)
 
+import qualified Data.Map as Map
 import qualified Data.String as S
 import Data.Time (Time)
 import Domain
@@ -389,26 +390,55 @@ redate s b expiry alsoSold = case expiry of
 
 -- Products ------------------------------------------------------------------
 
+-- One, or all of them, each question asked once for them all.
 productsOf :: Seat -> Maybe Int -> Tx e [Product]
 productsOf s one = do
   now <- moment
+  let mine p = do
+        where_ (p.merchantId .== val s.merchant)
+        whenJust_ one (\n -> p.id .== val (ProductsId n))
   found <- select $ do
     p <- from products
-    where_ (p.merchantId .== val s.merchant)
-    whenJust_ one (\n -> p.id .== val (ProductsId n))
+    mine p
     descending p.id
-    pure ((,,,,,,,,) <$> col p.id <*> col p.name <*> col p.description <*> readOffer p <*> col p.currency <*> col p.everywhere <*> tagged p.status <*> maybeKept p.asks <*> col p.shopProduct)
-  forM found $ \(p@(ProductsId i), name, description, offer, currency, everywhere, status, asks, shopProduct) -> do
-    countries' <- select (do { c <- from productCountries; where_ (c.productId .== val p); ascending c.country; pure (col c.country) })
-    at <- select (do { b <- from productBranches; where_ (b.productId .== val p); ascending b.branchId; pure (col b.branchId) })
-    ls <- batches p
-    used <- selectOne (do { c <- from codes; l <- from lots; where_ (c.lotId .== l.id .&& l.productId .== val p .&& c.status .== tag Used); pure (col countAll) })
-    publication <- selectOne (do { x <- from publicationProducts; b <- from publications; where_ (x.productId .== val p .&& x.publicationId .== b.id); pure ((\(PublicationsId k) n -> Named' {id = k, name = n}) <$> col b.id <*> col b.name) })
-    let open = [left b | b <- ls, statusAt now b == Selling]
+    pure ((,,,,,,,,) <$> col p.id <*> col p.name <*> col p.description <*> readOffer p <*> col p.currency <*> col p.everywhere <*> tagged p.status <*> maybeKept p.asks <*> ((,,) <$> col p.shopProduct <*> tagged' p.step <*> col p.joins))
+  lands <- by <$> select (do { c <- from productCountries; p <- from products; where_ (p.id .== c.productId); mine p; ascending c.country; pure ((,) <$> col p.id <*> col c.country) })
+  places <- by <$> select (do { b <- from productBranches; p <- from products; where_ (p.id .== b.productId); mine p; ascending b.branchId; pure ((,) <$> col p.id <*> col b.branchId) })
+  lots' <- by . map (\b -> (b.product, b)) <$> select (do { l <- from lots; p <- from products; where_ (p.id .== l.productId); mine p; pure (readBatch l) })
+  used <- Map.fromList <$> select (do { c <- from codes; l <- from lots; p <- from products; where_ (c.lotId .== l.id .&& l.productId .== p.id .&& c.status .== tag Used); mine p; groupBy_ p.id; pure ((,) <$> col p.id <*> col countAll) })
+  members' <- select (do { x <- from publicationProducts; p <- from products; where_ (p.id .== x.productId .&& p.merchantId .== val s.merchant); pure ((,,) <$> col x.publicationId <*> col p.id <*> col p.name) })
+  pubs <- select (do { b <- from publications; where_ (b.merchantId .== val s.merchant); pure ((,,,) <$> col b.id <*> col b.name <*> tagged b.kind <*> tagged b.status) })
+  let of' p = fromMaybe [] . Map.lookup p
+      inside = Map.fromList [(p, k) | (k, p, _) <- members']
+      -- with one product it is called as it is
+      pubOf joined k = case [(name, kind, status) | (k', name, kind, status) <- pubs, k' == k] of
+        (name, kind, status) : _ -> let PublicationsId n = k in Just (InPub {id = n, name = if name /= "" then name else case [n' | (k', _, n') <- members', k' == k] of { [n'] -> n'; _ -> s.store ++ " — " ++ S.toLower (kindName kind) }, status, joined})
+        [] -> Nothing
+  pure $ map (\(p@(ProductsId i), name, description, offer, currency, everywhere, status, asks, (shopProduct, step, joins)) ->
+    let ls = of' p lots'
+        open = [left b | b <- ls, statusAt now b == Selling]
         money = [m | Money' m <- open]
-    pure (Product {id = i, name, description, offer, currency, everywhere, countries = countries', branches = [b | BranchesId b <- at], status, asks
-      , free = if NoLimit `elem` open then Nothing else Just (sum [n | Codes' n <- open]), budget = if null money then Nothing else Just (total money), sold = sum (map (.sold) ls), used = fromMaybe 0 used, publication, shopProduct})
-  where maybeKept e = refine (maybe (Just Nothing) (fmap Just . fromJson')) (col e)
+        publication = maybe (joins >>= pubOf False) (pubOf True) (Map.lookup p inside)
+     in Product {id = i, name, description, offer, currency, everywhere, countries = of' p lands, branches = [b | BranchesId b <- of' p places], status, asks
+      , free = if NoLimit `elem` open then Nothing else Just (sum [n | Codes' n <- open]), budget = if null money then Nothing else Just (total money), sold = sum (map (.sold) ls), used = fromMaybe 0 (Map.lookup p used), publication
+      , stage = stageOf status step (case publication of { Just x | x.joined -> Just x.status; _ -> Nothing }) (open /= []), step, shopProduct}) found
+  where
+    maybeKept e = refine (maybe (Just Nothing) (fmap Just . fromJson')) (col e)
+    tagged' e = refine (maybe (Just Nothing) (fmap Just . read)) (col e)
+    by xs = Map.map reverse (Map.fromListWith (++) [(k, [x]) | (k, x) <- xs])
+
+-- What the list shows: the tabs count what there is of each kind, whatever else is asked.
+catalogOf :: Seat -> AskedProducts -> Tx e Catalog
+catalogOf s a = do
+  all' <- productsOf s Nothing
+  let named = plain' (S.strip a.text)
+      those = [p | p <- all', maybe True (== kindOf p.offer) a.kind, S.isInfixOf named (plain' p.name), maybe True (== p.stage) a.stage, maybe True (\k -> k == maybe 0 (.id) (inside p)) a.publication]
+      inside p = case p.publication of { Just x | x.joined -> Just x; _ -> Nothing }
+  pure (Catalog {rows = take 25 (drop (25 * a.page) those), count = length those, kinds = [(k, length [() | p <- all', kindOf p.offer == k]) | k <- [minBound .. maxBound]], pubs = nubBy (\x y -> x.id == y.id) [Named' {id = x.id, name = x.name} | p <- all', Just x <- [inside p]]})
+
+-- A text with no accents nor capitals, to look for it.
+plain' :: String -> String
+plain' = S.map (\c -> fromMaybe c (lookup c (zip (unpack "áéíóúüñãõâêôç") (unpack "aeiouunaoaeoc")))) . S.toLower
 
 productPage :: Seat -> Int -> Tx e (Maybe ProductPage)
 productPage s n = productsOf s (Just n) >>= \case
@@ -422,7 +452,7 @@ productPage s n = productsOf s (Just n) >>= \case
            , units = b.units, free = case left b of { Codes' k -> Just k; _ -> Nothing }, budget = case left b of { Money' m -> Just m; _ -> Nothing }, sold = b.sold, used = fromMaybe 0 (lookup b.id used), status = statusAt now b, note = b.note
            , created = dayAt s.zone b.created, downloaded = maybeWhen s.zone b.downloaded, closed = maybe "" (\(t, who) -> "Lo anuló " ++ who ++ " el " ++ dated (when_ s.zone t)) b.closed, coupons = b.coupons, replaces = lotNumber <$> b.replaces, replacedBy = lotNumber <$> find' [x.id | x <- ls, x.replaces == Just b.id], made = b.made}
          find' = \case { x : _ -> Just x; [] -> Nothing }
-     pure (Just (ProductPage {product, lots = map view (reverse ls), fixedPlace = find' (map (.place) playing), frozen = not (null ls), loads = []}))
+     pure (Just (ProductPage {product, lots = map view (reverse ls), fixedPlace = find' (map (.place) playing), frozen = not (null ls), loads = [], lacks = []}))
   _ -> pure Nothing
 
 lotNumber :: LotsId -> Int
@@ -455,7 +485,7 @@ savingProduct brand s (sure, given) = do
     needs "asks" "Tu comercio no tiene habilitado pedir datos: escribinos" (on == Just True)
     needs "asks" "Elegí qué documento acepta" (a.documents /= [] && all (`elem` ["CI", "DNI", "PASSPORT"]) a.documents && isJust (country a.country))
   let row = writeOffer p.offer (Products {id = fresh, merchantId = val s.merchant, name = val (S.strip p.name), description = val (S.strip p.description), kind = val "", currency = val p.currency, value = val Nothing, valueMax = val Nothing
-        , percent = val Nothing, gift = val Nothing, condition = val "", uses = val Nothing, everywhere = val p.everywhere, status = tag Draft, asks = val (toJson <$> p.asks), shopProduct = val p.shopProduct, shopPrice = val Nothing, createdAt = val now})
+        , percent = val Nothing, gift = val Nothing, condition = val "", uses = val Nothing, everywhere = val p.everywhere, status = tag Draft, asks = val (toJson <$> p.asks), shopProduct = val p.shopProduct, shopPrice = val Nothing, createdAt = val now, step = val (Just (show AtCodes)), joins = val Nothing, wanted = val Nothing})
       odd = if called == S.toLower s.store then Just "El nombre es igual al de tu comercio, que ya se ve al lado. Que diga qué ofrecés"
         else if called == S.toLower brand then Just ("El nombre es igual al de " ++ brand ++ ". Que diga qué ofrecés")
         else if likeCode (S.strip p.name) then Just "El nombre parece un código interno. Que diga qué ofrecés"
@@ -546,19 +576,18 @@ setProduct s (n, to') = do
   case (was, to') of
     (Draft, Active) -> pure ()
     (Active, Paused) -> pure ()
-    (Paused, Active) -> pure ()
-    (Active, Ended) -> pure ()
-    (Paused, Ended) -> pure ()
+    (Paused, Active) -> needs "" "Para reanudarlo, tu cuenta tiene que estar aprobada" (s.status == Approved)
     _ -> refuse (wrong "Ese producto no puede pasar a ese estado")
-  if to' == Ended then endProduct p else () <$ update products (\x -> [x.status .= tag to']) (\x -> x.id .== val p)
-  Access.note s (case to' of { Active -> "Activó un producto"; Paused -> "Pausó un producto"; _ -> "Venció un producto" })
+  () <$ update products (\x -> [x.status .= tag to', x.step .= val Nothing]) (\x -> x.id .== val p)
+  Access.note s (if to' == Active then "Activó un producto" else "Pausó un producto")
 
 deleteProduct :: Seat -> Int -> Tx Wrong ()
 deleteProduct s n = do
   (p, _, was) <- owned s n
-  needs "" "Sólo se elimina un borrador: a uno activo lo podés pausar o vencer" (was == Draft)
+  needs "" "Sólo se elimina un borrador: a uno activo lo podés pausar" (was == Draft)
   mine <- select (do { l <- from lots; where_ (l.productId .== val p); pure ((,) <$> col l.id <*> col l.sold) })
   needs "" "Ya vendió" (all (\(_, sold) -> sold == 0) mine)
+  _ <- delete loads (\x -> x.productId .== val p)
   forM_ (reverse mine) $ \(l, _) -> do
     _ <- delete codes (\c -> c.lotId .== val l)
     delete lots (\x -> x.id .== val l)

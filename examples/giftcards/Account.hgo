@@ -151,16 +151,16 @@ me who = do
     all' <- branchNames s.merchant
     lands <- offersIn s.merchant
     now <- moment
-    (note', keysOn, asksOn, invite, hadKeys) <- fmap (fromMaybe ("", False, False, "", False)) $ selectOne $ do
-       m <- from merchants
-       where_ (m.id .== val s.merchant)
-       had <- exists (do { k <- from apiKeys; where_ (k.merchantId .== m.id .&& (isNull k.endsAt .|| orElse k.endsAt (val now) .> val now)) })
-       pure ((,,,,) <$> col m.statusNote <*> col m.keysOn <*> col m.asksOn <*> col m.inviteCode <*> col had)
+    ((note', keysOn, asksOn), (invite, hadKeys, web, logo)) <- fmap (fromMaybe (("", False, False), ("", False, "", False))) $ selectOne $ do
+        m <- from merchants
+        where_ (m.id .== val s.merchant)
+        had <- exists (do { k <- from apiKeys; where_ (k.merchantId .== m.id .&& (isNull k.endsAt .|| orElse k.endsAt (val now) .> val now)) })
+        pure ((,) <$> ((,,) <$> col m.statusNote <*> col m.keysOn <*> col m.asksOn) <*> ((,,,) <$> col m.inviteCode <*> col had <*> col m.web <*> col (not_ (isNull m.logo))))
     sold <- selectOne (do { x <- from sales; where_ (x.merchantId .== val s.merchant .&& x.kind ./= tag Discount); page 1 0; pure (col x.id) })
     shop <- selectOne (do { x <- from shops; where_ (x.merchantId .== val s.merchant .&& x.connected); pure (col x.name) })
     let MerchantsId n = s.merchant
     pure (Here' {id = n, name = s.store, role = s.role, kinds, country = s.country, currency = s.currency, zone = s.zone, status = s.status, statusNote = note'
-      , keysOn, keysLeft = hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', lands, mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, hour = hourOf s.country s.zone now, invite})
+      , keysOn, keysLeft = hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', lands, mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, hour = hourOf s.country s.zone now, invite, web, logo})
   confirmed <- maybe (pure who.confirmed) (\s -> fromMaybe True <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.confirmed) })) who.seat
   pure (Me {name = who.name, email = who.email, lang = who.lang, closed, staff = who.staff, confirmed, merchant, others})
 

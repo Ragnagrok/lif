@@ -656,6 +656,9 @@ data Products f = Products
   , shopProduct :: f String
   , shopPrice :: f (Maybe Money)
   , createdAt :: f Time
+  , step :: f (Maybe String)
+  , joins :: f (Maybe PublicationsId)
+  , wanted :: f (Maybe Json)
   }
 
 products :: Named Products
@@ -663,8 +666,8 @@ products = theTable
 
 instance Table Products where
   tableName _ = "products"
-  columnsOf p = Products { id = named p "id", merchantId = named p "merchant_id", name = named p "name", description = named p "description", kind = named p "kind", currency = named p "currency", value = named p "value", valueMax = named p "value_max", percent = named p "percent", gift = named p "gift", condition = named p "condition", uses = named p "uses", everywhere = named p "everywhere", status = named p "status", asks = named p "asks", shopProduct = named p "shop_product", shopPrice = named p "shop_price", createdAt = named p "created_at" }
-  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "name" r.name, to "description" r.description, to "kind" r.kind, to "currency" r.currency, to "value" r.value, to "value_max" r.valueMax, to "percent" r.percent, to "gift" r.gift, to "condition" r.condition, to "uses" r.uses, to "everywhere" r.everywhere, to "status" r.status, to "asks" r.asks, to "shop_product" r.shopProduct, to "shop_price" r.shopPrice, to "created_at" r.createdAt]
+  columnsOf p = Products { id = named p "id", merchantId = named p "merchant_id", name = named p "name", description = named p "description", kind = named p "kind", currency = named p "currency", value = named p "value", valueMax = named p "value_max", percent = named p "percent", gift = named p "gift", condition = named p "condition", uses = named p "uses", everywhere = named p "everywhere", status = named p "status", asks = named p "asks", shopProduct = named p "shop_product", shopPrice = named p "shop_price", createdAt = named p "created_at", step = named p "step", joins = named p "joins", wanted = named p "wanted" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "name" r.name, to "description" r.description, to "kind" r.kind, to "currency" r.currency, to "value" r.value, to "value_max" r.valueMax, to "percent" r.percent, to "gift" r.gift, to "condition" r.condition, to "uses" r.uses, to "everywhere" r.everywhere, to "status" r.status, to "asks" r.asks, to "shop_product" r.shopProduct, to "shop_price" r.shopPrice, to "created_at" r.createdAt, to "step" r.step, to "joins" r.joins, to "wanted" r.wanted]
 
 data PublicationProducts f = PublicationProducts
   { publicationId :: f PublicationsId
