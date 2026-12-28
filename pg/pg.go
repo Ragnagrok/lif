@@ -22,7 +22,8 @@ type DB = *Base
 type Base struct {
 	*pgxpool.Pool
 	turns   turns
-	moments atomic.Bool // whether the time of a transaction is asked for
+	moments atomic.Bool  // whether the time of a transaction is asked for
+	ending  atomic.Int64 // how long a commit takes, in nanoseconds, more or less
 }
 
 func Open(ctx context.Context, url string) (DB, error) {
@@ -38,7 +39,9 @@ func Open(ctx context.Context, url string) (DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Base{Pool: pool}, nil
+	b := &Base{Pool: pool}
+	b.turns.base = b
+	return b, nil
 }
 
 // Tx is a transaction, as a talk with Postgres. What is sent is kept until an answer is
@@ -52,15 +55,16 @@ type Talk struct {
 	loose bool // each statement sees what there is then, and not all what there was at first
 	try   int
 
-	conn   *pgxpool.Conn
-	known  *known
-	pipe   *pgconn.Pipeline
+	*link  // nil before its first trip
+	stop   func() bool
 	begun  bool      // there is a begin, which a loose one that only reads does not need
 	todo   []*Answer // not sent yet
 	sent   []*Answer // sent, and not read
 	moment *Answer
 	failed error // the first error: Postgres does nothing after it
-	unsure bool  // the last error was not of Postgres, but of the way to it
+	broke  bool  // it was Postgres who said it, or the way to it
+	dead   bool  // and nothing of the transaction is left
+	unsure bool  // it was the way to it
 
 	keys    []string // what it has the turn for, in order
 	want    string   // and what it would need it for
@@ -69,7 +73,6 @@ type Talk struct {
 	passed  string   // a row with a line that it read without a turn
 	wrote   bool
 	once    bool // it has a key, by which it is seen if it was done
-	all     bool // it has the turn of all, in the database
 	again   bool // something was done already, it seems: once has to look first
 	careful bool
 }
@@ -120,10 +123,14 @@ func Begin(ctx context.Context, db DB, loose bool, before Tx) (Tx, error) {
 	keys := append(slices.Clone(t.keys), before.want)
 	slices.Sort(keys) // all in the same order, so that no two wait for each other
 	t.giveTurns()
-	if err := db.turns.take(ctx, keys); err != nil {
+	l, err := db.turns.take(ctx, keys)
+	if err != nil {
 		return nil, err
 	}
 	t.keys = keys
+	if l != nil {
+		t.board(l)
+	}
 	return t, nil
 }
 
@@ -302,7 +309,7 @@ func (t *Talk) fail(err error) {
 
 // Sends what was left, and asks for all the answers, or for all until the end.
 func (t *Talk) flush(end bool) {
-	if t.conn == nil {
+	if t.link == nil {
 		if err := t.connect(); err != nil {
 			t.fail(err)
 			return
@@ -325,6 +332,7 @@ func (t *Talk) flush(end bool) {
 		t.pipe.SendFlushRequest()
 	}
 	if err := t.pipe.Flush(); err != nil {
+		t.broke = true
 		t.fail(t.told(err, nil))
 	}
 }
@@ -338,6 +346,11 @@ func (t *Talk) index() int {
 
 func (t *Talk) begin() {
 	t.begun = true
+	if t.open {
+		t.join()
+		return
+	}
+	t.open, t.since = true, time.Now()
 	if index := t.index(); t.known.index != index {
 		// Postgres keeps apart who writes where another read. If it reads the whole of a
 		// small table for one row, that is anywhere in it, and all are in each other's way:
@@ -400,6 +413,7 @@ func (t *Talk) read() {
 		}
 	}
 	t.sent = nil
+	t.broke = true
 	t.fail(t.told(err, a))
 }
 
@@ -455,10 +469,8 @@ func (t *Talk) connect() error {
 				_ = conn.Conn().Close(t.ctx)
 				conn.Release()
 			}
-			t.all = err == nil
 		}
 		if err == nil {
-			t.conn = conn
 			data := conn.Conn().PgConn().CustomData()
 			k, ok := data["lif"].(*known)
 			if !ok {
@@ -467,15 +479,20 @@ func (t *Talk) connect() error {
 			}
 			if len(k.names) > mostKnown {
 				if err := conn.Conn().DeallocateAll(t.ctx); err != nil {
-					t.conn = nil
 					_ = conn.Conn().Close(t.ctx)
 					conn.Release()
 					return t.told(err, nil)
 				}
 				k.names = map[string]string{}
 			}
-			t.known = k
-			t.pipe = conn.Conn().PgConn().StartPipeline(t.ctx)
+			l := &link{conn: conn, known: k, all: !t.loose && t.try >= turnFrom}
+			ctx := t.ctx
+			if len(t.keys) == 1 {
+				// others may go on in it, whose ends are not this one's
+				ctx, l.cancel = context.WithCancel(context.WithoutCancel(ctx))
+			}
+			l.pipe = conn.Conn().PgConn().StartPipeline(ctx)
+			t.board(l)
 			return nil
 		}
 		if t.ctx.Err() != nil || !away(err) || time.Now().Add(pause).After(until) {
@@ -502,15 +519,17 @@ func away(err error) bool {
 // starts with "!": none of the transaction was done.
 func (t *Talk) told(err error, at *Answer) error {
 	if t.ctx.Err() != nil {
+		t.dead = true
 		return err
 	}
 	var pe *pgconn.PgError
 	if !errors.As(err, &pe) {
-		t.unsure = true
+		t.unsure, t.dead = true, true
 		return errors.New("!" + err.Error())
 	}
 	switch pe.Code {
 	case "40001", "40P01":
+		t.dead = true
 		if !t.loose {
 			t.met(pe, at)
 		}
@@ -534,6 +553,7 @@ func (t *Talk) told(err error, at *Answer) error {
 		}
 	}
 	if away(err) {
+		t.dead = true
 		return errors.New("!" + pe.Message)
 	}
 	what := pe.Message
@@ -572,29 +592,37 @@ func (t *Talk) onlyReads() bool {
 func Commit(t Tx) error {
 	switch {
 	case t.failed != nil:
-	case t.conn == nil && len(t.todo) == 0: // it did nothing
+	case t.link == nil && len(t.todo) == 0: // it did nothing
 	case t.onlyReads() && len(t.todo) == 0:
 	case t.loose && !t.begun:
 		// what goes at once needs no begin nor commit
 		t.flush(true)
-		for len(t.sent) > 0 && t.failed == nil {
-			t.read()
-		}
+		t.readAll()
 		if t.failed == nil {
 			if _, err := t.pipe.GetResults(); err != nil {
+				t.broke = true
 				t.fail(t.told(err, nil))
 			}
 		}
 		t.lost()
 	default:
+		if t.share() {
+			return t.failed
+		}
+		if t.failed != nil {
+			break
+		}
+		before := time.Now()
 		t.todo = append(t.todo, &Answer{sql: "commit"})
 		t.flush(true)
-		for len(t.sent) > 0 && t.failed == nil {
-			t.read()
-		}
+		t.readAll()
 		if t.failed == nil {
+			t.base.ended(before)
 			t.known.index = t.index()
-			t.begun = false
+			t.begun, t.open = false, false
+		}
+		if t.link != nil {
+			t.tell(end{t.failed, t.unsure})
 		}
 		t.lost()
 	}
@@ -605,11 +633,17 @@ func Commit(t Tx) error {
 	return nil
 }
 
+func (t *Talk) readAll() {
+	for len(t.sent) > 0 && !t.broke {
+		t.read()
+	}
+}
+
 // What was sent with the end and had no answer may have been done. One that only read is
 // tried again, and one with a key too: it looks first.
 func (t *Talk) lost() {
 	t.again = t.again || t.unsure && t.once
-	if t.failed != nil && t.conn != nil && t.unsure && t.wrote && !t.once {
+	if t.failed != nil && t.unsure && t.wrote && !t.once {
 		t.failed = fmt.Errorf("the connection was lost while the transaction ended, and it may have been done or not: %s", strings.TrimPrefix(t.failed.Error(), "!"))
 	}
 }
@@ -617,8 +651,14 @@ func (t *Talk) lost() {
 // Refuse ends one that refuses. If it wrote it is undone. If it only read, it ends as the
 // others: what it read is only sure if Postgres says so.
 func Refuse(t Tx) error {
-	if !t.loose && !t.wrote && t.conn != nil && t.failed == nil {
+	if !t.loose && t.link != nil && t.failed == nil && (!t.wrote || len(t.with) > 0) {
 		t.todo = nil
+		t.readAll()
+		if t.wrote && t.begun && t.failed == nil {
+			if err := t.run("rollback to savepoint lif"); err != nil {
+				t.fail(t.told(err, nil))
+			}
+		}
 		return Commit(t)
 	}
 	End(t)
@@ -642,35 +682,27 @@ func Pause(t Tx) {
 
 func (t *Talk) undo() {
 	t.todo = nil
-	if t.conn == nil {
+	if t.link == nil {
 		return
 	}
-	for len(t.sent) > 0 && t.failed == nil { // to know what is prepared
-		t.read()
-	}
-	if t.begun {
-		t.pipe.SendPipelineSync()
-		t.pipe.SendQueryParams("rollback", nil, nil, nil, nil)
-	}
-	if t.begun || t.failed != nil {
-		t.pipe.SendPipelineSync()
-		_ = t.pipe.Flush()
-	}
-	conn := t.conn
-	t.conn = nil
-	if err := t.pipe.Close(); err != nil && !isPg(err) {
-		_ = conn.Conn().Close(context.Background())
-	}
-	if t.all {
-		// Postgres takes the turn from who loses the connection, so if it cannot be given
-		// the connection is closed
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := conn.Exec(ctx, "select pg_advisory_unlock_all()"); err != nil {
-			_ = conn.Conn().Close(ctx)
+	t.readAll() // to know what is prepared
+	l := t.link
+	t.leave()
+	if len(l.with) > 0 && !t.dead {
+		if t.begun {
+			t.dead = l.run("rollback to savepoint lif") != nil
+		}
+		if !t.dead {
+			t.base.follow(t.keys[0], l)
+			t.keys = nil
+			return
 		}
 	}
-	conn.Release()
+	if l.open && !t.unsure {
+		_ = l.run("rollback")
+	}
+	l.tell(end{errors.New("!one that it went with met another"), false})
+	l.close()
 }
 
 func isPg(err error) bool {
