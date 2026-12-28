@@ -1,0 +1,204 @@
+-- What the box office does, in transactions: nothing here knows of HTTP, nor
+-- of the other services. What happens to an order in time is its flow, in Work,
+-- which is started and told of here.
+module BoxOffice where
+
+import Control.Monad
+import Data.Json (FromJson, ToJson)
+import qualified Data.Map as Map
+import qualified Data.String as S
+import Data.Time (Time, addSeconds)
+import Lif.Flow
+import Lif.Queue
+import Lif.Sql
+import Schema
+import Status
+
+data Event = Event {id :: Int, name :: String, price :: Int, capacity :: Int, held :: Int, sold :: Int}
+  deriving (Eq, Show)
+
+data Order = Order {id :: Int, event :: Int, email :: String, quantity :: Int, total :: Int, status :: Status, expiresAt :: Time}
+  deriving (Eq, Show)
+
+data NewEvent = NewEvent {name :: String, price :: Int, capacity :: Int}
+  deriving (Eq, Show, FromJson)
+
+data NewOrder = NewOrder {event :: Int, email :: String, quantity :: Int}
+  deriving (Eq, Show, FromJson, ToJson)
+
+-- How many orders there are in each state, those with none too, and what the sold ones add up to.
+data Report = Report {orders :: [(Status, Int)], revenue :: Int}
+  deriving (Eq, Show)
+
+data Message = Message {reference :: String, to :: String, subject :: String}
+  deriving (Eq, Show, FromJson, ToJson)
+
+data Problem = NotFound | SoldOut | WrongState | Invalid | KeyReused
+  deriving (Eq, Show)
+
+run :: DB -> Tx e a -> IO (Either e a)
+run = transaction
+
+-- Work outside --------------------------------------------------------
+
+-- What happens to each order, by its id, and what it is told.
+purchases :: Flows Int
+purchases = flows "order"
+
+data Wish = ToPay | ToCancel
+  deriving (Eq, Show, FromJson, ToJson)
+
+wish :: Signal Wish
+wish = signal "wish"
+
+messages :: Queue Message
+messages = queue "message"
+
+-- Events --------------------------------------------------------------
+
+newEvent :: NewEvent -> Tx Problem Event
+newEvent new = do
+  unless (S.length new.name <= 100 && isText new.name && between 1 10000000 new.price && between 1 100000 new.capacity) (refuse Invalid)
+  EventsId n <- insertGet
+    (Events {id = fresh, name = val new.name, price = val new.price, capacity = val new.capacity, held = val 0, sold = val 0})
+    (\e -> col e.id)
+  pure (Event {id = n, name = new.name, price = new.price, capacity = new.capacity, held = 0, sold = 0})
+
+event :: Int -> Tx Problem Event
+event n = selectOr NotFound $ do
+  e <- from events
+  where_ (e.id .== val (EventsId n))
+  pure (Event n <$> col e.name <*> col e.price <*> col e.capacity <*> col e.held <*> col e.sold)
+
+report :: Int -> Tx Problem Report
+report n = do
+  _ <- event n
+  rows <- select $ do
+    o <- from orders
+    where_ (o.eventId .== val (EventsId n))
+    groupBy_ o.status
+    pure ((,,) <$> tagged o.status <*> col countAll <*> col (sumOf o.total))
+  pure (Report
+    { orders = [(s, sum [count | (s', count, _) <- rows, s' == s]) | s <- [minBound .. maxBound]]
+    , revenue = sum [total | (s, _, total) <- rows, seats s == Sold]
+    })
+
+-- Orders --------------------------------------------------------------
+
+-- An order for a key, held for so many seconds. The key gives the same order
+-- to who asks again.
+place :: Int -> String -> NewOrder -> Tx Problem Order
+place seconds key new = do
+  unless (isEmail new.email && between 1 10 new.quantity) (refuse Invalid)
+  once KeyReused key new (hold seconds new) >>= order
+
+-- The seats taken, and the id of the order that has them.
+hold :: Int -> NewOrder -> Tx Problem Int
+hold seconds new = do
+  e <- event new.event
+  refuseWhen (e.held + e.sold + new.quantity > e.capacity) SoldOut
+  now <- moment
+  OrdersId n <- insertGet
+    (Orders
+      { id = fresh
+      , eventId = val (EventsId e.id)
+      , email = val new.email
+      , quantity = val new.quantity
+      , total = val (e.price * new.quantity)
+      , status = tag Held
+      , expiresAt = val (addSeconds (fromIntegral seconds) now)
+      })
+    (\o -> col o.id)
+  reseat e.id new.quantity Free Reserved
+  _ <- start purchases n
+  pure n
+
+order :: Int -> Tx Problem Order
+order n = selectOr NotFound $ do
+  o <- from orders
+  where_ (o.id .== val (OrdersId n))
+  pure (orderRow o)
+
+-- The newest first, 50 at most, and only those older than one if it is said.
+ordersOf :: Int -> Maybe Int -> Tx Problem [Order]
+ordersOf n before = do
+  _ <- event n
+  select $ do
+    o <- from orders
+    where_ (o.eventId .== val (EventsId n))
+    whenJust_ before (\b -> o.id .< val (OrdersId b))
+    descending o.id
+    page 50 0
+    pure (orderRow o)
+
+orderRow :: Orders Expr -> Row Order
+orderRow o = make <$> col o.id <*> col o.eventId <*> col o.email <*> col o.quantity <*> col o.total <*> tagged o.status <*> col o.expiresAt
+  where make (OrdersId n) (EventsId e) = Order n e
+
+pay :: Int -> Tx Problem Order
+pay n = order n >>= \o -> case o.status of
+  Held -> tell purchases n wish ToPay >> move Paying o
+  Paying -> pure o
+  Paid -> pure o
+  _ -> refuse WrongState
+
+cancel :: Int -> Tx Problem Order
+cancel n = order n >>= \o -> case o.status of
+  Held -> tell purchases n wish ToCancel >> move Cancelled o
+  Paid -> tell purchases n wish ToCancel >> move Refunding o
+  Cancelled -> pure o
+  Refunding -> pure o
+  Refunded -> pure o
+  _ -> refuse WrongState
+
+charged :: Bool -> Int -> Tx Problem ()
+charged approved n = order n >>= \o ->
+  if approved
+    then move Paid o >> write "paid" "Your tickets for " o
+    else () <$ move Declined o
+
+refunded :: Int -> Tx Problem ()
+refunded n = order n >>= \o -> move Refunded o >> write "refunded" "Your refund for " o
+
+-- One that was held for all its time, unless it was paid or cancelled in that moment.
+expired :: Int -> Tx Problem Bool
+expired n = order n >>= \o -> if o.status == Held then True <$ move Expired o else pure False
+
+-- A mail to who made an order, to be sent.
+write :: String -> String -> Order -> Tx Problem ()
+write what about o = do
+  e <- event o.event
+  enqueue messages (Message {reference = what ++ "-" ++ show o.id, to = o.email, subject = about ++ e.name})
+
+-- An order into another state, with its seats.
+move :: Status -> Order -> Tx Problem Order
+move new o = do
+  _ <- update orders (\r -> [r.status .= tag new]) (\r -> r.id .== val (OrdersId o.id))
+  reseat o.event o.quantity (seats o.status) (seats new)
+  pure (o {status = new})
+
+-- So many seats of an event that were of one kind, and are of another, if
+-- there are that many.
+reseat :: Int -> Int -> Seats -> Seats -> Tx Problem ()
+reseat e quantity old new = unless (old == new) $ do
+  changed <- update events
+    (\r -> [r.held .= r.held .+ val held, r.sold .= r.sold .+ val sold])
+    (\r -> r.id .== val (EventsId e) .&& r.held .+ r.sold .+ val (held + sold) .<= r.capacity)
+  refuseWhen (changed == 0) SoldOut
+  where
+    held = change Reserved
+    sold = change Sold
+    change kind = (if new == kind then quantity else 0) - (if old == kind then quantity else 0)
+
+-- What is asked for ---------------------------------------------------
+
+between :: Int -> Int -> Int -> Bool
+between least most n = n >= least && n <= most
+
+-- Something is written, and Postgres can keep it: it has no NUL in a text.
+isText :: String -> Bool
+isText s = not (S.null (S.strip s)) && not (S.elem '\0' s)
+
+-- An @ with something on each side.
+isEmail :: String -> Bool
+isEmail s = isText s && any (\n -> isText (S.take n s) && isText (S.drop (n + 1) s)) [n | (n, '@') <- zip [0 ..] (S.unpack s)]

@@ -1,0 +1,94 @@
+module BoxOfficeTest
+  ( isRefused, seatsAreCounted, neverSellsWhatIsNotThere, aKeyIsOneOrder, aRefusedKeyIsFree
+  , goesOnlyWhereItMay, emails
+  ) where
+
+import BoxOffice
+import Control.Concurrent.Async (mapConcurrently)
+import Control.Monad
+import Data.List (nub)
+import Lif.Sql
+import Lif.Test
+import Migrations
+import Status
+import Test.QuickCheck
+
+-- A database with an event, the first one, of so many seats at 25.
+withSeats :: Testable a => Int -> (DB -> IO a) -> Property
+withSeats capacity go = onDatabase migrations $ \db -> do
+  _ <- run db (newEvent (NewEvent {name = "Hamlet", price = 2500, capacity}))
+  go db
+
+placed :: DB -> String -> Int -> IO (Either Problem Order)
+placed db key quantity = run db (place 600 key (NewOrder {event = 1, email = "ana@example.com", quantity}))
+
+-- Its seats, held and sold.
+taken :: DB -> IO (Either Problem (Int, Int))
+taken db = fmap (\e -> (e.held, e.sold)) <$> run db (event 1)
+
+statusOf :: Either Problem Order -> Either Problem Status
+statusOf = fmap (.status)
+
+isRefused :: Property
+isRefused = withSeats 10 $ \db -> do
+  es <- mapM (run db . newEvent)
+    [NewEvent {name = " ", price = 1, capacity = 1}, NewEvent {name = "a", price = 0, capacity = 1}, NewEvent {name = "a", price = 1, capacity = 100001}]
+  os <- mapM (placed db "k") [0, 11]
+  none <- run db (place 600 "k" (NewOrder {event = 2, email = "a@b", quantity = 1}))
+  pure (es === replicate 3 (Left Invalid) .&&. os === replicate 2 (Left Invalid) .&&. none === Left NotFound)
+
+seatsAreCounted :: Property
+seatsAreCounted = withSeats 10 $ \db -> do
+  o <- placed db "a" 4
+  held <- taken db
+  _ <- run db (pay 1 >> charged True 1)
+  sold <- taken db
+  _ <- run db (cancel 1)
+  refunding <- taken db
+  _ <- run db (refunded 1)
+  free <- taken db
+  pure (fmap (.total) o === Right 10000 .&&. [held, sold, refunding, free] === map Right [(4, 0), (0, 4), (0, 4), (0, 0)])
+
+neverSellsWhatIsNotThere :: Property
+neverSellsWhatIsNotThere = withSeats 20 $ \db -> do
+  rs <- mapConcurrently (\n -> placed db (show n) 3) [1 .. 60 :: Int]
+  seats <- taken db
+  pure (length [() | Right _ <- rs] === 6 .&&. length [() | Left SoldOut <- rs] === 54 .&&. seats === Right (18, 0))
+
+aKeyIsOneOrder :: Property
+aKeyIsOneOrder = withSeats 20 $ \db -> do
+  rs <- mapConcurrently (\_ -> placed db "same" 2) [1 .. 20 :: Int]
+  other <- placed db "same" 3
+  _ <- run db (cancel 1)
+  now <- placed db "same" 2
+  pure (nub (map (fmap (.id)) rs) === [Right 1] .&&. other === Left KeyReused .&&. statusOf now === Right Cancelled)
+
+aRefusedKeyIsFree :: Property
+aRefusedKeyIsFree = withSeats 2 $ \db -> do
+  no <- placed db "k" 3
+  yes <- placed db "k" 2
+  pure (no === Left SoldOut .&&. statusOf yes === Right Held)
+
+-- What paying and cancelling do in each state.
+goesOnlyWhereItMay :: Property
+goesOnlyWhereItMay = withSeats 10 $ \db -> do
+  _ <- placed db "k" 1
+  rs <- forM [minBound .. maxBound] $ \s -> do
+    let from_ t = statusOf <$> run db (as s >> t)
+    (,,) s <$> from_ (pay 1) <*> from_ (cancel 1)
+  pure (rs ===
+    [ (Held, Right Paying, Right Cancelled)
+    , (Paying, Right Paying, no)
+    , (Paid, Right Paid, Right Refunding)
+    , (Declined, no, no)
+    , (Cancelled, no, Right Cancelled)
+    , (Expired, no, no)
+    , (Refunding, no, Right Refunding)
+    , (Refunded, no, Right Refunded)
+    ])
+  where
+    no = Left WrongState
+    as s = order 1 >>= move s
+
+emails :: Property
+emails = map isEmail ["a@b", "a@b@c", "@b", "a@", "ab", "", "@", "a@ "] === [True, True, False, False, False, False, False, False]

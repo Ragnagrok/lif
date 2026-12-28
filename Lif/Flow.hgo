@@ -1,0 +1,308 @@
+-- What takes long, written from beginning to end: an order that waits for its
+-- payment, is charged and is told so. It goes on after the process that was at it
+-- dies, on another server or tomorrow, from where it was.
+--
+--   order :: Int -> Flow ()
+--   order n = within 600 (await paid) >>= \case
+--     Nothing -> step "expire" (expire n)
+--     Just () -> do
+--       answer <- outside "charge" (charge n)
+--       step "charged" (charged n answer)
+--
+-- Each result is saved. Who goes on with a flow runs it from its beginning, and
+-- what has a result is not done again: it gives that one. So a flow has to do the
+-- same whenever it is given the same results, and its type sees to it: there is no
+-- IO in it but in outside, and the time and the tables are only read in a step.
+module Lif.Flow
+  ( Flow, step, outside, Signal, signal, await, within, pause, longest
+  , Flows, flows, start, tell, flowing, Trouble (..), troubled
+  ) where
+
+import qualified Control.Exception as Exception
+import Control.Monad
+import Data.IORef
+import Data.Json
+import qualified Data.Map as Map
+import Data.Map (Map)
+import qualified Data.String as S
+import Data.Time (Time)
+import Lif.Queue
+import Lif.Sql hiding ((.=))
+import System.Log (logWarn)
+
+newtype Flow a = Flow (Run -> IO (End a))
+
+-- A flow that is being run.
+data Run = Run
+  { job      :: Job
+  , flow     :: Int
+  , key      :: String   -- its name and what it was given
+  , failures :: Int      -- how many times in a row it could not go on
+  , saved    :: Map Int Saved
+  , place    :: IORef Int               -- how many steps were gone through
+  , names    :: IORef (Map String Int)  -- and how many with each name
+  , limits   :: [(Int, Time)]           -- the withins that it is in, the outer first
+  , most     :: Int                     -- the longest wait between two tries
+  }
+
+data Saved = Saved {name :: String, result :: Maybe String, until :: Maybe Time, late :: Maybe Int}
+
+data End a
+  = Went a
+  | Late Int -- the time of the within of that step ended
+  | Resting  -- it waits, and its job says until when
+  | Stuck Int (Maybe Time) String -- it could not go on: the longest it may wait to try again, until when at most, and why
+
+instance Functor Flow where
+  fmap = liftM
+instance Applicative Flow where
+  pure a = Flow (\_ -> pure (Went a))
+  (<*>) = ap
+instance Monad Flow where
+  Flow f >>= g = Flow $ \r -> f r >>= \case
+    Went a -> let Flow h = g a in h r
+    Late n -> pure (Late n)
+    Resting -> pure Resting
+    Stuck longest' limit why -> pure (Stuck longest' limit why)
+
+-- The parts ----------------------------------------------------------------
+
+-- A transaction, done once: its result is saved in it. If it refuses, or fails,
+-- the flow waits there and it is tried again, after 1, 2, 4... seconds, up to an
+-- hour. What may be refused, and is an answer for the flow, is attempt's:
+-- step "sell" (attempt (sell n)).
+step :: (ToJson a, FromJson a) => String -> Tx String a -> Flow a
+step called tx = Flow $ \r -> visit r called $ \n _ -> do
+  r.job.alive
+  done <- transaction r.job.db $ do
+    ours r
+    a <- tx
+    save r n called (Just (encode a)) Nothing
+    pure a
+  r.job.alive
+  pure (either (Stuck 3600 Nothing) Went done)
+
+-- Something outside the database, as asking another service. It is tried until it
+-- gives a Right, as a step that is refused. It is done once at least: if the
+-- process dies before its result is saved, it is done again. It is given a key, the
+-- same each time, by which the other side can tell.
+outside :: (ToJson a, FromJson a) => String -> (String -> IO (Either String a)) -> Flow a
+outside called act = Flow $ \r -> visit r called $ \n stepKey -> do
+  over <- if null r.limits then pure Nothing else must (loosely r.job.db (ours r >> ended r n called))
+  case over of
+    Just w -> pure (Late w)
+    Nothing -> do
+      r.job.alive
+      Exception.try (act stepKey) >>= \answer -> case join' answer of
+        Left why -> pure (Stuck r.most (firstOf r.limits) why)
+        Right a -> do
+          r.job.alive
+          must (loosely r.job.db (ours r >> save r n called (Just (encode a)) Nothing))
+          r.job.alive
+          pure (Went a)
+  where join' = either Left id
+
+-- Something that is told to a flow from outside it, with tell.
+newtype Signal a = Signal String
+
+signal :: String -> Signal a
+signal = Signal
+
+-- Waits until it is told that, for as long as it takes. What was told before is
+-- kept, and those told twice are awaited twice, in their order.
+await :: (ToJson a, FromJson a) => Signal a -> Flow a
+await (Signal called) = Flow $ \r -> visit r called $ \n _ -> do
+  r.job.alive
+  end <- must $ loosely r.job.db $ do
+    ours r
+    told <- sql [T "select id, value from lif_flow_signals where flow = ", P (put r.flow), T " and name = ", P ("=" ++ called), T " order by id limit 1"]
+    case told of
+      [[i, value]] -> case decode (S.drop 1 value) of
+          Left why -> pure (Stuck 3600 Nothing (called ++ " was told what it cannot read: " ++ why))
+          Right a -> do
+            _ <- sql [T "delete from lif_flow_signals where id = ", P i, T "::bigint"]
+            save r n called (Just (S.drop 1 value)) Nothing
+            pure (Went a)
+      _ -> ended r n called >>= \case
+        Just w -> pure (Late w)
+        Nothing -> Resting <$ rest r (firstOf r.limits)
+  r.job.alive
+  pure end
+
+-- So many seconds for a part of a flow, counted from when what is before it ended, or
+-- from when it was started, whether somebody was there to do it or not: Nothing if they end while it waits, for what it is told or to try again. What it is
+-- doing then is not stopped, so something outside that was not answered may have
+-- been done.
+within :: Int -> Flow a -> Flow (Maybe a)
+within seconds (Flow f) = Flow $ \r -> do
+  n <- advance r
+  case Map.lookup n r.saved of
+    Just s | s.name /= "within" -> pure (Stuck 3600 Nothing (changed n s.name "within"))
+           | Just t <- s.until -> go r n t
+    _ -> do
+      t <- must $ loosely r.job.db $ do
+        ours r
+        rows <- sql [T "insert into lif_flow_steps (flow, n, name, until) values (", P (put r.flow), T ", ", P (put n), T ", 'within', coalesce((select at from lif_flow_steps where flow = ", P (put r.flow), T " order by n desc limit 1), (select started_at from lif_flows where id = ", P (put r.flow), T ")) + make_interval(secs => ", P (put seconds), T "::int)) returning until"]
+        case rows of
+          [[t]] | Just t' <- get t -> pure t'
+          _ -> refuse "Postgres did not say the time"
+      go r n t
+  where
+    go r n t = f (r {limits = r.limits ++ [(n, t)]}) >>= pure . \case
+      Went a -> Went (Just a)
+      Late w | w == n -> Went Nothing
+             | otherwise -> Late w
+      Resting -> Resting
+      Stuck longest' limit why -> Stuck longest' limit why
+
+-- Nothing, for so many seconds. A flow that waits is a row, so they may be months.
+pause :: Int -> Flow ()
+pause seconds = () <$ within seconds (await (Signal "a pause" :: Signal ()))
+
+-- The longest wait between two tries of what a part does outside, in seconds. It is
+-- an hour if nothing is said.
+longest :: Int -> Flow a -> Flow a
+longest seconds (Flow f) = Flow (\r -> f (r {most = seconds}))
+
+firstOf :: [(Int, Time)] -> Maybe Time
+firstOf limits = minimum (map snd limits)
+
+-- Going through them -------------------------------------------------------
+
+advance :: Run -> IO Int
+advance r = atomicModifyIORef' r.place (\n -> (n + 1, n + 1))
+
+-- The result that a step has, or what gives it: from its number, and its key.
+visit :: FromJson a => Run -> String -> (Int -> String -> IO (End a)) -> IO (End a)
+visit r called go = do
+  n <- advance r
+  times <- atomicModifyIORef' r.names (\m -> let k = Map.findWithDefault 0 called m + 1 in (Map.insert called k m, k))
+  case Map.lookup n r.saved of
+    Nothing -> go n (r.key ++ "/" ++ called ++ (if times == 1 then "" else "/" ++ show times))
+    Just s | s.name /= called -> pure (Stuck 3600 Nothing (changed n s.name called))
+           | Just w <- s.late -> pure (Late w)
+           | otherwise -> pure (either (\why -> Stuck 3600 Nothing ("what step " ++ show n ++ ", " ++ called ++ ", gave is not what it gives now: " ++ why)) Went (decode (fromMaybe "null" s.result)))
+
+changed :: Int -> String -> String -> String
+changed n was is = "its step " ++ show n ++ " was " ++ was ++ ", and is " ++ is ++ " in this program, which is not the one that began it"
+
+save :: Run -> Int -> String -> Maybe String -> Maybe (Int, Time) -> Tx String ()
+save r n called value over = do
+  _ <- sql [T "insert into lif_flow_steps (flow, n, name, result, late, at) values (", P (put r.flow), T ", ", P (put n), T ", ", P ("=" ++ called), T ", ", P (put value), T ", ", P (put (fmap fst over)), T ", coalesce(", P (put (fmap snd over)), T "::timestamptz, now()))"]
+  when (r.failures > 0) (() <$ sql [T "update lif_flows set failures = 0, why = null where id = ", P (put r.flow)])
+
+-- Only one that took the job last goes on with it: one that the others thought dead,
+-- and was not, stops here. The job is locked, and that is what these transactions
+-- have in place of being serializable: tell waits for it too. They are many, short,
+-- and of tables that all the flows share, and those would meet each other, and
+-- the program's own, for nothing.
+ours :: Run -> Tx String ()
+ours r = sql [T "select 1 from lif_jobs where id = ", P (put r.job.number), T " and tries = ", P (put r.job.try), T " for update"] >>= \case
+  [] -> refuse "another process goes on with it"
+  _ -> pure ()
+
+-- The within whose time is over, the outer first, and it is saved that it was.
+ended :: Run -> Int -> String -> Tx String (Maybe Int)
+ended r n called = do
+  now <- moment
+  case [l | l@(_, t) <- r.limits, t <= now] of
+    [] -> pure Nothing
+    l@(w, _) : _ -> Just w <$ save r n called Nothing (Just l)
+
+-- The job is let go until then.
+rest :: Run -> Maybe Time -> Tx String ()
+rest r at = () <$ sql [T "update lif_jobs set worker = null, why = null, run_at = coalesce(", P (put at), T "::timestamptz, 'infinity') where id = ", P (put r.job.number)]
+
+must :: IO (Either String a) -> IO a
+must = (>>= either error pure)
+
+-- Starting them, and telling them ------------------------------------------
+
+-- The flows of one kind: their name, and what each is given.
+newtype Flows a = Flows String
+
+flows :: String -> Flows a
+flows = Flows
+
+-- Begins one, in the transaction that asks for it. What it is given is who it is, so
+-- there is one for each, however many times it is started: give it an id, and let it
+-- read the rest. It says whether it was not there.
+start :: ToJson a => Flows a -> a -> Tx e Bool
+start (Flows name) x = do
+  made <- sql
+    [ T "with new as (insert into lif_flows (name, input, job) select ", P ("=" ++ name), T "::text, ", P ("=" ++ encode x)
+    , T "::text, nextval(pg_get_serial_sequence('lif_jobs', 'id')) on conflict do nothing returning job, input) insert into lif_jobs (id, queue, payload) overriding system value select job, "
+    , P ("=" ++ queueOf name), T "::text, input from new returning id"
+    ]
+  pure (not (null made))
+
+queueOf :: String -> String
+queueOf name = "flow " ++ name
+
+-- Tells something to one, in a transaction. It says whether there is such a one, that
+-- has not ended.
+tell :: (ToJson a, ToJson b) => Flows a -> a -> Signal b -> b -> Tx e Bool
+tell (Flows name) x (Signal what) value = do
+  -- the job first, as who goes on with the flow locks it
+  found <- sql [T "update lif_jobs set run_at = least(run_at, now()) where id = (select job from lif_flows where name = ", P ("=" ++ name), T " and input = ", P ("=" ++ encode x), T " and done_at is null) returning id"]
+  case found of
+    [[job]] -> True <$ sql [T "insert into lif_flow_signals (flow, name, value) select id, ", P ("=" ++ what), T "::text, ", P ("=" ++ encode value), T "::text from lif_flows where job = ", P job, T "::bigint"]
+    _ -> pure False
+
+-- What work does of them.
+flowing :: FromJson a => Flows a -> (a -> Flow ()) -> Handler
+flowing (Flows name) body = Handler (queueOf name) Nothing 60 $ \job -> case decode job.payload of
+  Left why -> pure (Left why)
+  Right x -> loosely job.db (load job name) >>= \case
+    Left why -> pure (Left why)
+    Right (flow, failures, saved) -> do
+      place <- newIORef 0
+      names <- newIORef Map.empty
+      let r = Run {job, flow, key = name ++ "-" ++ job.payload, failures, saved, place, names, limits = [], most = 3600}
+          Flow run = body x
+      end <- Exception.try (run r)
+      gone <- readIORef place
+      case end of
+        Right (Went ()) | gone < Map.size saved -> stuck r name 3600 Nothing ("it ended after " ++ show gone ++ " steps, and had given " ++ show (Map.size saved) ++ ": this program is not the one that began it")
+                        | otherwise -> job.alive >> loosely job.db (finish r)
+        Right (Late _) -> pure (Left "a time ended out of its within")
+        Right Resting -> pure (Right ())
+        Right (Stuck most limit why) -> stuck r name most limit why
+        Left why | S.isInfixOf death why -> error why
+                 | otherwise -> stuck r name 3600 Nothing why
+
+load :: Job -> String -> Tx String (Int, Int, Map Int Saved)
+load job name = do
+  found <- sql [T "select id, failures from lif_flows where job = ", P (put job.number), T " and name = ", P ("=" ++ name), T " and input = ", P ("=" ++ job.payload)]
+  case found of
+    [[i, f]] | Just flow <- get i, Just failures <- get f -> do
+        rows <- sql [T "select n, name, result, until, late from lif_flow_steps where flow = ", P i, T "::bigint order by n"]
+        pure (flow, failures, Map.fromList [(n, Saved {name = S.drop 1 called, result = fromMaybe Nothing (get result), until = fromMaybe Nothing (get until), late = fromMaybe Nothing (get late)}) | [n', called, result, until, late] <- rows, Just n <- [get n']])
+    _ -> refuse "there is no such flow"
+
+finish :: Run -> Tx String ()
+finish r = do
+  ours r
+  forM_ ["update lif_flows set done_at = now(), failures = 0, why = null where id = ", "delete from lif_flow_steps where flow = ", "delete from lif_flow_signals where flow = "] (\s -> sql [T s, P (put r.flow)])
+  () <$ sql [T "delete from lif_jobs where id = ", P (put r.job.number)]
+
+-- It is tried again later, or when a within that it is in ends.
+stuck :: Run -> String -> Int -> Maybe Time -> String -> IO (Either String ())
+stuck r name most limit why = do
+  logWarn "a flow will be tried again" ["flow" .= name, "of" .= r.job.payload, "why" .= why]
+  loosely r.job.db $ do
+    ours r
+    rows <- sql [T "update lif_flows set failures = failures + 1, why = ", P ("=" ++ why), T " where id = ", P (put r.flow), T " returning failures"]
+    let times = case rows of { [[n]] | Just k <- get n -> k; _ -> 1 }
+        wait = min most (2 ^ min 20 (times - 1)) :: Int
+    () <$ sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", run_at = least(now() + make_interval(secs => ", P (put wait), T "::int), ", P (put limit), T "::timestamptz) where id = ", P (put r.job.number)]
+
+-- A flow that cannot go on, since when it was started, and why.
+data Trouble = Trouble {name :: String, of' :: String, since :: Time, why :: String}
+  deriving (Show)
+
+-- Those that could not go on the last time that they were tried.
+troubled :: Tx e [Trouble]
+troubled = do
+  rows <- sql [T "select name, input, started_at, why from lif_flows where failures > 0 and done_at is null order by id"]
+  pure [Trouble {name = S.drop 1 name, of' = S.drop 1 input, since, why = S.drop 1 why} | [name, input, at, why] <- rows, Just since <- [get at]]

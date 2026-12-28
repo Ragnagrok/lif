@@ -1,0 +1,279 @@
+-- Flows, with who does them killed in every place: hago test -i . tries/FlowTest.hgo
+module FlowTest
+  ( isPaid, expires, isPaidLate, comesBack, tellsApart, startsOnce, toldBefore, noticesAnotherProgram, givesUpInTime, passesInTurn, neverTwiceAtOnce, staysLate, wakesToGiveUp, jobsAreDone, countsFromItsStart
+  ) where
+
+import Control.Concurrent.Async (mapConcurrently_)
+import Control.Monad
+import Data.IORef
+import Data.List (nub, sort)
+import Lif.Flow
+import Lif.Migration
+import Lif.Queue
+import Lif.Sql
+import Lif.Test
+import Test.QuickCheck
+
+migrations :: [Migration]
+migrations = [migration "log" (statement "create table log (id bigint generated always as identity primary key, what text not null)")]
+
+wrote :: String -> Tx e ()
+wrote what = () <$ sql [T "insert into log (what) values (", P (put what), T ")"]
+
+written :: DB -> IO [String]
+written db = always db (sql [T "select what from log order by id"]) >>= \rows -> pure [w | [w'] <- rows, Just w <- [get w']]
+
+orders :: Flows Int
+orders = flows "order"
+
+paid :: Signal String
+paid = signal "paid"
+
+-- A service that fails the first time that it is asked for each thing, and does it once.
+data Service = Service {asked :: IORef [String], done :: IORef [String]}
+
+service :: IO Service
+service = Service <$> newIORef [] <*> newIORef []
+
+ask :: Service -> String -> IO (Either String Int)
+ask s key = do
+  before <- atomicModifyIORef' s.asked (\ks -> (key : ks, ks))
+  if key `notElem` before then pure (Left "come back later") else do
+    modifyIORef' s.done (\ks -> if key `elem` ks then ks else key : ks)
+    pure (Right 200)
+
+order :: Service -> Int -> Flow ()
+order s n = do
+  step "held" (wrote "held")
+  within 600 (await paid) >>= \case
+    Nothing -> step "expired" (wrote "expired")
+    Just who -> do
+      code <- outside "charge" (ask s)
+      step "paid" (wrote ("paid by " ++ who ++ ", " ++ show code))
+      _ <- outside "mail" (ask s)
+      step "end" (wrote "told")
+
+-- Until there is nothing, with what is for later.
+settle :: DB -> ([Handler] -> IO ()) -> [Handler] -> IO ()
+settle db work handlers = replicateM_ 6 (work handlers >> pass db 5)
+
+isPaid :: Property
+isPaid = survives migrations $ \db work -> do
+  s <- service
+  let go = settle db work [flowing orders (order s)]
+  _ <- always db (start orders 7)
+  go
+  told <- always db (tell orders 7 paid "Ana")
+  go
+  again <- always db (tell orders 7 paid "Ana")
+  log' <- written db
+  charged <- readIORef s.done
+  left <- always db (sql [T "select (select count(*) from lif_jobs) + (select count(*) from lif_flow_steps) + (select count(*) from lif_flow_signals)"])
+  pure ((told, again, log', sort charged, left) === (True, False, ["held", "paid by Ana, 200", "told"], ["order-7/charge", "order-7/mail"], [["=0"]]))
+
+expires :: Property
+expires = survives migrations $ \db work -> do
+  s <- service
+  let handlers = [flowing orders (order s)]
+  _ <- always db (start orders 7)
+  work handlers
+  pass db 590
+  work handlers
+  before <- written db
+  pass db 11
+  work handlers
+  told <- always db (tell orders 7 paid "Ana")
+  after <- written db
+  pure ((before, after, told) === (["held"], ["held", "expired"], False))
+
+-- What was told in time counts, though nobody looked until it was late.
+isPaidLate :: Property
+isPaidLate = onDatabase migrations $ \db -> do
+  s <- service
+  let handlers = [flowing orders (order s)]
+  _ <- always db (start orders 7)
+  drain db handlers
+  _ <- always db (tell orders 7 paid "Ana")
+  pass db 1000
+  settle db (drain db) handlers
+  (=== ["held", "paid by Ana, 200", "told"]) <$> written db
+
+-- A step that fails is tried again, and nothing before it is done again.
+comesBack :: Property
+comesBack = onDatabase migrations $ \db -> do
+  times <- newIORef 0
+  let body () = do
+        step "one" (wrote "one")
+        ready <- outside "look" (\_ -> atomicModifyIORef' times (\n -> (n + 1, Right (n :: Int))))
+        step "two" (when (ready >= 0) (sql [T "select count(*) from log"] >>= \r -> refuseWhen (r == [["=1"]]) "not yet"))
+        step "three" (wrote "three")
+      handlers = [flowing (flows "back") body]
+  _ <- always db (start (flows "back") ())
+  drain db handlers
+  first <- written db
+  why <- map (.why) <$> always db troubled
+  always db (wrote "by another")
+  pass db 5
+  drain db handlers
+  looked <- readIORef times
+  after <- written db
+  none <- length <$> always db troubled
+  pure ((first, why, after, looked, none) === (["one"], ["not yet"], ["one", "by another", "three"], 1, 0))
+
+-- Each is given a key of its own, that is the same when it is asked again.
+tellsApart :: Property
+tellsApart = onDatabase migrations $ \db -> do
+  s <- service
+  let body n = replicateM_ 2 (outside "charge" (ask s)) >> () <$ outside "mail" (ask s) >> when (n > (1 :: Int)) (pure ())
+  forM_ [1, 2] (\n -> always db (start (flows "f") n))
+  settle db (drain db) [flowing (flows "f") body]
+  asked <- readIORef s.asked
+  pure ((sort (nub asked), length asked) === (["f-1/charge", "f-1/charge/2", "f-1/mail", "f-2/charge", "f-2/charge/2", "f-2/mail"], 12))
+
+startsOnce :: Property
+startsOnce = onDatabase migrations $ \db -> do
+  news <- newIORef 0
+  mapConcurrently_ (\_ -> always db (start orders 1) >>= \new -> when new (modifyIORef' news (+ 1))) [1 .. 20 :: Int]
+  first <- readIORef news
+  let handlers = [flowing orders (\_ -> step "it" (wrote "it"))]
+  mapConcurrently_ (\_ -> drain db handlers) [1 .. 5 :: Int]
+  again <- always db (start orders 1)
+  drain db handlers
+  w <- written db
+  pure ((first, again, w) === (1 :: Int, False, ["it"]))
+
+-- What is told before it is awaited is kept, in its order.
+toldBefore :: Property
+toldBefore = survives migrations $ \db work -> do
+  let what = signal "what" :: Signal Int
+      handlers = [flowing orders (\_ -> do { a <- await what; b <- await what; step "sum" (wrote (show (a, b))) })]
+  _ <- always db (start orders 1)
+  _ <- always db (tell orders 1 what 1 >> tell orders 1 what 2)
+  work handlers
+  (=== ["(1,2)"]) <$> written db
+
+-- A program that is not the one that began a flow leaves it as it is, and that one
+-- goes on with it.
+noticesAnotherProgram :: Property
+noticesAnotherProgram = onDatabase migrations $ \db -> do
+  let go = signal "go" :: Signal ()
+      one = [flowing orders (\_ -> step "a" (wrote "a") >> await go >> step "b" (wrote "b"))]
+      other = [flowing orders (\_ -> step "c" (wrote "c") >> await go >> step "b" (wrote "b"))]
+      shorter = [flowing orders (\_ -> pure ())]
+  _ <- always db (start orders 1)
+  drain db one
+  _ <- always db (tell orders 1 go ())
+  drain db other
+  why <- map (.why) <$> always db troubled
+  pass db 60
+  drain db shorter
+  pass db 60
+  why' <- map (.why) <$> always db troubled
+  drain db one
+  w <- written db
+  pure ((why, length why', w) === (["its step 1 was a, and is c in this program, which is not the one that began it"], 1, ["a", "b"]))
+
+-- What is outside and does not answer is left when its time ends, also inside another.
+givesUpInTime :: Property
+givesUpInTime = survives migrations $ \db work -> do
+  let never _ = pure (Left "no" :: Either String ())
+      body _ = do
+        a <- within 1000 (within 20 (longest 5 (outside "never" never)))
+        b <- within 20 (within 1000 (longest 5 (outside "never" never)))
+        pause 30
+        step "end" (wrote (show (a, b)))
+      handlers = [flowing orders body]
+  _ <- always db (start orders 1)
+  replicateM_ 8 (work handlers >> pass db 5)
+  early <- written db
+  replicateM_ 12 (work handlers >> pass db 5)
+  after <- written db
+  pure ((early, after) === ([], ["(Just Nothing,Nothing)"]))
+
+-- The time that ended is not to come again: what is told later does not undo it. When
+-- two ended while nobody looked, it is the outer one's.
+staysLate :: Property
+staysLate = survives migrations $ \db work -> do
+  let what = signal "what" :: Signal Int
+      handlers = [flowing orders (\_ -> do
+        a <- within 10 (await what)
+        b <- within 20 (within 5 (await what))
+        pause 10
+        step "end" (wrote (show (a, b))))]
+  _ <- always db (start orders 1)
+  work handlers
+  pass db 11
+  work handlers
+  pass db 100
+  work handlers
+  _ <- always db (tell orders 1 what 1)
+  work handlers
+  pass db 11
+  work handlers
+  (=== ["(Nothing,Nothing)"]) <$> written db
+
+-- The time goes by with nobody there: from when it was started, and from when the one
+-- before ended.
+countsFromItsStart :: Property
+countsFromItsStart = survives migrations $ \db work -> do
+  let what = signal "what" :: Signal Int
+      handlers = [flowing orders (\_ -> do
+        a <- within 10 (await what)
+        pause 10
+        step "end" (wrote (show a)))]
+  _ <- always db (start orders 1)
+  pass db 15
+  work handlers
+  early <- written db
+  pass db 6
+  work handlers
+  after <- written db
+  pure ((early, after) === ([], ["Nothing"]))
+
+-- A long wait to try again is cut by the end of the time.
+wakesToGiveUp :: Property
+wakesToGiveUp = onDatabase migrations $ \db -> do
+  let handlers = [flowing orders (\_ -> within 40 (outside "never" (\_ -> pure (Left "no" :: Either String ()))) >>= step "end" . wrote . show)]
+  _ <- always db (start orders 1)
+  forM_ [1, 2, 4, 8, 16] (\n -> drain db handlers >> pass db n)
+  drain db handlers
+  -- it would wait for 32 seconds, and 9 are left
+  pass db 10
+  drain db handlers
+  (=== ["Nothing"]) <$> written db
+
+-- Jobs too: one that tells is done once at least, and one in the database, once.
+jobsAreDone :: Property
+jobsAreDone = survives migrations $ \db work -> do
+  sent <- newIORef []
+  let mail = queue "mail" :: Queue Int
+      note = queue "note" :: Queue Int
+      handlers = [telling mail (\_ n -> modifyIORef' sent (n :) >> pure (Right ())), doing note (\n -> wrote (show n))]
+  always db (enqueue mail 1 >> enqueue note 2 >> enqueue mail 3)
+  work handlers
+  s <- nub . sort <$> readIORef sent
+  w <- written db
+  left <- always db (sql [T "select count(*) from lif_jobs"])
+  pure ((s, w, left) === ([1, 3], ["2"], [["=0"]]))
+
+-- A hundred flows and four who do them.
+passesInTurn :: Property
+passesInTurn = onDatabase migrations $ \db -> do
+  forM_ [1 .. 100] (\n -> always db (start orders n))
+  let handlers = [flowing orders (\n -> forM_ [1 .. 3 :: Int] (\k -> step "s" (wrote (show (n, k)))))]
+  mapConcurrently_ (\_ -> drain db handlers) [1 .. 4 :: Int]
+  w <- written db
+  pure (sort w === sort [show (n, k) | n <- [1 .. 100 :: Int], k <- [1 .. 3 :: Int]])
+
+-- One whose job another took, since it was thought dead, stops at its next step.
+neverTwiceAtOnce :: Property
+neverTwiceAtOnce = onDatabase migrations $ \db -> do
+  let handlers again = [flowing orders (\_ -> do
+        step "one" (wrote "one")
+        outside "taken" (\_ -> again >> pure (Right ()))
+        step "two" (wrote "two"))]
+      -- while the first is outside, a second takes the job and ends it
+      steal = always db (sql [T "update lif_jobs set worker = null"]) >> drain db (handlers (pure ()))
+  _ <- always db (start orders 1)
+  drain db (handlers steal)
+  (=== ["one", "two"]) <$> written db

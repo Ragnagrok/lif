@@ -122,8 +122,26 @@ What it found wrong, in what was thought finished: a right password counted agai
 PDF and was not; two purchases with one reference, made of the clock; a chart that failed because Postgres takes two equal parameters for
 different ones; and several mistakes of Hago's compiler, corrected there.
 
-What is known to be missing: the page weighs 3 MB, compressed, the first time; nobody has measured it with many merchants, or against
-the same in Laravel Go; the durable `Flow` is not written: jobs were enough here.
+What is known to be missing: the page weighs 3 MB, compressed, the first time; nobody has measured it with many merchants.
+
+## `Flow`
+
+What takes long is written from beginning to end, and goes on after a crash. Each result is saved, and who goes on runs the function again with those there are. That asks of the function to do always the same with the same results,
+which others leave to discipline (no clock, no network, nothing random): here it has no way to do otherwise, since `Flow` has no IO but in `outside`, whose result is saved.
+
+- **A flow is a job** of the queue, one at a time, so it has what jobs have: many workers, and those of a process that dies pass to the others at once. While it waits it is a row, with the hour at which it wakes.
+- **`step` is done once** since its result is saved in its transaction. Two that go on with the same flow, one of them thought dead, cannot both save a step: each looks if the job is still its own.
+- **Its time is that of its results,** and not of when somebody came to do it: `within 600` counts from when the step before was saved, or from its start. A server that was away for ten minutes does not give ten more.
+- **What was told wins over the time that ended,** if nobody had looked yet: who told it was answered that it was.
+- **Líf's own transactions in it are not serializable:** they lock the job. As serializable they met those of the program for nothing: a hundred buyers at once got 89 orders in a second, and now 534.
+
+| | |
+| --- | --- |
+| `examples/boxoffice`, whose orders are flows, in the hands of `bench/agents/judge.py` | the 177 checks pass, with four seeds |
+| `tries/FlowTest.hgo`: who does it is killed at each step | 15 tests pass; 14 mistakes planted in `Flow` and in the queue are all noticed |
+| `tries/away.sh`: the database away for two seconds, with 60 flows and 500 jobs | each step and each job is done once, and none is left |
+
+Not there: parts of a flow at the same time, one flow that waits for another, and one that goes round for ever (each time that it wakes it reads all its results).
 
 ## The example: a platform of gift cards
 

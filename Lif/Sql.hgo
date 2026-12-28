@@ -262,17 +262,17 @@ page :: Int -> Int -> Query ()
 page size skip = Query (\s -> ((), s {lasts = [T (" limit " ++ show size ++ " offset " ++ show skip)]}))
 
 -- A query inside another, which may speak of its rows.
-within :: ([Piece] -> [Piece]) -> Query (Expr a) -> Query (Expr b)
-within wrap (Query q) = Query $ \s ->
+wrapped :: ([Piece] -> [Piece]) -> Query (Expr a) -> Query (Expr b)
+wrapped wrap (Query q) = Query $ \s ->
   let (Expr e, inner) = q (noParts s.tables)
    in (Expr (wrap ([T "select "] ++ e ++ tailOf inner)), s {tables = inner.tables})
 
 exists :: Query () -> Query (Expr Bool)
-exists q = within (\ps -> [T "exists ("] ++ ps ++ [T ")"]) (Expr [T "1"] <$ q)
+exists q = wrapped (\ps -> [T "exists ("] ++ ps ++ [T ")"]) (Expr [T "1"] <$ q)
 
 -- One value of it, as countAll or totalOf.
 sub :: Query (Expr a) -> Query (Expr a)
-sub = within (\ps -> [T "("] ++ ps ++ [T ")"])
+sub = wrapped (\ps -> [T "("] ++ ps ++ [T ")"])
 
 tailOf :: Parts -> [Piece]
 tailOf s = concat s.froms ++ clause " where " " and " s.wheres ++ clause " group by " ", " s.groups ++ clause " order by " ", " s.orders ++ s.lasts

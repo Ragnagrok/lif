@@ -1,0 +1,20 @@
+-- The states of an order, and what each means for the seats of its event.
+module Status where
+
+data Status = Held | Paying | Paid | Declined | Cancelled | Expired | Refunding | Refunded
+  deriving (Eq, Ord, Show, Read, Bounded, Enum)
+
+data Seats = Reserved | Sold | Free
+  deriving (Eq, Show)
+
+-- An order's seats are free as soon as it is in a state that says so.
+seats :: Status -> Seats
+seats = \case
+  Held -> Reserved
+  Paying -> Reserved
+  Paid -> Sold
+  Refunding -> Sold
+  Declined -> Free
+  Cancelled -> Free
+  Expired -> Free
+  Refunded -> Free

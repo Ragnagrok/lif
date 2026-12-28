@@ -6,15 +6,29 @@
 --   sells = onDatabase migrations $ \db -> do
 --     r <- transaction db (sell 1)
 --     pure (r === Right 1)
-module Lif.Test (onDatabase, withDatabase) where
+--
+-- And tests of what has to survive: the same is done once whole, and then again with
+-- who does the jobs killed at the first place where it could be, at the second...
+--
+--   isCharged :: Property
+--   isCharged = survives migrations $ \db work -> do
+--     always db (start orders 1)
+--     work (handlers db)
+--     pass db 600
+--     work (handlers db)
+--     (=== ["expired"]) <$> written db
+module Lif.Test (onDatabase, withDatabase, survives, pass) where
 
 import Control.Exception (finally)
+import Control.Monad
+import Data.IORef
 import qualified Data.String as S
 import Lif.Migration (Migration, migrate)
+import Lif.Queue (Handler, death, drainDying)
 import Lif.Safe (token)
 import Lif.Sql
 import System.Environment (lookupEnv)
-import Test.QuickCheck (Property, Testable, ioProperty)
+import Test.QuickCheck (Property, Testable, counterexample, ioProperty, property, (.&&.))
 
 onDatabase :: Testable a => [Migration] -> (DB -> IO a) -> Property
 onDatabase migrations test = ioProperty (withDatabase migrations test)
@@ -29,3 +43,22 @@ withDatabase migrations go = lookupEnv "DATABASE_URL" >>= \case
     db <- connect (url ++ (if S.elem '?' url then "&" else "?") ++ "search_path=" ++ name)
     (migrate db migrations >>= either error (\_ -> go db))
       `finally` (close db >> always whole (() <$ sql [T ("drop schema " ++ name ++ " cascade")]) >> close whole)
+
+-- What is tried is given a way to do all the jobs that there are, as drain does.
+-- Before and after each step of a flow and each job it is killed, in one place each
+-- time, and the test has to be right every time.
+survives :: Testable a => [Migration] -> (DB -> ([Handler] -> IO ()) -> IO a) -> Property
+survives migrations test = ioProperty (from 0)
+  where
+    from n = do
+      places <- newIORef 0
+      let alive = atomicModifyIORef' places (\k -> (k + 1, k + 1)) >>= \k -> when (k == n) (error death)
+      a <- withDatabase migrations (\db -> test db (drainDying alive db))
+      reached <- readIORef places
+      let this = counterexample (if n == 0 then "with nobody killed" else "killed in the place " ++ show n) (property a)
+      if reached <= n then pure this else (this .&&.) <$> from (n + 1)
+
+-- So many seconds go by for what is written for later: jobs, flows and what is planned.
+pass :: DB -> Int -> IO ()
+pass db seconds = always db $ forM_ [("lif_jobs", "run_at"), ("lif_flow_steps", "until"), ("lif_flow_steps", "at"), ("lif_flows", "started_at"), ("lif_schedule", "next_at")] $ \(table, at) ->
+  sql [T ("update " ++ table ++ " set " ++ at ++ " = " ++ at ++ " - make_interval(secs => "), P (put seconds), T "::int)"]

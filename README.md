@@ -13,6 +13,7 @@ is as it is, and what each trial showed.
 | `Lif.Migration`, `Lif.Schema`, `Lif.Commands` | migrations, which say what the tables are, and `Schema.hgo`, written from them |
 | `Lif.Sql` | queries and transactions with types; a transaction has no IO, so it is serializable and runs again by itself |
 | `Lif.Queue`, `Lif.Mail` | work for later, written in the transaction that asks for it |
+| `Lif.Flow` | what takes long, written from beginning to end: it goes on after a crash from where it was |
 | `Lif.Schedule` | what is done at its hour, once, by one of the servers, also if nobody was there then |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
 | `Lif.Money`, `Lif.Clock` | exact amounts, which a page can use too, and days as they are in a zone |
@@ -21,7 +22,7 @@ The server, the typed calls between a page and it, and logs are those of Hago an
 
 ## The example
 
-[examples/giftcards](examples/giftcards) is a platform on which merchants sell gift cards, vouchers and discounts through a
+[examples/boxoffice](examples/boxoffice) is a small server whose orders are flows. [examples/giftcards](examples/giftcards) is a platform on which merchants sell gift cards, vouchers and discounts through a
 channel, and redeem them at the counter: products and their lots of codes, payouts with their invoices, a team with roles, an
 API with keys, the coupons of a shop, the platform's own staff, and the portal of all that, in [Vef](https://hago.ragnagrok.com/vef).
 

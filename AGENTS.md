@@ -130,7 +130,44 @@ main = race_ (work db 8 (handlers db)) (serve address (api db))     -- eight at 
   for five minutes is stopped. The one that failed the last time stays in `lif_jobs`, with `failed_at` and `why`.
 - **At an hour:** `keep db [planned "close" (daily 9) (\at -> ...)]` runs for ever, beside `work`, and does a transaction each day at 9 UTC, once among all the servers. `daily 9` is a function from a time to the next
   one, `addSeconds 60` is every minute, and those that passed while nobody was there are done one by one. A plan that concerns many rows enqueues a job for each. What has an
-  hour of its own, as an order that expires, is a job of `enqueueAt`.
+  hour of its own is a job of `enqueueAt`.
+
+## What takes long
+
+A `Flow` is a process from beginning to end: an order that waits to be paid, is charged, and is told so. If who is at it dies, another goes on from where it was, today or in a month. Use it when what is
+next depends on what was answered, on what somebody does, or on time that goes by; for one thing apart, as a mail, a job is enough.
+
+```haskell
+orders :: Flows Int                             -- a kind of flow, and what each is given: an id, and it reads the rest
+orders = flows "order"
+
+paid :: Signal String
+paid = signal "paid"
+
+purchase :: Int -> Flow ()
+purchase n = within 600 (await paid) >>= \case                    -- seconds, from what was before it, or from its start
+  Nothing -> step "expire" (expire n)                              -- a Tx String a, done once
+  Just who -> do
+    answer <- outside "charge" (\key -> charge key n)              -- key -> IO (Either String a), until it is a Right
+    step "charged" (charged n who answer)
+    pause 86400
+    step "remind" (enqueue mails n)
+
+buy n = insertOrder n >> start orders n         -- in a transaction. For what it was started with before, it does nothing, and is False
+pay n who = tell orders n paid who              -- in a transaction. False if there is none, or it has ended
+
+handlers = [flowing orders purchase]            -- for work, with the others
+```
+
+- **What has a result is not done again.** Who goes on with a flow runs its function from the beginning, and each step that was done gives what it gave. So there is no IO in a flow but in `outside`, and the time,
+  the tables and what is random are read in a step: `now <- step "now" moment`.
+- `step` is saved in its own transaction. `outside` is done **at least once**, and `key` is the same each time, for the other side to know it. A step that is refused and an `outside` that gives a `Left` are tried
+  again after 1, 2, 4... seconds, up to an hour, or up to `longest 5 (...)`. A flow never gives up by itself: `within 60 (outside ...)` does, and gives `Nothing`.
+- What may be refused and is an answer is `step "sell" (attempt (sell n))`, an `Either`. `refusing show tx` makes of any transaction one of `String`.
+- Signals are kept until they are awaited, in their order. To wait for one of several things, make them one signal with a type of several constructors (`deriving (ToJson, FromJson)`).
+- **To change a flow when there are some going:** what they did has to stay the same, by name and order; what comes after may change. One that does not fit waits, with nothing lost, and `troubled` says which and why. If it
+  has to be another, give the kind another name, and leave the old one until it has none.
+- **In tests,** `pass db 600` makes the time go by, and `survives migrations (\db work -> ...)` is `onDatabase` run again and again, with who does `work (handlers db)` killed at each step: the property has to be right in all.
 
 ## The rest
 

@@ -1,0 +1,72 @@
+module ApiTest (answersAsAgreed, saysWhatIsWrong, listsTheNewest) where
+
+import Api
+import Control.Monad
+import qualified Data.String as S
+import Lif.Sql
+import Lif.Test
+import Migrations
+import Network.HTTP.Server
+import Test.QuickCheck
+
+-- What is answered to requests, one after another: the status and the body.
+asking :: [Request] -> ([(Int, String)] -> Property) -> Property
+asking requests holds = onDatabase migrations $ \db ->
+  holds <$> forM requests (\r -> (\a -> (a.status, a.body)) <$> answer (api db 600) r)
+
+get, act :: String -> Request
+get = request "GET"
+act = request "POST"
+
+post :: String -> String -> Request
+post path body = withBody "application/json" body (request "POST" path)
+
+buy :: String -> String -> Request
+buy key body = withHeader "Idempotency-Key" key (post "/orders" body)
+
+hamlet :: Request
+hamlet = post "/events" "{\"name\": \"Hamlet\", \"price\": 2500, \"capacity\": 300}"
+
+two :: String
+two = "{\"event\": 1, \"email\": \"ana@example.com\", \"quantity\": 2}"
+
+answersAsAgreed :: Property
+answersAsAgreed = asking [hamlet, buy "a" two, act "/orders/1/pay", get "/orders/1", get "/events/1", get "/events/1/report"] $ \case
+  [e, o, paying, again, e', r] ->
+    e === (201, "{\"id\":1,\"name\":\"Hamlet\",\"price\":2500,\"capacity\":300,\"held\":0,\"sold\":0,\"free\":300}")
+      .&&. fst o === 201
+      .&&. property (S.isInfixOf "\"total\":5000,\"status\":\"held\",\"expires_at\":\"20" (snd o) && S.isSuffixOf "Z\"}" (snd o))
+      .&&. paying === (200, "{\"id\":1,\"event\":1,\"email\":\"ana@example.com\",\"quantity\":2,\"total\":5000,\"status\":\"paying\",\"expires_at\":null}")
+      .&&. again === paying
+      .&&. e' === (200, "{\"id\":1,\"name\":\"Hamlet\",\"price\":2500,\"capacity\":300,\"held\":2,\"sold\":0,\"free\":298}")
+      .&&. r === (200, "{\"orders\":{\"held\":0,\"paying\":1,\"paid\":0,\"declined\":0,\"cancelled\":0,\"expired\":0,\"refunding\":0,\"refunded\":0},\"revenue\":0}")
+  _ -> property False
+
+saysWhatIsWrong :: Property
+saysWhatIsWrong = asking (hamlet : buy "used" two : map fst wrong) $ \answers ->
+  drop 2 answers === [(status, "{\"error\":\"" ++ code ++ "\"}") | (_, (status, code)) <- wrong]
+  where
+    wrong =
+      [ (post "/events" "{", (400, "bad_json"))
+      , (post "/events" "[]", (422, "invalid"))
+      , (post "/events" "{\"name\": \"a\", \"price\": \"1\", \"capacity\": 1}", (422, "invalid"))
+      , (post "/orders" two, (400, "missing_key"))
+      , (buy (S.replicate 101 "k") two, (422, "invalid"))
+      , (buy "b" "nothing", (400, "bad_json"))
+      , (buy "b" "{\"event\": 1, \"email\": \"ana\", \"quantity\": 2}", (422, "invalid"))
+      , (buy "b" "{\"event\": 9, \"email\": \"a@b\", \"quantity\": 2}", (404, "not_found"))
+      , (buy "used" "{\"event\": 1, \"email\": \"a@b\", \"quantity\": 2}", (422, "key_reused"))
+      , (get "/events/9", (404, "not_found"))
+      , (get "/events/one", (404, "not_found"))
+      , (get "/events/9/report", (404, "not_found"))
+      , (get "/orders", (422, "invalid"))
+      , (get "/orders?event=9", (404, "not_found"))
+      , (act "/orders/9/pay", (404, "not_found"))
+      , (get "/nothing", (404, "not_found"))
+      , (request "DELETE" "/orders/1", (404, "not_found"))
+      ]
+
+listsTheNewest :: Property
+listsTheNewest = asking (hamlet : [buy (show n) two | n <- [1 .. 53 :: Int]] ++ [get "/orders?event=1", get "/orders?event=1&before=4"]) $ \answers ->
+  map (ids . snd) (drop 54 answers) === [reverse [4 .. 53], [3, 2, 1]]
+  where ids body = [n | part <- drop 1 (S.splitOn "{\"id\":" body), Just n <- [read (S.takeWhile (/= ',') part) :: Maybe Int]]

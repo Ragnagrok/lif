@@ -1,0 +1,121 @@
+module WorkTest (isPaid, isDeclined, isRefunded, insistsUntilTheyAnswer, expires, survivesAnything) where
+
+import BoxOffice
+import Control.Concurrent.Async (withAsync)
+import Control.Monad
+import Data.IORef
+import Data.Json
+import Data.List (nub, sort)
+import Lif.Queue (drain)
+import Lif.Sql hiding ((.=))
+import Lif.Test
+import Migrations
+import Network.HTTP.Server hiding (Handler)
+import Status
+import Test.QuickCheck
+import Work
+
+-- An order that is paying, with the other services: they answer to what is asked,
+-- and what they were asked is kept, the path and the reference.
+withServices :: Testable a => (String -> Int -> Response) -> (DB -> Services -> IORef [(String, String)] -> IO a) -> Property
+withServices answers go = onDatabase migrations $ \db -> do
+  asked <- newIORef []
+  _ <- run db (newEvent (NewEvent {name = "Hamlet", price = 2500, capacity = 10}))
+  _ <- run db (place 600 "k" (NewOrder {event = 1, email = "ana@example.com", quantity = 2}) >> pay 1)
+  serving answers asked (\services -> go db services asked)
+
+serving :: (String -> Int -> Response) -> IORef [(String, String)] -> (Services -> IO a) -> IO a
+serving answers asked go = do
+  listener <- listen "127.0.0.1:0" >>= either error pure
+  let handler r = do
+        let reference = either id id (decodeWith (field "reference") r.body)
+        before <- atomicModifyIORef' asked (\as -> ((path r, reference) : as, length [() | a <- as, a == (path r, reference)]))
+        pure (answers (path r) before)
+      url = "http://" ++ address listener
+  withAsync (serveOn defaultSettings listener [route "/" handler]) (\_ -> go (Services {payments = url, mail = url}))
+
+says :: String -> Response
+says status = json (object ["status" .= status])
+
+-- What they say when nothing goes wrong.
+well :: String -> Response
+well = \case
+  "/charges" -> says "approved"
+  "/refunds" -> says "refunded"
+  _ -> json (object [])
+
+statusNow :: DB -> IO (Either Problem Status)
+statusNow db = fmap (.status) <$> run db (order 1)
+
+isPaid :: Property
+isPaid = withServices (\p _ -> well p) $ \db services asked -> do
+  drain db (handlers 600 services)
+  s <- statusNow db
+  as <- readIORef asked
+  pure (s === Right Paid .&&. reverse as === [("/charges", "order-1"), ("/messages", "paid-1")])
+
+isDeclined :: Property
+isDeclined = withServices (\_ _ -> says "declined") $ \db services asked -> do
+  drain db (handlers 600 services)
+  s <- statusNow db
+  e <- run db (event 1)
+  as <- readIORef asked
+  pure (s === Right Declined .&&. fmap (.held) e === Right 0 .&&. length as === 1)
+
+isRefunded :: Property
+isRefunded = withServices (\p _ -> well p) $ \db services asked -> do
+  drain db (handlers 600 services)
+  _ <- run db (cancel 1)
+  drain db (handlers 600 services)
+  s <- statusNow db
+  as <- readIORef asked
+  pure (s === Right Refunded .&&. sort as === [("/charges", "order-1"), ("/messages", "paid-1"), ("/messages", "refunded-1"), ("/refunds", "order-1")])
+
+-- Each fails the first time: a status that is no answer, and an answer that is none.
+insistsUntilTheyAnswer :: Property
+insistsUntilTheyAnswer = withServices answers $ \db services asked -> do
+  let go = drain db (handlers 600 services)
+  go
+  s <- statusNow db
+  replicateM_ 3 (pass db 2 >> go)
+  s' <- statusNow db
+  as <- readIORef asked
+  pure (s === Right Paying .&&. s' === Right Paid .&&. sort as === [("/charges", "order-1"), ("/charges", "order-1"), ("/messages", "paid-1"), ("/messages", "paid-1")])
+  where
+    answers p before
+      | before > 0 = well p
+      | p == "/charges" = says "perhaps"
+      | otherwise = withStatus 503 (says "approved")
+
+expires :: Property
+expires = withServices (\p _ -> well p) $ \db services _ -> do
+  _ <- run db (place 600 "late" (NewOrder {event = 1, email = "a@b", quantity = 1}))
+  let go = drain db (handlers 600 services)
+      late = fmap (.status) <$> run db (order 2)
+  pass db 599 >> go
+  before <- late
+  pass db 2 >> go
+  after <- late
+  e <- run db (event 1)
+  pure ((before, after, fmap (\e' -> (e'.held, e'.sold)) e) === (Right Held, Right Expired, Right (0, 2)))
+
+-- One that is bought, given back, and with who does it killed at each step: the
+-- payments charge once, and so with each mail, however many times they were asked.
+survivesAnything :: Property
+survivesAnything = survives migrations $ \db work' -> do
+  asked <- newIORef []
+  serving (\p _ -> well p) asked $ \services -> do
+    _ <- run db (newEvent (NewEvent {name = "Hamlet", price = 2500, capacity = 10}))
+    let go = work' (handlers 600 services)
+    _ <- run db (place 600 "k" (NewOrder {event = 1, email = "ana@example.com", quantity = 2}))
+    go
+    _ <- run db (pay 1)
+    go
+    paid <- statusNow db
+    _ <- run db (cancel 1)
+    go
+    refunded' <- statusNow db
+    e <- run db (event 1)
+    as <- readIORef asked
+    pure ((paid, refunded', fmap (.held) e, fmap (.sold) e, sort (nub as))
+      === (Right Paid, Right Refunded, Right 0, Right 0, [("/charges", "order-1"), ("/messages", "paid-1"), ("/messages", "refunded-1"), ("/refunds", "order-1")]))

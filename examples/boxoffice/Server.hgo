@@ -1,0 +1,51 @@
+module Main where
+
+import Api
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (race_)
+import Control.Exception (try)
+import Data.Json ((.=))
+import qualified Data.String as S
+import Lif.Migration (migrate)
+import Lif.Sql hiding ((.=))
+import Migrations
+import Network.HTTP.Server (serve)
+import System.Environment (lookupEnv)
+import System.Exit (die)
+import System.Log (logWarn)
+import Work
+
+main :: IO ()
+main = do
+  url <- setting "DATABASE_URL"
+  port <- setting "PORT"
+  payments <- address "PAYMENTS_URL"
+  mail <- address "MAIL_URL"
+  seconds <- lookupEnv "HOLD_SECONDS" >>= \case
+    Nothing -> pure 600
+    Just s -> maybe (die ("HOLD_SECONDS is not a number: " ++ s)) pure (read s)
+  -- few connections, always open, so that others may have the rest
+  db <- connect (url ++ (if S.elem '?' url then "&" else "?") ++ "pool_max_conns=12&pool_min_conns=12")
+  prepare db 20
+  -- when the server is asked to stop, the work stops with it: its jobs go to who comes next
+  race_ (working db seconds (Services {payments, mail})) (serve ("127.0.0.1:" ++ port) (api db seconds))
+
+-- The tables, tried so many times: the database may be starting too, or have no
+-- room for one more until it sees that those before are gone.
+prepare :: DB -> Int -> IO ()
+prepare db tries = try (migrate db migrations) >>= \case
+  Right (Right _) -> pure ()
+  Right (Left why) -> die why
+  Left why | tries <= 1 -> die why
+           | otherwise -> do
+             logWarn "the database is not ready" ["why" .= why]
+             threadDelay 400000
+             prepare db (tries - 1)
+
+setting :: String -> IO String
+setting name = lookupEnv name >>= \case
+  Just v -> pure v
+  Nothing -> die ("there is no " ++ name)
+
+address :: String -> IO String
+address name = S.dropWhileEnd (== '/') <$> setting name

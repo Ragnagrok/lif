@@ -4,13 +4,17 @@
 module Lif.Queue
   ( Queue, queue, enqueue, enqueueAt
   , Handler, doing, telling, trying, work, drain
+    -- for Lif.Flow and Lif.Test
+  , Handler (..), Job (..), drainDying, death
   ) where
 
 import Control.Concurrent
+import Control.Concurrent.MVar (swapMVar)
 import Control.Concurrent.Async (mapConcurrently_)
-import Control.Exception (try)
+import qualified Control.Exception as Exception
 import Control.Monad
 import Data.Json
+import qualified Data.Set as Set
 import qualified Data.String as S
 import Data.Time (Time, addSeconds, getCurrentTime)
 import Lif.Sql hiding ((.=))
@@ -31,25 +35,39 @@ enqueueAt at (Queue q) x =
   () <$ sql [T "insert into lif_jobs (queue, payload, run_at) values (", P ("=" ++ q), T ", ", P ("=" ++ encode x), T ", ", P (put at), T ")"]
 
 -- The queue, how many tries at most, the longest wait between two, and the work.
-data Handler = Handler String (Maybe Int) Int (DB -> Int -> String -> IO (Either String ()))
+data Handler = Handler String (Maybe Int) Int (Job -> IO (Either String ()))
+
+-- One that was taken: its number, what it is given, and which try it is, which no
+-- other process that takes it has. alive is where a test may kill who does it.
+data Job = Job {db :: DB, number :: Int, payload :: String, try :: Int, alive :: IO ()}
 
 -- Work on the database alone. It is done and crossed out in one transaction,
 -- so it is done once.
 doing :: FromJson a => Queue a -> (a -> Tx String ()) -> Handler
-doing (Queue q) f = Handler q (Just 8) 3600 $ \db n payload -> case decode payload of
+doing (Queue q) f = Handler q (Just 8) 3600 $ \j -> case decode j.payload of
   Left why -> pure (Left why)
-  Right x -> transaction db $ do
-    there <- crossOut n
-    when there (f x)
+  Right x -> do
+    j.alive
+    done <- transaction j.db $ do
+      there <- crossOut j.number
+      when there (f x)
+    j.alive
+    pure done
 
 -- Work outside, as a mail. It is done once at least: the number of the job,
 -- the same in each try, is for who can tell a second time from the first.
 telling :: FromJson a => Queue a -> (Int -> a -> IO (Either String ())) -> Handler
-telling (Queue q) f = Handler q (Just 8) 3600 $ \db n payload -> case decode payload of
+telling (Queue q) f = Handler q (Just 8) 3600 $ \j -> case decode j.payload of
   Left why -> pure (Left why)
-  Right x -> f n x >>= \case
-    Left why -> pure (Left why)
-    Right () -> transaction db (() <$ crossOut n)
+  Right x -> do
+    j.alive
+    f j.number x >>= \case
+      Left why -> pure (Left why)
+      Right () -> do
+        j.alive
+        done <- transaction j.db (() <$ crossOut j.number)
+        j.alive
+        pure done
 
 crossOut :: Int -> Tx e Bool
 crossOut n = not . null <$> sql [T "delete from lif_jobs where id = ", P (put n), T " returning 1"]
@@ -75,22 +93,33 @@ next db me handlers most = do
   pure [Taken n' (S.drop 1 q) (S.drop 1 payload) t' | [n, q, payload, t] <- either (const []) id rows, Just n' <- [get n], Just t' <- [get t]]
 
 perform :: DB -> [Handler] -> Taken -> IO ()
-perform db handlers (Taken n q payload t) = do
+perform db handlers = performing (pure ()) db handlers
+
+performing :: IO () -> DB -> [Handler] -> Taken -> IO ()
+performing alive db handlers (Taken n q payload t) = do
   let (most, longest, f) = case [(m, l, g) | Handler q' m l g <- handlers, q' == q] of
         h : _ -> h
-        [] -> (Just 1, 1, \_ _ _ -> pure (Left "nobody does it"))
+        [] -> (Just 1, 1, \_ -> pure (Left "nobody does it"))
       ended = maybe False (t >=) most
   -- one that never ends would keep its worker
-  result <- try (timeout 300000000 (f db n payload))
+  result <- Exception.try (timeout 300000000 (f (Job {db, number = n, payload, try = t, alive})))
   case either Left (fromMaybe (Left "it took more than five minutes")) result of
     Right () -> pure ()
+    Left why | S.isInfixOf death why -> quietly db [T "update lif_jobs set worker = null where id = ", P (put n)]
     Left why -> do
       let about = ["queue" .= q, "job" .= n, "try" .= t, "why" .= why]
       if ended then logError "a job failed" about else logWarn "a job will be tried again" about
       now <- getCurrentTime
-      _ <- loosely db (sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", run_at = ", P (put (addSeconds (wait t longest) now)), T (", failed_at = " ++ (if ended then "now()" else "null") ++ " where id = "), P (put n)]) :: IO (Either () [[String]])
-      pure ()
-  where wait t longest = fromIntegral (min longest (2 ^ min 20 (t - 1)))
+      insisting (quietly db [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", run_at = ", P (put (addSeconds (wait t longest) now)), T (", failed_at = " ++ (if ended then "now()" else "null") ++ " where id = "), P (put n)])
+  where
+    -- while it is not written, the job is of this process, and nobody else takes it
+    insisting write = Exception.try write >>= either (\why -> logError "the worker" ["why" .= why] >> threadDelay 1000000 >> insisting write) pure
+    wait t longest = fromIntegral (min longest (2 ^ min 20 (t - 1)))
+
+-- What a process that was killed by a test says: its jobs go to the others, as
+-- those of any that dies.
+death :: String
+death = "killed by a test of Lif"
 
 foreign import go "github.com/Ragnagrok/lif/pg.Alive" goAlive :: DB -> IO (Either String Int)
 
@@ -100,31 +129,50 @@ work :: DB -> Int -> [Handler] -> IO ()
 work db many handlers = do
   free <- newMVar (0 :: Int)
   taken <- newMVar []
+  inHand <- newMVar Set.empty
+  -- whether some may have been taken with nobody knowing it
+  astray <- newMVar False
   let one = do
         modifyMVar_ free (pure . (+ 1))
-        job <- try (modifyMVar taken (take' free))
+        job <- Exception.try (modifyMVar taken take')
         modifyMVar_ free (pure . subtract 1)
         case job of
-          Right (Just j) -> try (perform db handlers j) >>= either trouble pure
+          Right (Just j@(Taken n _ _ _)) -> Exception.try (perform db handlers j) >>= \r -> modifyMVar_ inHand (pure . Set.delete n) >> either trouble pure r
           Right Nothing -> pure ()
           Left why -> trouble why
+      take' = \case
+        j : js -> pure (js, Just j)
+        [] -> do
+           n <- readMVar free
+           me <- goAlive db >>= either error pure
+           lost <- swapMVar astray True
+           when lost (readMVar inHand >>= letGo db me . Set.toList)
+           jobs <- next db me handlers n
+           modifyMVar_ inHand (\s -> pure (foldr (\(Taken i _ _ _) -> Set.insert i) s jobs))
+           _ <- swapMVar astray False
+           case jobs of
+             [] -> threadDelay 200000 >> pure ([], Nothing)
+             j : js -> pure (js, Just j)
       -- to be told to stop is not an error
       trouble why = unless (S.isInfixOf "context canceled" why) (logError "the worker" ["why" .= why]) >> threadDelay 1000000
   mapConcurrently_ (\_ -> forever one) [1 .. many]
-  where
-    take' free = \case
-      j : js -> pure (js, Just j)
-      [] -> do
-         n <- readMVar free
-         me <- goAlive db >>= either error pure
-         next db me handlers n >>= \case
-           [] -> threadDelay 200000 >> pure ([], Nothing)
-           j : js -> pure (js, Just j)
+
+-- Those of this process that it does not have: if the connection was lost while it
+-- took them, they are its own and it does not know.
+letGo :: DB -> Int -> [Int] -> IO ()
+letGo db me mine = quietly db ([T "update lif_jobs set worker = null where worker = ", P (put me)] ++ concat [[T " and id <> ", P (put n)] | n <- mine])
+
+quietly :: DB -> [Piece] -> IO ()
+quietly db pieces = () <$ (loosely db (sql pieces) :: IO (Either () [[String]]))
 
 -- Does those there are now, for a test.
 drain :: DB -> [Handler] -> IO ()
-drain db handlers = goAlive db >>= either error go
+drain db handlers = drainDying (pure ()) db handlers
+
+-- The same, where who does them may die at each step.
+drainDying :: IO () -> DB -> [Handler] -> IO ()
+drainDying alive db handlers = goAlive db >>= either error go
   where
     go me = next db me handlers 1 >>= \case
       [] -> pure ()
-      js -> mapM_ (perform db handlers) js >> go me
+      js -> mapM_ (performing alive db handlers) js >> go me

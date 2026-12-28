@@ -1,0 +1,29 @@
+module Migrations (migrations) where
+
+import Lif.Migration
+import Status
+
+-- What the tables are. One that has run is not changed: another is written.
+migrations :: [Migration]
+migrations =
+  [ migration "2026_12_28_box_office" $ do
+      create "events" $ do
+        identity
+        string "name"
+        integer "price"
+        integer "capacity"
+        -- the seats of its orders, counted here so that an order does not read all the others
+        integer "held"
+        integer "sold"
+        check "seats_are_there" "held >= 0 and sold >= 0 and held + sold <= capacity"
+      create "orders" $ do
+        identity
+        foreignId "event_id" "events"
+        string "email"
+        integer "quantity"
+        integer "total"
+        oneOfThese "status" [minBound .. maxBound :: Status]
+        timestamp "expires_at"
+      index "orders" ["event_id", "id"]
+      index "orders" ["status", "expires_at"]
+  ]

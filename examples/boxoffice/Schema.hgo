@@ -1,0 +1,55 @@
+-- Written by lif schema from the migrations: change those, not this.
+module Schema where
+
+import Data.Json (FromJson, ToJson)
+import Data.Time (Time)
+import Lif.Sql
+
+newtype EventsId = EventsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh EventsId where
+  fresh = given
+
+data Events f = Events
+  { id :: f EventsId
+  , name :: f String
+  , price :: f Int
+  , capacity :: f Int
+  , held :: f Int
+  , sold :: f Int
+  }
+
+events :: Named Events
+events = theTable
+
+instance Table Events where
+  tableName _ = "events"
+  columnsOf p = Events { id = named p "id", name = named p "name", price = named p "price", capacity = named p "capacity", held = named p "held", sold = named p "sold" }
+  assigned r = [to "id" r.id, to "name" r.name, to "price" r.price, to "capacity" r.capacity, to "held" r.held, to "sold" r.sold]
+
+newtype OrdersId = OrdersId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh OrdersId where
+  fresh = given
+
+data Orders f = Orders
+  { id :: f OrdersId
+  , eventId :: f EventsId
+  , email :: f String
+  , quantity :: f Int
+  , total :: f Int
+  , status :: f String
+  , expiresAt :: f Time
+  }
+
+orders :: Named Orders
+orders = theTable
+
+instance Table Orders where
+  tableName _ = "orders"
+  columnsOf p = Orders { id = named p "id", eventId = named p "event_id", email = named p "email", quantity = named p "quantity", total = named p "total", status = named p "status", expiresAt = named p "expires_at" }
+  assigned r = [to "id" r.id, to "event_id" r.eventId, to "email" r.email, to "quantity" r.quantity, to "total" r.total, to "status" r.status, to "expires_at" r.expiresAt]

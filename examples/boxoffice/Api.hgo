@@ -1,0 +1,98 @@
+-- The box office over HTTP: what is asked, and how each problem is answered.
+module Api (api) where
+
+import BoxOffice
+import Control.Exception (try)
+import Data.Char (isDigit, toLower)
+import Data.Json
+import qualified Data.String as S
+import Data.Time (iso8601, utc)
+import Lif.Sql hiding ((.=))
+import Network.HTTP.Server
+import Status
+import System.Log (logError)
+
+-- With how many seconds seats are held for.
+api :: DB -> Int -> [Route]
+api db seconds =
+  [ on "POST /events" (\r -> reading r (\new -> created eventJson <$> run db (newEvent new)))
+  , on "GET /events/{id}" (numbered (\n -> found eventJson <$> run db (event n)))
+  , on "GET /events/{id}/report" (numbered (\n -> found reportJson <$> run db (report n)))
+  , on "POST /orders" $ \r -> case header "Idempotency-Key" r of
+      Nothing -> pure (failed 400 "missing_key")
+      Just "" -> pure (failed 400 "missing_key")
+      Just key | isKey key -> reading r (\new -> created orderJson <$> run db (place seconds key new))
+               | otherwise -> pure (problem Invalid)
+  , on "GET /orders" $ \r -> case (queryParam "event" r >>= number, number <$> queryParam "before" r) of
+      (Just n, Nothing) -> found ordersJson <$> run db (ordersOf n Nothing)
+      (Just n, Just (Just before)) -> found ordersJson <$> run db (ordersOf n (Just before))
+      _ -> pure (problem Invalid)
+  , on "GET /orders/{id}" (numbered (\n -> found orderJson <$> run db (order n)))
+  , on "POST /orders/{id}/pay" (numbered (\n -> found orderJson <$> run db (pay n)))
+  , on "POST /orders/{id}/cancel" (numbered (\n -> found orderJson <$> run db (cancel n)))
+  , on "/" (\_ -> pure (problem NotFound))
+  ]
+
+-- A route whose failures are answered as JSON too.
+on :: String -> (Request -> IO Response) -> Route
+on pattern handler = route pattern $ \r -> try (handler r) >>= \case
+  Right a -> pure a
+  Left why -> do
+    logError "a request failed" ["route" .= pattern, "why" .= why]
+    pure (failed 500 "internal")
+
+-- What is asked ---------------------------------------------------------
+
+reading :: FromJson a => Request -> (a -> IO Response) -> IO Response
+reading r go = case decode r.body of
+  Left _ -> pure (failed 400 "bad_json")
+  Right document -> either (\_ -> pure (problem Invalid)) go (fromJson document)
+
+numbered :: (Int -> IO Response) -> Request -> IO Response
+numbered go r = maybe (pure (problem NotFound)) go (number (pathValue "id" r))
+
+number :: String -> Maybe Int
+number s = if S.all isDigit s then read s else Nothing
+
+-- '\xFFFD' is what is read where there were bytes that are no character.
+isKey :: String -> Bool
+isKey key = S.length key <= 100 && isText key && not (S.elem '\xFFFD' key)
+
+-- What is answered ------------------------------------------------------
+
+found, created :: (a -> Json) -> Either Problem a -> Response
+found write = either problem (json . write)
+created write = either problem (withStatus 201 . json . write)
+
+problem :: Problem -> Response
+problem = \case
+  NotFound -> failed 404 "not_found"
+  SoldOut -> failed 409 "sold_out"
+  WrongState -> failed 409 "wrong_state"
+  Invalid -> failed 422 "invalid"
+  KeyReused -> failed 422 "key_reused"
+
+failed :: Int -> String -> Response
+failed status code = withStatus status (json (object ["error" .= code]))
+
+eventJson :: Event -> Json
+eventJson e = object
+  [ "id" .= e.id, "name" .= e.name, "price" .= e.price, "capacity" .= e.capacity
+  , "held" .= e.held, "sold" .= e.sold, "free" .= (e.capacity - e.held - e.sold)
+  ]
+
+orderJson :: Order -> Json
+orderJson o = object
+  [ "id" .= o.id, "event" .= o.event, "email" .= o.email, "quantity" .= o.quantity, "total" .= o.total
+  , "status" .= statusName o.status
+  , "expires_at" .= (if o.status == Held then Just (iso8601 (utc o.expiresAt)) else Nothing)
+  ]
+
+ordersJson :: [Order] -> Json
+ordersJson os = object ["orders" .= map orderJson os]
+
+reportJson :: Report -> Json
+reportJson r = object ["orders" .= object [statusName s .= n | (s, n) <- r.orders], "revenue" .= r.revenue]
+
+statusName :: Status -> String
+statusName = S.map toLower . show

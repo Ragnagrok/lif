@@ -1,0 +1,58 @@
+-- What happens to an order in time, and the other services, which are asked until they
+-- answer.
+module Work (Services (..), working, handlers) where
+
+import BoxOffice
+import Control.Concurrent.Async (concurrently_)
+import Data.Json
+import Lif.Flow
+import Lif.Queue
+import Lif.Sql hiding ((.=))
+import Network.HTTP (post)
+import System.Timeout (timeout)
+
+-- Where the others are.
+data Services = Services {payments :: String, mail :: String}
+
+-- An order is held until it is paid, cancelled, or its time ends. The API has changed
+-- its status when it tells a wish, so one that comes at the last moment counts.
+purchase :: Services -> Int -> Int -> Flow ()
+purchase services hold n = longest 1 $
+  within hold (await wish) >>= \case
+    Just what -> decided what
+    Nothing -> step "expire" (asked (expired n)) >>= \gone -> if gone then pure () else await wish >>= decided
+  where
+    decided = \case
+      ToCancel -> pure ()
+      ToPay -> do
+        total <- step "total" ((.total) <$> asked (order n))
+        answer <- outside "charge" (\_ -> ask "/charges" ["approved", "declined"] ["amount" .= total])
+        step "charged" (asked (charged (answer == "approved") n))
+        if answer /= "approved" then pure () else do
+          _ <- await wish
+          _ <- outside "refund" (\_ -> ask "/refunds" ["refunded"] [])
+          step "refunded" (asked (refunded n))
+    asked t = refusing show t
+    ask path answers more = (>>= statusIn answers) <$> send (services.payments ++ path) (object (("reference" .= ("order-" ++ show n)) : more))
+
+-- The status that a service answers with, which is one of those.
+statusIn :: [String] -> String -> Either String String
+statusIn answers body = decodeWith (field "status") body >>= \s -> if s `elem` answers then Right s else Left ("it answered " ++ s)
+
+mailing :: Services -> Handler
+mailing services = trying Nothing 1 (telling messages (\_ message -> fmap (() <$) (send (services.mail ++ "/messages") message)))
+
+-- For ever. When one service is slow or down, the work of the other does not wait.
+working :: DB -> Int -> Services -> IO ()
+working db hold services = concurrently_ (work db 150 [flowing purchases (purchase services hold)]) (work db 150 [mailing services])
+
+-- All of them, for a test.
+handlers :: Int -> Services -> [Handler]
+handlers hold services = [flowing purchases (purchase services hold), mailing services]
+
+send :: ToJson a => String -> a -> IO (Either String String)
+send url question = timeout 3000000 (post url "application/json" (encode question)) >>= pure . \case
+  Just (Right r) | r.status == 200 -> Right r.body
+                 | otherwise -> Left ("it answered " ++ show r.status)
+  Just (Left why) -> Left why
+  Nothing -> Left "it did not answer in time"

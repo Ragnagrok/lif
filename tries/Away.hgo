@@ -1,27 +1,49 @@
 -- The database goes away in the middle and comes back, as when it is started again:
--- who asks meanwhile waits, and nobody is told of a failure. tries/away.sh puts in
--- between what cuts the connections.
+-- who asks meanwhile waits, and nobody is told of a failure; and jobs and flows that
+-- were being done are done, none left behind. tries/away.sh puts in between what cuts
+-- the connections.
 module Main where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (forConcurrently)
+import Control.Concurrent.Async (async, cancel, forConcurrently)
 import Control.Exception (try)
 import Control.Monad
 import qualified Data.String as S
+import Lif.Flow
+import Lif.Migration (migrate)
+import Lif.Queue
 import Lif.Sql
 import System.Environment (lookupEnv)
-import System.Exit (exitFailure)
+import System.Exit (die, exitFailure)
 
 main :: IO ()
 main = do
   db <- lookupEnv "DATABASE_URL" >>= connect . fromMaybe ""
   always db (sql [T "drop table if exists away"])
   always db (sql [T "create table away (n bigint primary key)"])
+  migrate db [] >>= either die (\_ -> pure ())
+  always db (forM_ ["drop table if exists away_log", "create table away_log (what text not null)", "delete from lif_jobs", "delete from lif_flows", "delete from lif_flow_steps"] (\s -> sql [T s]))
+  let flow n = do
+        forM_ [1 .. 8 :: Int] (\k -> step "s" (wrote (show (n :: Int) ++ "." ++ show k)) >> outside "o" (\_ -> threadDelay 50000 >> pure (Right ())))
+      handlers = [flowing (flows "f") flow, doing (queue "j") (\n -> wrote ("job " ++ show (n :: Int)))]
+  forM_ [1 .. 60] (\n -> always db (start (flows "f") n))
+  worker <- async (work db 20 handlers)
   rs <- concat <$> forConcurrently [1 .. 20 :: Int] (\who -> forM [1 .. 50 :: Int] (\i -> do
     threadDelay 100000
+    when (who == 1) (forM_ [1 .. 10] (\k -> try (always db (enqueue (queue "j") (i * 10 + k :: Int))) >>= either putStrLn pure))
     try (always db (sql [T "insert into away values (", P (put (who * 1000 + i)), T ")"]))))
   let why = [w | Left w <- rs]
   there <- S.concat . concat <$> always db (sql [T "select count(*)::text from away"])
   putStrLn (show (length rs) ++ " asked, " ++ show (length why) ++ " told of a failure, " ++ S.drop 1 there ++ " rows")
   mapM_ putStrLn (take 3 why)
-  when (length why > 20) exitFailure
+  let left = always db (sql [T "select (select count(*) from lif_jobs)::text"])
+      waitFor n = left >>= \l -> unless (l == [["=0"]] || n == (0 :: Int)) (threadDelay 200000 >> waitFor (n - 1))
+  waitFor 100
+  l <- left
+  log' <- always db (sql [T "select (select count(*) from away_log where what not like 'job%')::text, (select count(distinct what) from away_log where what not like 'job%')::text, (select count(*) from away_log where what like 'job%')::text, (select count(distinct what) from away_log where what like 'job%')::text"])
+  cancel worker
+  putStrLn ("steps of flows, and different ones; jobs, and different ones: " ++ show log' ++ ", left " ++ show l)
+  when (length why > 20 || l /= [["=0"]] || log' /= [["=480", "=480", "=500", "=500"]]) exitFailure
+
+wrote :: String -> Tx e ()
+wrote what = () <$ sql [T "insert into away_log values (", P (put what), T ")"]
