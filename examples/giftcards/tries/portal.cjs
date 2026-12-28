@@ -28,7 +28,8 @@ require('./people.cjs')(({ trial, buy }) => [
     // the code is not seen until there is who it is for
     if (await buy(buyer, 'Merienda para dos')) throw new Error('the code is seen with no data');
     await buyer.follow('Ver mis compras'); await buyer.see(/Para ver el código/); await buyer.click('Completarlos'); await buyer.write('Número de documento', '4.123.456-7'); await buyer.write('Nombre y apellido', 'Lucía Prueba'); await buyer.click('Guardar mis datos'); await buyer.see('Datos guardados');
-    const code = await buyer.page.locator('.ticket', { hasText: 'Merienda para dos' }).locator('.stub-code').first().innerText();
+    // it says that they are saved, and then the page asks for the codes
+    const code = await buyer.page.locator('.ticket', { hasText: 'Merienda para dos' }).locator('.stub-code:not(:empty)').first().innerText();
     await carla.go('/canjear'); await carla.write('Código', code); await carla.click('Validar');
     const document = carla.page.locator('#document'); await document.fill('1.111.111-1'); await carla.click('Verificar'); await carla.see(/No coincide/); await carla.picture('document');
     await document.fill('41234567'); await carla.click('Verificar'); await carla.see(/El documento coincide/);
