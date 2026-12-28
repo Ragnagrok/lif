@@ -611,6 +611,7 @@ mailsPage r base = do
       columns = "select m.address, m.subject, m.at, m.sent_at, j.id, j.failed_at, j.why, j.run_at, j.tries from lif_mail m left join lif_jobs j on j.id = m.job where "
   failed <- sql ([T (columns ++ "j.failed_at is not null")] ++ which ++ [T " order by j.failed_at desc limit 50"])
   rows <- sql ([T (columns ++ "j.failed_at is null")] ++ which ++ [T " order by m.id desc limit 100"])
+  all' <- sql ([T "select count(*) from (select from lif_mail m join lif_jobs j on j.id = m.job where j.failed_at is not null"] ++ which ++ [T (" limit " ++ show (limit + 1) ++ ") a")])
   let back = base ++ "/mails"
       state [_, _, _, sent, i, _, y, due, _]
         | sent /= "" = [text "Sent ", maybeText (from' now) (timed sent)]
@@ -619,7 +620,7 @@ mailsPage r base = do
         | otherwise = [el "span" [("class", "dim")] [text "Kept, not sent"]]
       state _ = []
   pure (Just ("Mails",
-    [ el "h1" [] [text (case length failed of { 0 -> if null rows then "No mail has been written" else "Mails"; 1 -> "One mail could not be sent"; n -> (if n == 50 then "50 or more" else show n) ++ " mails could not be sent" })]
+    [ el "h1" [] [text (case sum [counted c | [c] <- all'] of { 0 -> if null rows && to' == "" then "No mail has been written" else "Mails"; 1 -> "One mail could not be sent"; n -> atMost n ++ " mails could not be sent" ++ (if n > 50 then ", and these are the last 50" else "") })]
     , if null failed then none else many
         [ el "div" [("class", "acts")] [button base back [("what", "retry-queue"), ("queue", "lif-mail")] "Try all again"]
         , table [("", "To"), ("", "Subject"), ("", "Why"), ("n", "Tries"), ("", "Failed"), ("", "")]

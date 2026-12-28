@@ -203,10 +203,10 @@ reads all its results: some 8 ms for each thousand.
 | From the commit to the start of a job, with nothing else to do | half in 94 and 109 ms, nine of ten in 187 | half in 2.8 and 2.9 ms, nine of ten in 4 |
 | The same with ten clients writing jobs | half in 87 and 109 ms, nine of ten in 192 | half in 3.5 and 6 ms, nine of ten in 11 |
 | Transactions in a second of a `work` with nothing to do, however many its workers | 6 | 4 |
-| Empty jobs done in a second, 64 at once, the middle of ten | 6900 and 5300 | 5500 and 5500 |
+| Empty jobs done in a second, 64 at once, the middle of ten | 7100 and 5300 | 5500 and 5600 |
 | Jobs written in a second by 20 clients, one in each transaction, while they are done | 69,000 and 6900 | 29,000 and 27,000 |
 
-Before is the same engine without this. Two rounds of each, in turns, on a machine that others were using a lot, with `fsync` off: the jobs done in a second are the same as far as can be told, and to write them as fast as one can costs more, which is what telling takes.
+Before is the same engine without this. Two rounds of each, in turns, on a machine that others were using a lot, with `fsync` off: the jobs done in a second were fewer in one round and more in the other, and to write them as fast as one can costs more, which is what telling takes.
 Counting what was done costs nothing that could be seen: `tries/Queue.hgo` with 30,000 jobs took 6.2 to 9.1 s of Postgres's processor, and 5.6 to 10.7 s with the counting taken out.
 
 With a million jobs waiting, the first page is made in 0.1 s and the list of jobs in 0.3 s: Postgres read the whole table, in 2.5 s, until it was told not to.
