@@ -129,7 +129,8 @@ data ChangeLot = ChangeLot {lot :: Int, change :: LotChange, note :: String, rea
 -- Publications -------------------------------------------------------
 
 data Pub = Pub
-  { id :: Int, name, short, long :: String, kind :: Kind, currency :: String, status :: PubStatus, note :: String, terms :: Terms, termsOk :: Bool
+  { id :: Int, name, given, short, long :: String -- given is the name that somebody wrote, if they did
+  , kind :: Kind, currency :: String, status :: PubStatus, note :: String, terms :: Terms, termsOk :: Bool
   , products :: [PubProduct], photos :: [Photo], lacks, stops :: [String], shownIn, seen, termsText :: String }
   deriving (Eq, Show, ToJson, FromJson)
 
@@ -157,7 +158,7 @@ data Asking = Asking {documents :: [String], country :: String, filled, verified
 -- Why a code cannot be redeemed.
 data Refusal
   = NotFound | OtherMerchant | OtherOfYours String | AlreadyUsed String | AlreadyReported | Expired String | NotSold | NotHere | ForAll' | WrongBranch | BranchNeeded | NotYourBranch
-  | TooMuch Money | NoParts | DataMissing | NotVerified | NotAsked | Locked Int | NotAllowed | Repeated | AskedElsewhere
+  | TooMuch Money | NoParts | DataMissing | NotVerified | NotAsked | Locked Int | NotAllowed | Repeated | Twice | AskedElsewhere
   deriving (Eq, Show, ToJson, FromJson)
 
 data Verify = Verify {code :: String, branch :: Maybe Int, document :: String}
@@ -199,7 +200,8 @@ data Period = Period {since, until, by :: String, branch :: Maybe Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Numbers = Numbers
-  { sales, salesBefore, codes, codesBefore, buyers, buyersBefore, usedOfSold, reportedOfSold, soldHere, soldThere, spentAll, overUnused, redemptions, redemptionsBefore, reports, reportsBefore :: Int
+  { by :: String -- day, week or month: a long period is not said by day, though it was asked
+  , sales, salesBefore, codes, codesBefore, buyers, buyersBefore, usedOfSold, reportedOfSold, soldHere, soldThere, spentAll, overUnused, redemptions, redemptionsBefore, reports, reportsBefore :: Int
   , total, totalBefore, redeemed, redeemedBefore, redeemedOfSold :: [(String, Money)]
   , series :: [Point], whoBought :: [(String, Int, [(String, Money)])], byBranch :: [(String, Int, Int, [(String, Money)])], medianDays, meanDays :: Maybe Int, speed :: [(String, Int)]
   , unredeemed, soon, unreported :: [(String, Int, Money)], before :: String }

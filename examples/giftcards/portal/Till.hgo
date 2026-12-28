@@ -63,6 +63,8 @@ update' env msg m = case msg of
     Right amount -> (m {key}, [ask env.server portal.confirm (Confirm {code = f # "code", branch, amount, key}) Redeemed'])
   Redeemed' r -> case r of
     Got (Right x) -> (m' {done = Just x, today = m.today + 1}, [focus "another"])
+    -- it ran out of time, or was used: the document is asked for again
+    Got (Left NotVerified) -> ((failed r) {key = "", checkedAs = Nothing, found = (\x -> x {asks = (\a -> a {verified = False}) <$> x.asks}) <$> m.found, form = (wrote "document" "" f) {sending = False}}, [focus "document"])
     Got _ -> ((failed r) {key = ""}, [])
     _ -> (failed r, [])
   Another -> ((fresh (formOf [("branch", f # "branch")])) {today = m.today}, [focus "code"])

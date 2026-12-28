@@ -1,0 +1,27 @@
+module PublicationsTest (aNameNotWrittenFollows) where
+
+import Api
+import Domain
+import Lif.Money
+import Lif.Test
+import Merchant
+import Migrations
+import Publications
+import Test.QuickCheck
+
+card :: Int -> Product
+card n = plainProduct ("Tarjeta de " ++ show n) (Card (Fixed (units n)) Many)
+
+-- What the page does: it sends back the name that was written, and not the one it shows.
+aNameNotWrittenFollows :: Property
+aNameNotWrittenFollows = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- product' db s (card 100) (Units 5 Here) Forever
+  b <- product' db s (card 200) (Units 5 Here) Forever
+  n <- publish db s [a, b]
+  let save products change = do
+        p <- does db (mineIs s n)
+        _ <- does db (savePub s (change SavePub {id = n, name = p.given, short = p.short, long = p.long, products}))
+        (.name) <$> does db (mineIs s n)
+  names <- sequence [save [a, b] id, save [a] id, save [b] id, save [b] (\x -> x {name = "Fin de año"}), save [a] id]
+  pure (names === [s.store ++ " — gift cards", "Tarjeta de 100", "Tarjeta de 200", "Fin de año", "Fin de año"])

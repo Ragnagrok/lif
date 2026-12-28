@@ -147,7 +147,7 @@ pubsOf s one = do
     photos <- select (do { x <- from Schema.photos; where_ (x.publicationId .== val p); ascending x.position; ascending x.id; pure ((\(PhotosId i) (FilesId file) width -> Photo {id = i, file, width}) <$> col x.id <*> col x.fileId <*> col x.width) })
     let use = [w.why | Just w <- [cannotUse web terms is]]
     pure (Pub
-      { id = n, name = if name == "" then named' s.store kind is else name, short, long, kind, currency, status, note = note', terms, termsOk, products = [PubProduct {id = i', name = i.name, offer = offerText i.currency i.offer, status = i.status} | i <- is, let ProductsId i' = i.id], photos
+      { id = n, name = if name == "" then named' s.store kind is else name, given = name, short, long, kind, currency, status, note = note', terms, termsOk, products = [PubProduct {id = i', name = i.name, offer = offerText i.currency i.offer, status = i.status} | i <- is, let ProductsId i' = i.id], photos
       , lacks = ["La descripción corta" | S.strip short == ""] ++ ["Al menos una foto" | null photos] ++ ["Condiciones de uso sin revisar" | not termsOk] ++ use
       , stops = ["No tiene ningún producto" | null is] ++ ["Tiene un producto en borrador: " ++ i.name | i <- is, i.status == Draft] ++ ["Condiciones de uso sin revisar" | not termsOk] ++ use
           ++ ["Tu cuenta todavía está en revisión" | s.status /= Approved]
@@ -209,12 +209,11 @@ savePub s p = do
       when (old.status `elem` [PubActive, PubPaused, InReview]) $ do
         needs "products" "Activá antes los productos en borrador" (all ((/= Draft) . (.status)) added)
         needs "products" "Uno de los productos no tiene ninguna sucursal activa" (old.terms.used == Online || all ((> 0) . (.working)) added)
-      _ <- update publications (\x -> [x.name .= val (if S.strip p.name == old.name && isAuto old then "" else S.strip p.name), x.short .= val (S.strip p.short), x.long .= val (S.strip p.long), x.kind .= tag kind, x.currency .= val first.currency]) (\x -> x.id .== val this)
+      _ <- update publications (\x -> [x.name .= val (S.strip p.name), x.short .= val (S.strip p.short), x.long .= val (S.strip p.long), x.kind .= tag kind, x.currency .= val first.currency]) (\x -> x.id .== val this)
       _ <- delete publicationProducts (\x -> x.publicationId .== val this)
       links this
       Access.note s "Cambió una publicación"
       pure p.id
-  where isAuto old = old.name == p.name && length old.products == 1 && [old.name] == map (.name) old.products
 
 previewTerms :: Seat -> (Int, Terms) -> Tx Wrong String
 previewTerms s (n, t) = do

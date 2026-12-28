@@ -90,7 +90,7 @@ view env m = case m.which of
   Metrics -> screen "Métricas" [] (form [class_ "filters", onSubmit Look']
     ([typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"], chosen Wrote f "by" "Agrupar por" "" [("day", "Día"), ("week", "Semana"), ("month", "Mes")]]
       ++ [chosen Wrote f "branch" "Canjes en" "" (("", "Todas las sucursales") : [(show b.id, b.name) | b <- env.seat.branches]) | not (null env.seat.branches)])
-    : once' m.numbers Again (viewNumbers (f # "by")))
+    : once' m.numbers Again viewNumbers)
   Payouts -> screen "Liquidaciones" [] (once' m.payouts Again (\ps -> if null ps then [empty' "Tu primera liquidación se cierra al terminar el período, con lo que se haya canjeado." []] else
     [grid ["Número", "Período", "Te pagamos", "Estado", ""] [(show x.id, [goes ["liquidaciones", show x.id] (stl x.number), text x.period, text (price x.currency x.net), payoutMark x, text (soon x)]) | x <- ps]]))
   One _ -> div [] (case m.one of
@@ -137,7 +137,7 @@ viewPayout env m x = screen (stl p'.number) [goesAct ["liquidaciones"] "Todas la
        | p'.kind == WithInvoice, p'.status `elem` [Pending, Invoiced], may env HandlePayouts ]
     ++ (if p'.status /= Paid then [] else if p'.received /= "" then [p [class_ "ok-line"] [text p'.received]] else
          [ notice (if p'.issueOpen then "warn" else "")
-             (if p'.issueOpen then [p [] [strong [] [text "Estamos revisando lo que nos contaste: "], text p'.issue]]
+             (if p'.issueOpen then [p [] [strong [] [text "Estamos revisando lo que nos contaste: "], text p'.issue], act Received "Confirmar que lo recibí"]
               else if m.complaining then [form [onSubmit Complain, novalidate True] [area Wrote m.form "issue" "¿Qué no cuadra?" "" 3, ending m.form "Avisar" [act (Complaining False) "Cancelar"]]]
               else [p [] [text ("¿Te llegó el pago? Si no nos decís nada, el " ++ dated p'.assumedOn ++ " lo damos por recibido.")], div [class_ "row"] [main' Received "Sí, me llegó", act (Complaining True) "Algo no cuadra"]]) | may env HandlePayouts ])
     ++ [section [] [h2 [] [text "Qué incluye"], grid ["Cuándo", "Producto", "Código", "Monto", "Comisión"] [(show i, [text (dated l.at), text l.what, codeText l.code, text (price p'.currency l.gross), text (price p'.currency l.commission)]) | (i, l) <- zip [0 :: Int ..] x.lines]]])
@@ -145,8 +145,8 @@ viewPayout env m x = screen (stl p'.number) [goesAct ["liquidaciones"] "Todas la
 
 -- The numbers -----------------------------------------------------------
 
-viewNumbers :: String -> Numbers -> [Html Msg]
-viewNumbers by n =
+viewNumbers :: Numbers -> [Html Msg]
+viewNumbers n =
   [ dl [class_ "stats"]
       [ stat "Vendido" (sums n.total) (n.sales, n.salesBefore) (plural n.sales "venta" "ventas")
       , stat "Personas que compraron" (grouped n.buyers) (n.buyers, n.buyersBefore) ""
@@ -162,6 +162,7 @@ viewNumbers by n =
            , if null n.unredeemed && null n.unreported then empty' "No queda nada vendido sin usar." [] else
                grid ["Qué", "Códigos", "Valen"] ([("a" ++ c, [text "Se canjea en el portal", text (grouped k), text (price c x)]) | (c, k, x) <- n.unredeemed] ++ [("b" ++ c, [text "De eso, vence en 30 días", text (grouped k), text (price c x)]) | (c, k, x) <- n.soon] ++ [("c" ++ c, [text "Se usa en tu sistema, sin informar", text (grouped k), text (price c x)]) | (c, k, x) <- n.unreported]) ] ]
   where
+    by = n.by
     of' q c = fromMaybe zero (lookup c q.amounts)
     toShare q c = fromMaybe 0 (read (fst (S.breakOn "." (amount (of' q c)))))
     stat t v (now, was) about = div [class_ "stat"] [dt [] [text t], dd [] ([strong [] [text v]] ++ [span [class_ "hint"] [text about] | about /= ""] ++ [change now was | was > 0])]

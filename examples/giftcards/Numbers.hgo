@@ -51,22 +51,23 @@ soldIn s span = do
   let (orders, codes, buyers) = fromMaybe (0, 0, 0) counts
   pure (Sums {orders, codes, buyers, money})
 
--- Redemptions, what they were for, and the uses that were reported.
-usedIn :: Seat -> Span -> Maybe Int -> Tx e (Int, [(String, Money)], Int)
-usedIn s span branch = do
+-- Redemptions, what they were for, and the uses that were reported: those of
+-- some branches, or all if it is none.
+usedIn :: Seat -> Span -> [BranchesId] -> Tx e (Int, [(String, Money)], Int)
+usedIn s span places = do
   rows <- select $ do
     r <- from redemptions
     c <- from Schema.codes
     x <- from sales
     where_ (r.merchantId .== val s.merchant .&& inside span r.at .&& c.id .== r.codeId .&& c.saleId .== some x.id)
-    whenJust_ branch (\b -> r.branchId .== some (val (BranchesId b)))
+    unless (null places) (where_ (oneOf r.branchId (map Just places)))
     groupBy_ x.currency
     ascending x.currency
     pure ((,,) <$> col x.currency <*> col countAll <*> col (totalOf (orElse r.amount (val zero))))
   told <- selectOne $ do
     r <- from reports
     where_ (r.merchantId .== val s.merchant .&& inside span r.at)
-    whenJust_ branch (\b -> r.branchId .== some (val (BranchesId b)))
+    unless (null places) (where_ (oneOf r.branchId (map Just places)))
     pure (col countAll)
   pure (sum [n | (_, n, _) <- rows], [(c, m) | (c, _, m) <- rows, not (isZero m)], fromMaybe 0 told)
 
@@ -82,8 +83,8 @@ numbers s asked' = do
       step = if asked'.by == "day" && daysBetween span.since span.until > 92 then "week" else asked'.by
   a <- soldIn s span
   b <- soldIn s before
-  (redemptions', redeemed, reports') <- usedIn s span asked'.branch
-  (redemptionsBefore, redeemedBefore, reportsBefore) <- usedIn s before asked'.branch
+  (redemptions', redeemed, reports') <- usedIn s span [BranchesId b | Just b <- [asked'.branch]]
+  (redemptionsBefore, redeemedBefore, reportsBefore) <- usedIn s before [BranchesId b | Just b <- [asked'.branch]]
   perDay <- select $ do
     x <- from sales
     where_ (x.merchantId .== val s.merchant .&& inside span x.at)
@@ -151,7 +152,7 @@ numbers s asked' = do
       usedAt' = Map.fromListWith (+) [(place' d, n) | (d, n) <- usedPerDay]
       point d = let xs = Map.findWithDefault [] d byPlace in Point {label = d, sales = sum [n | (_, n, _, _) <- xs], codes = sum [k | (_, _, k, _) <- xs], amounts = sums [(c, m) | (c, _, _, m) <- xs], used = Map.findWithDefault 0 d usedAt'}
   pure (Numbers
-    { sales = a.orders, salesBefore = b.orders, codes = a.codes, codesBefore = b.codes, buyers = a.buyers, buyersBefore = b.buyers
+    { by = step, sales = a.orders, salesBefore = b.orders, codes = a.codes, codesBefore = b.codes, buyers = a.buyers, buyersBefore = b.buyers
     , usedOfSold = length [() | (_, _, _, _, Just _, _, _, _) <- here], reportedOfSold = length [() | (_, _, _, Used, _, _, _, _) <- there], soldHere = length here, soldThere = length there
     , spentAll = length [() | (_, _, _, Used, _, _, _, _) <- here], overUnused = length [() | (_, _, _, Sold, Nothing, _, _, Just e) <- here, e < now]
     , redemptions = redemptions', redemptionsBefore, reports = reports', reportsBefore, total = a.money, totalBefore = b.money, redeemed, redeemedBefore
@@ -178,8 +179,8 @@ home s branch = do
       month = Span {zone = s.zone, since = ofMonth today, until = today}
       free = can s.role SeeNumbers
   sold <- soldIn s month
-  (used, _, _) <- usedIn s month Nothing
-  (todayHere, _, _) <- usedIn s (month {since = today}) branch
+  (used, _, _) <- usedIn s month []
+  (todayHere, _, _) <- usedIn s (month {since = today}) (maybe s.mine (\b -> [BranchesId b]) branch)
   latest <- redemptionsWhere s anyOf {size = 5}
   working <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant .&& x.status .== tag Active); pure (col countAll) })
   any' <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant); page 1 0; pure (col x.id) })

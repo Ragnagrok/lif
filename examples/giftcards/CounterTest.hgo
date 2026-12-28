@@ -1,0 +1,53 @@
+module CounterTest (usesAreFiltered, theSameTwiceIsSaid, todayIsOfTheirBranches) where
+
+import Access
+import Api
+import Control.Monad
+import Counter
+import Domain
+import Lif.Money
+import Lif.Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Numbers
+import Schema
+import Test.QuickCheck
+
+anything :: Asked
+anything = Asked {since = "", until = "", text = "", branch = Nothing, page = 0}
+
+usesAreFiltered :: Property
+usesAreFiltered = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  i <- product' db s (plainProduct "Remera" (Good (units 500))) (Brought ["AAAA1", "BBBB2", "CCCC3"]) Forever
+  _ <- publish db s [i]
+  forM_ (zip bs ["1", "2"]) $ \(b, k) -> do
+    x <- purchase db i Nothing
+    does db (confirmOne s (Bulk {codes = [], branch = Just b, key = k}) x.code)
+  let look s' a = always db (map (.code) . (.rows) <$> reportsOf s' a)
+  rows <- mapM (look s) [anything, anything {branch = Just (head bs)}, anything {text = " bbb"}]
+  theirs <- look s {mine = map BranchesId (drop 1 bs)} anything
+  pure (rows === [["BBBB2", "AAAA1"], ["AAAA1"], ["BBBB2"]] .&&. theirs === ["BBBB2"])
+  where head = \case { x : _ -> x; [] -> 0 }
+
+theSameTwiceIsSaid :: Property
+theSameTwiceIsSaid = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 500)) Many)) (Units 5 Here) Forever
+  _ <- publish db s [i]
+  x <- purchase db i Nothing
+  ls <- does db (tryMany s (Bulk {codes = [x.code, " " ++ x.code], branch = Nothing, key = ""}))
+  pure (map (.result) ls === [WillRedeem, CannotBe Twice])
+
+-- Who has two branches sees what was redeemed in those two, and not in a third.
+todayIsOfTheirBranches :: Property
+todayIsOfTheirBranches = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  i <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 500)) Many)) (Units 9 Here) Forever
+  _ <- publish db s [i]
+  forM_ (Nothing : map Just bs) $ \branch -> do
+    x <- purchase db i Nothing
+    does db (confirm Nothing s (Confirm {code = x.code, branch, amount = Nothing, key = ""}))
+  hs <- mapM (\(mine, one) -> (.todayHere) <$> always db (home s {mine} one)) [([], Nothing), (map BranchesId bs, Nothing), (map BranchesId bs, Just (sum (take 1 bs)))]
+  pure (hs === [3, 2, 1])

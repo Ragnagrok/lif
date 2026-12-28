@@ -53,7 +53,7 @@ update env msg m = case msg of
   Listed' l -> (m {list = l}, [], Quiet)
   Products' l -> (m {products = l}, [], Quiet)
   Found' l -> (case l of
-    Got (Just x) -> m {this = l, form = if m.form == blank then formOf [("name", x.name), ("short", x.short), ("long", x.long), ("products", fromSeveral (map (.id) x.products))] else m.form, terms = if m.terms == blank then termsForm x.terms else m.terms}
+    Got (Just x) -> m {this = l, form = if m.form == blank then formOf [("name", x.given), ("short", x.short), ("long", x.long), ("products", fromSeveral (map (.id) x.products))] else m.form, terms = if m.terms == blank then termsForm x.terms else m.terms}
     _ -> m {this = l}, [], Quiet)
   Again -> let (m', cs) = start env (at (case m.which of { Nothing -> ["publicaciones"]; Just 0 -> ["publicaciones", "nueva"]; Just n -> ["publicaciones", show n] })) in (m', cs, Quiet)
   Save -> (m {form = sent f}, [ask env.server portal.savePub (SavePub {id = n', name = f # "name", short = f # "short", long = f # "long", products = several f "products"}) Saved], Quiet)
@@ -141,7 +141,7 @@ view env m = case m.which of
           free' = [q | q <- ps, q.status /= Ended, isNothing q.publication || q.id `elem` mine, null kinds || kindOf q.offer `elem` kinds]
        in form [onSubmit Save, novalidate True]
             [ ticks Wrote f "products" "Productos" (if null free' then "No tenés productos libres: cada uno va en una sola publicación" else "Del mismo tipo y la misma moneda") [(q.id, withOffer q.name (offerText q.currency q.offer)) | q <- free']
-            , typed Wrote f "name" "Título" "Vacío, lleva el nombre del producto" [], typed Wrote f "short" "En pocas palabras" "Hasta 200 caracteres" [], area Wrote f "long" "Más detalle" "" 4
+            , typed Wrote f "name" "Título" "Vacío, lleva el nombre del producto" [placeholder q.name | Just q <- [x], q.given == ""], typed Wrote f "short" "En pocas palabras" "Hasta 200 caracteres" [], area Wrote f "long" "Más detalle" "" 4
             , ending f label' [] ]
     termsView x = div [class_ "split"]
       [ form [onSubmit SaveTerms, novalidate True]

@@ -249,7 +249,7 @@ tryMany s b = do
   needs "codes" "Hasta 500 códigos por vez" (length b.codes <= 500)
   attempt (placed s b.branch) >>= either (\r -> refuse (Wrong {field = "branch", why = refusalText r})) pure
   forM (zip b.codes (marks [] (map clean b.codes))) $ \(code, again) ->
-    if again then pure (line code Nothing (CannotBe Repeated)) else attempt (judge s b.branch code) >>= \case
+    if again then pure (line code Nothing (CannotBe Twice)) else attempt (judge s b.branch code) >>= \case
       Left r -> do
         i <- if inList r == NotFound then pure Nothing else item code
         pure (line code i (CannotBe (inList r)))
@@ -278,6 +278,7 @@ report code merchant branch origin now = do
   _ <- update codes (\c -> [c.status .= tag Used, c.usedAt .= val (Just now)]) (\c -> c.id .== val code)
   insert (Reports {id = fresh, merchantId = val merchant, codeId = val code, branchId = val (BranchesId <$> branch), origin = val origin, at = val now})
 
+-- Who has branches sees what was reported from them.
 reportsOf :: Seat -> Asked -> Tx e (Listed Report)
 reportsOf s a = do
   count <- selectOne (do { (r, _, _) <- those; pure (col (countOf r.id)) })
@@ -295,6 +296,9 @@ reportsOf s a = do
       l <- from lots
       p <- from products
       where_ (r.merchantId .== val s.merchant .&& c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId)
+      unless (null s.mine) (where_ (oneOf r.branchId (map Just s.mine)))
+      whenJust_ a.branch (\n -> r.branchId .== some (val (BranchesId n)))
+      when (S.strip a.text /= "") (where_ (contains (lower c.value) (clean a.text)))
       whenJust_ (startOf s.zone a.since) (\t -> r.at .>= val t)
       whenJust_ (endOf s.zone a.until) (\t -> r.at .<= val t)
       pure (r, c, p)
@@ -330,4 +334,5 @@ refusalOf = \case
   Locked _ -> (429, "BENEFICIARY_VERIFICATION_LOCKED")
   NotAllowed -> (403, "FORBIDDEN")
   Repeated -> (422, "VALIDATION_FAILED")
+  Twice -> (422, "VALIDATION_FAILED")
   AskedElsewhere -> (422, "BENEFICIARY_NOT_VERIFIED")

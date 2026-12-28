@@ -41,6 +41,7 @@ refusalText = \case
   Locked n -> "El documento no coincidió varias veces seguidas. Podés volver a intentar en " ++ show n ++ " minutos."
   NotAllowed -> "Tu rol no puede canjear. Hablá con el Administrador de tu comercio."
   Repeated -> "Ese pedido ya se usó para otra cosa."
+  Twice -> "El mismo código está más arriba en la lista. Cuenta una sola vez."
   AskedElsewhere -> "Pide verificar el documento: canjealo de a uno."
 
 -- A status of HTTP and a code.
@@ -67,6 +68,7 @@ both = \case
   Locked n -> ("The document did not match several times in a row. Try again in " ++ show n ++ " minutes.", "O documento não coincidiu várias vezes seguidas. Tente de novo em " ++ show n ++ " minutos.")
   NotAllowed -> ("Your role cannot redeem codes. Talk to your merchant's administrator.", "Seu perfil não pode usar códigos. Fale com o administrador.")
   Repeated -> ("That request was already used for something else.", "Esse pedido já foi usado para outra coisa.")
+  Twice -> ("The same code is further up in the list. It counts once.", "O mesmo código está mais acima na lista. Conta uma só vez.")
   AskedElsewhere -> ("It asks for a document: redeem it on its own.", "Pede documento: use-o individualmente.")
 
 general :: Lang -> String -> String

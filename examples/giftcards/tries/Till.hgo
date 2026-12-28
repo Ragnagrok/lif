@@ -133,7 +133,7 @@ main = do
         , Check "a gift lacks the data" (left' empty' == Just DataMissing)
         , Check "theirs is not redeemed here" (left' notHere == Just NotHere)
         , Check "a card of 60 fits in what is left" (isRight d1)
-        , Check "the list says what would be done" (map (.result) seen == map (const WillRedeem) rest ++ [WillReport, CannotBe NotFound, CannotBe AskedElsewhere, CannotBe NotSold, CannotBe Repeated])
+        , Check "the list says what would be done" (map (.result) seen == map (const WillRedeem) rest ++ [WillReport, CannotBe NotFound, CannotBe AskedElsewhere, CannotBe NotSold, CannotBe Twice])
         , Check "and does it" (ok done == length rest + 2)
         , Check "once" (map (either (const Nothing) Just) done == map (either (const Nothing) Just) doneAgain)
         , Check "the numbers have no gap" (numbers == reverse [1 .. length numbers])
