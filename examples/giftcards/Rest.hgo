@@ -30,7 +30,7 @@ said :: Int -> String -> String -> [(String, Json)] -> Response
 said status code message details = withStatus status (json (object ["error" .= object ["code" .= code, "message" .= message, "details" .= object details]]))
 
 refused :: Lang -> Refusal -> Response
-refused lang r = let (status, code) = refusalOf r in said status code (refusalIn lang r) (case r of { Locked n -> ["retryAfter" .= (60 * n)]; _ -> [] })
+refused lang r = let (status, code) = refusalOf r in said status code (refusalIn lang r) (case r of { Locked _ n -> ["retryAfter" .= (60 * n)]; _ -> [] })
 
 good :: Json -> Response
 good x = json (object ["data" .= x])
@@ -185,7 +185,7 @@ rest db set =
       transaction db (tryMany s b) >>= pure . either (\w -> invalid lang [(w.field, w.why)]) (good . toJson . map (lineJson lang))
   , route "POST /api/v1/me/redemption/bulk/confirm" $ keyed db True Redeem $ \lang s r -> many lang r $ \b ->
       if length b.codes > 100 then pure (invalid lang [("codes", "Up to 100 at a time")]) else do
-        ls <- forM b.codes (\c -> either (\why -> BulkLine {code = c, product = "", offer = "", currency = "", amount = Nothing, result = CannotBe why}) id <$> transaction db (confirmOne s b c))
+        ls <- confirmMany db s b
         pure (good (toJson (map (lineJson lang) ls)))
   , route "GET /api/v1/me/redemptions" $ keyed db False Redeem $ \lang s r ->
       let q name = fromMaybe "" (queryParam name r)
@@ -222,6 +222,7 @@ rest db set =
     lineJson lang l = object (["code" .= l.code, "productName" .= l.product, "amount" .= l.amount, "currency" .= l.currency] ++ case l.result of
       WillRedeem -> ["outcome" .= "redeem"]
       WillReport -> ["outcome" .= "report"]
-      Redeemed n -> ["outcome" .= "redeemed", "formattedNumber" .= formatted n]
+      Redeemed i n -> ["outcome" .= "redeemed", "redemptionId" .= idOf "red" i, "formattedNumber" .= formatted n]
       Reported -> ["outcome" .= "reported"]
+      Broke -> ["outcome" .= "failed"]
       CannotBe why -> ["outcome" .= "rejected", "error" .= object ["code" .= snd (refusalOf why), "message" .= refusalIn lang why]])

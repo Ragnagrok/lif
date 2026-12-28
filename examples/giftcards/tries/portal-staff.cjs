@@ -88,8 +88,8 @@ require('./people.cjs')(({ trial, buy }) => [
   }),
   trial('who is at the counter starts there, with no amounts', async person => {
     const buyer = await person(), carla = await person('carla@example.com', phone), code = await buy(buyer, 'Gift card de $ 1.000');
-    await carla.go('/'); await carla.write('Validar código', code); await carla.click('Validar'); await carla.click('Canjear $ 1.000'); await carla.see(/Se usaron/);
-    await carla.go('/'); await carla.see('Validar código'); await carla.see('Hoy en Centro'); await carla.see('¿Un código no pasa?'); await carla.picture('counter-start');
+    await carla.go('/'); await carla.write('Código', code); await carla.click('Validar'); await carla.click('Canjear $ 1.000'); await carla.see(/Se usaron/);
+    await carla.go('/'); await carla.see('Hoy en Centro'); await carla.see('¿Un código no pasa?'); await carla.picture('counter-start');
     // a product may have an amount in its name: what is not shown is what was charged
     const heads = await carla.page.locator('main th').allInnerTexts(), said = await carla.page.locator('main').innerText();
     if (heads.join() !== 'Hora,Número,Producto' || /Vendido|Canjeado por|Total/.test(said)) throw new Error('it has amounts: ' + heads);

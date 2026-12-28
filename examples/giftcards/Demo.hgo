@@ -1,7 +1,7 @@
 -- A merchant with half a year behind it, to look at: hago run Demo.hgo. It is
 -- made with what the pages do; only the dates are moved to the past after.
 --
--- ana@example.com, bruno@example.com, carla@example.com and diego@example.com,
+-- ana@example.com, bruno@example.com, carla@example.com, diego@example.com and fabian@example.com,
 -- hugo@example.com for a merchant that is being reviewed, nadia@example.com for one that only
 -- gives discounts and has just begun, and equipo@example.com for who runs the platform; the password is demo12345.
 module Main where
@@ -95,7 +95,7 @@ main = do
   centro <- place "Centro" "18 de Julio 1420" "-34.9058,-56.1913"
   pocitos <- place "Pocitos" "Benito Blanco 980" "-34.9120,-56.1500"
   carretas <- place "Punta Carretas" "Ellauri 610" "-34.9225,-56.1590"
-  forM_ [("Bruno Díaz", "bruno@example.com", Manager, []), ("Carla Núñez", "carla@example.com", Domain.Counter, [centro]), ("Diego Sosa", "diego@example.com", Accounting, [])] $ \(name, email, role, branches) -> do
+  forM_ [("Bruno Díaz", "bruno@example.com", Manager, []), ("Carla Núñez", "carla@example.com", Domain.Counter, [centro]), ("Diego Sosa", "diego@example.com", Accounting, []), ("Fabián Rey", "fabian@example.com", Domain.Counter, [centro, pocitos])] $ \(name, email, role, branches) -> do
     t <- token letterDigits 40
     ok name (invite set t s (Member {id = 0, name, email, role, branches, waiting = True, you = False}))
     ok name (accept hash False (Accept {token = t, password = "demo12345", terms = False}))

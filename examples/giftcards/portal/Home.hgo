@@ -10,29 +10,25 @@ import Vef
 import Vef.Html hiding (start)
 import Vef.Url
 
--- branch is the one they are in, of those that they may be in.
-data Model = Model {home :: Loading Home, code' :: String, branch :: Maybe Int}
+data Model = Model {home :: Loading Home, code' :: String}
   deriving (ToJson, FromJson)
 
-data Msg = Got' (Loading Home) | Again | Wrote String | At String | Look'
+data Msg = Got' (Loading Home) | Again | Wrote String | Look'
 
 start :: Env -> (Model, [Cmd Msg])
-start env = (m, load env m)
-  where m = Model {home = Waiting, code' = "", branch = case branchesOf env of { [b] -> Just b.id; _ -> Nothing }}
+start env = (Model {home = Waiting, code' = ""}, load env)
 
-load :: Env -> Model -> [Cmd Msg]
-load env m = [ask env.server portal.home m.branch Got']
+load :: Env -> [Cmd Msg]
+load env = [ask env.server portal.home (case branchesOf env of { [b] -> Just b.id; _ -> Nothing }) Got']
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = case msg of
   Got' h -> (m {home = h}, [], Quiet)
-  Again -> (m, load env m, Quiet)
+  Again -> (m, load env, Quiet)
   Wrote c -> (m {code' = c}, [], Quiet)
-  At b -> let m' = m {branch = read b} in (m', load env m', Quiet)
-  Look' -> (m, [goTo (maybe id (withParam "sucursal" . show) m.branch (at ["canjear"] |> withParam "codigo" (S.strip m.code')))], Quiet)
+  Look' -> (m, [goTo (at ["canjear"] |> withParam "codigo" (S.strip m.code'))], Quiet)
 
 view :: Env -> Model -> Html Msg
-view env m | env.seat.role == Counter = atTheCounter env m
 view env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) []
   ([ div [class_ "desk"] [form [class_ "quick", onSubmit Look']
        [ label [for_ "quick"] [text "¿Te traen un código?"]
@@ -59,28 +55,3 @@ view env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) []
       Got h -> [span [] [text "Hoy"], span [class_ "worth"] [text (show h.todayHere)], span [] [text (if h.todayHere == 1 then "canje" else "canjes")]]
       _ -> [])
     stat t n about = div [class_ "stat"] [dt [] [text t], dd [] [strong [] [text n], span [class_ "hint"] [text about]]]
-
--- Who is at the counter sees what is done there, and no amounts.
-atTheCounter :: Env -> Model -> Html Msg
-atTheCounter env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) [goesAct ["canjear", "varios"] "Canjear varios"]
-  ([ div [class_ "desk"]
-       [ form [class_ "quick", onSubmit Look']
-           ([ label [for_ "quick"] [text "Validar código"]
-            , div [class_ "row"] [input [id_ "quick", type_ "text", class_ "code", value m.code', onInput Wrote, attribute "autocomplete" "off", attribute "spellcheck" "false"] [], button [type_ "submit", class_ "main"] [text "Validar"]] ]
-             ++ [div [class_ "row"] [label [for_ "at"] [text "Estás en"], select [id_ "at", value (maybe "" show m.branch), onInput At] [option [value v] [text t] | (v, t) <- ("", "Todas tus sucursales") : [(show b.id, b.name) | b <- bs]]] | bs@(_ : _ : _) <- [branchesOf env]])
-       , div [class_ "desk-stub"] (case m.home of
-           Got h -> [span [] [text "Hoy"], span [class_ "worth"] [text (show h.todayHere)], span [] [text (if h.todayHere == 1 then "canje" else "canjes")]]
-           _ -> []) ] ]
-   ++ [notice "warn" [text "Tu sucursal ya no está: pedile a un Administrador que te elija otra."] | not (null env.seat.mine), null (branchesOf env)]
-   ++ once' m.home Again (\h ->
-     [ section []
-         [ h2 [] [text (case [b.name | b <- env.seat.branches, Just b.id == m.branch] of { name' : _ -> "Hoy en " ++ name'; [] -> "Hoy en tus sucursales" })]
-         , if null h.latest then empty' "Hoy todavía no hay canjes." [] else
-             div [] [ grid ["Hora", "Número", "Producto"] [(show r.id, [text (S.takeEnd 5 r.at), goes ["canjes", show r.id] (rdm r.number), text r.product]) | r <- h.latest]
-                    , p [] [link (maybe id (withParam "sucursal" . show) m.branch (at ["canjes"] |> withParam "desde" env.seat.today)) [] [text "Ver todos"]] ] ]
-     , section []
-         [ h2 [] [text "¿Un código no pasa?"]
-         , facts [ ("Está vencido", text "Pasó su fecha y no se puede canjear. Hacer una excepción es una decisión de tu comercio, por fuera del portal.")
-                 , ("Ya se canjeó", span [] [text "Buscalo en ", goes ["canjes"] "Canjes", text ": ahí ves cuándo y en qué sucursal se usó."])
-                 , ("Es de otro comercio", text "Pedile al cliente que revise de qué comercio es su gift card, su voucher o su descuento.")
-                 , ("No lo encontramos", text "Revisalo letra por letra: se confunden la O con el 0, y la I con el 1.") ] ] ]))

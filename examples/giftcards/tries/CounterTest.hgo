@@ -1,14 +1,18 @@
-module CounterTest (salesAreFiltered, theNumbersSayWhatBecameOfThem, usesAreFiltered, theSameTwiceIsSaid, todayIsOfTheirBranches) where
+module CounterTest (salesAreFiltered, theNumbersSayWhatBecameOfThem, usesAreFiltered, theSameTwiceIsSaid, todayIsOfTheirBranches, whoAttendsSeesTheirDay, oneThatBreaksIsNotTheOthers, theCodesOfASheet) where
 
 import Access
 import Api
 import Control.Monad
 import Counter
+import Data.ByteString (encodeUtf8)
+import Data.Encoding (base64EncodeBytes)
+import qualified Data.Json as Json
 import Data.List (nub)
 import Data.Time (addSeconds)
 import Domain
 import Exports (salesOf)
 import Lif.Money
+import Lif.Sheet (Cell (Text), book)
 import Lif.Sql
 import Lif.Test
 import Merchant
@@ -18,7 +22,7 @@ import Schema
 import Test.QuickCheck
 
 anything :: Asked
-anything = Asked {since = "", until = "", text = "", branch = Nothing, page = 0}
+anything = Asked {since = "", until = "", text = "", medium = "", branch = Nothing, page = 0}
 
 usesAreFiltered :: Property
 usesAreFiltered = onDatabase migrations $ \db -> do
@@ -54,6 +58,46 @@ todayIsOfTheirBranches = onDatabase migrations $ \db -> do
     does db (confirm Nothing s (Confirm {code = x.code, branch, amount = Nothing, key = ""}))
   hs <- mapM (\(mine, one) -> (.todayHere) <$> always db (home s {mine} one)) [([], Nothing), (map BranchesId bs, Nothing), (map BranchesId bs, Just (sum (take 1 bs)))]
   pure (hs === [3, 2, 1])
+
+whoAttendsSeesTheirDay :: Property
+whoAttendsSeesTheirDay = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  i <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 500)) Many)) (Units 9 Here) Forever
+  _ <- publish db s [i]
+  rs <- forM (map Just bs) $ \branch -> do
+    x <- purchase db i Nothing
+    does db (confirm Nothing s (Confirm {code = x.code, branch, amount = Nothing, key = ""}))
+  -- the first of them was yesterday
+  now <- always db moment
+  _ <- always db (update redemptions (\r -> [r.at .= val (addSeconds (-86400) now)]) (\r -> oneOf r.id [RedemptionsId r'.id | r' <- take 1 rs]))
+  let look branch = (\t -> (t.count, map (.number) t.rows, map (.number) t.before)) <$> always db (today s branch)
+  ds <- mapM look (Nothing : map Just bs)
+  found <- always db (mapM (\t -> map (.number) <$> redemptionsWhere s (asked anything {text = t})) ["rdm-0002", " 1", "hola"])
+  pure (ds === [(1, [2], [2, 1]), (0, [], [1]), (1, [2], [2])] .&&. found === [[2], [1], []])
+
+-- What one of them asks for cannot be read: that one is said, and the others are done.
+oneThatBreaksIsNotTheOthers :: Property
+oneThatBreaksIsNotTheOthers = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  is <- forM ["Una", "Dos"] $ \name -> product' db s (plainProduct name (Card (Fixed (units 500)) Many)) (Units 5 Here) Forever
+  _ <- publish db s is
+  xs <- mapM (\i -> purchase db i Nothing) is
+  let list = Bulk {codes = map (.code) xs ++ ["NADA"], branch = Nothing, key = "k"}
+      spoil what = always db (update codes (\c -> [c.asks .= val what]) (\c -> oneOf c.value (map (.code) (take 1 xs))))
+  _ <- spoil (Just (Json.toJson "what is this"))
+  first <- confirmMany db s list
+  _ <- spoil Nothing
+  again <- confirmMany db s list
+  let short l = case l.result of { Redeemed _ n -> show n; Broke -> "broke"; CannotBe NotFound -> "none"; r -> show r }
+  pure (map short first === ["broke", "1", "none"] .&&. map short again === ["2", "1", "none"])
+
+theCodesOfASheet :: Property
+theCodesOfASheet = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  let read' b = transaction db (codesIn s (Upload {name = "a", type_ = "", content = base64EncodeBytes b, width = 0}))
+      sheet rows = book "Hoja" (map (map Text) rows)
+  rs <- mapM read' [sheet [["Fecha", "Código"], ["hoy", "AAA1"], ["", ""], ["ayer", " BBB2"]], sheet [["AAA1", "x"], ["BBB2"]], encodeUtf8 "codigo;monto\nAAA1;3\nBBB2;4\n", sheet [], sheet (replicate 501 ["AAA1"])]
+  pure (map (either (const []) id) rs === replicate 3 ["AAA1", "BBB2"] ++ [[], []])
 
 -- Five cards, of which one was spent in part and one whole, one of the merchant's
 -- system that nobody reported, and a discount.

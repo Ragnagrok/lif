@@ -54,6 +54,10 @@ data News = Quiet | Say String | Anew String
 may :: Env -> May -> Bool
 may env = can env.seat.role
 
+-- The branches one may be in.
+branchesOf :: Env -> [Spot]
+branchesOf env = [b | b <- env.seat.branches, null env.seat.mine || b.id `elem` env.seat.mine]
+
 -- Forms ----------------------------------------------------------------
 
 data Form = Form {values :: Map String String, wrong :: Maybe Wrong, sending :: Bool}

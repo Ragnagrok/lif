@@ -217,16 +217,16 @@ data Try = Try {code :: String, branch :: Maybe Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Found = Found
-  { code, product, offer, expires, currency :: String, kind :: Kind, amount, balance :: Maybe Money, use :: Maybe Use, asks :: Maybe Asking }
+  { code, product, offer, expires, currency :: String, notes :: [String], kind :: Kind, amount, balance :: Maybe Money, use :: Maybe Use, asks :: Maybe Asking }
   deriving (Eq, Show, ToJson, FromJson)
 
 data Asking = Asking {documents :: [String], country :: String, fullName, filled, verified :: Bool, left :: Int, locked :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
--- Why a code cannot be redeemed.
+-- Why a code cannot be redeemed. One that is locked, until what hour and for how many minutes.
 data Refusal
   = NotFound | OtherMerchant | OtherOfYours String | AlreadyUsed String | AlreadyReported | Expired String | NotSold | NotHere | ForAll' | WrongBranch | BranchNeeded | NotYourBranch
-  | TooMuch Money | NoParts | DataMissing | NotVerified | NotAsked | Locked Int | NotAllowed | Repeated | Twice | AskedElsewhere
+  | TooMuch Money | NoParts | DataMissing | NotVerified | NotAsked | Locked String Int | NotAllowed | Repeated | Twice | AskedElsewhere
   deriving (Eq, Show, ToJson, FromJson)
 
 data Verify = Verify {code :: String, branch :: Maybe Int, document :: String}
@@ -250,10 +250,16 @@ data Bulk = Bulk {codes :: [String], branch :: Maybe Int, key :: String}
 data BulkLine = BulkLine {code, product, offer, currency :: String, amount :: Maybe Money, result :: BulkResult}
   deriving (Eq, Show, ToJson, FromJson)
 
-data BulkResult = WillRedeem | WillReport | Redeemed Int | Reported | CannotBe Refusal
+-- One that was redeemed has the id and the number of its redemption. Broke is what
+-- broke with one of them, and with no other.
+data BulkResult = WillRedeem | WillReport | Redeemed Int Int | Reported | CannotBe Refusal | Broke
   deriving (Eq, Show, ToJson, FromJson)
 
-data Asked = Asked {since, until, text :: String, branch :: Maybe Int, page :: Int}
+data Asked = Asked {since, until, text, medium :: String, branch :: Maybe Int, page :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- What was redeemed in a branch today, and the last ones of any day.
+data Today = Today {count :: Int, rows, before :: [Redemption]}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Report = Report {code, product, branch, origin, at :: String}
@@ -404,6 +410,8 @@ data Portal f = Portal
   , tryCode :: f Try (Either Refusal Found)
   , verify :: f Verify (Either Refusal Verified')
   , confirm :: f Confirm (Either Refusal Redemption)
+  , today :: f (Maybe Int) Today
+  , readCodes :: f Upload (Either Wrong [String]) -- of a sheet
   , tryMany :: f Bulk (Either Wrong [BulkLine])
   , confirmMany :: f Bulk (Either Wrong [BulkLine])
   , redemptions :: f Asked (Listed Redemption)

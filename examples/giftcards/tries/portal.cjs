@@ -3,14 +3,14 @@ require('./people.cjs')(({ trial, buy }) => [
   trial('a card is bought, and spent in parts', async person => {
     const buyer = await person(), ana = await person('ana@example.com');
     const code = await buy(buyer, 'Gift card de $ 1.000');
-    await ana.go('/'); await ana.write('¿Te traen un código?', code.toLowerCase()); await ana.click('Buscar');
+    await ana.go('/'); await ana.write('¿Te traen un código?', code.toLowerCase()); await ana.click('Validar');
     await ana.pick('Estás en', 'Pocitos');
-    await ana.see(/Vence el/); await ana.write('Cuánto usa ahora', '300'); await ana.picture('ticket');
+    await ana.see(/Vence el/); await ana.write('Monto a canjear', '300'); await ana.picture('ticket');
     await ana.click('Canjear $ 300'); await ana.see('Le quedan $ 700.'); await ana.picture('torn');
-    await ana.click('Canjear otro'); await ana.write('Código', code); await ana.click('Buscar');
-    await ana.write('Cuánto usa ahora', '900'); await ana.click('Canjear'); await ana.see('Es más que el saldo que le queda');
-    await ana.write('Cuánto usa ahora', ''); await ana.click('Canjear $ 700'); await ana.see(/Se usaron \$ 700/);
-    await ana.click('Canjear otro'); await ana.write('Código', code); await ana.click('Buscar'); await ana.see('Este código ya se canjeó.'); await ana.picture('used');
+    await ana.click('Canjear otro'); await ana.write('Código', code); await ana.click('Validar');
+    await ana.write('Monto a canjear', '900'); await ana.click('Canjear'); await ana.see('Es más que el saldo que le queda');
+    await ana.write('Monto a canjear', ''); await ana.click('Canjear $ 700'); await ana.see(/Se usaron \$ 700/);
+    await ana.click('Canjear otro'); await ana.write('Código', code); await ana.click('Validar'); await ana.see('Este código ya se canjeó.'); await ana.picture('used');
     await buyer.follow('Ver mis compras'); await buyer.see('Usado'); await buyer.picture('bought');
   }),
   trial('what was done and had no answer is not done twice', async person => {
@@ -20,7 +20,7 @@ require('./people.cjs')(({ trial, buy }) => [
     await lose(buyer, 'buy'); await buyer.find('Gift card a elección'); const li = buyer.page.locator('.offers > li', { hasText: 'Gift card a elección' }); await li.getByRole('button').first().click();
     await buyer.page.locator('.buying input:focus').waitFor(); await buyer.write('Tu nombre', 'Red cortada ' + Date.now()); await buyer.write('De cuánto', '2.000'); await buyer.page.locator('.buying button[type=submit]').click(); await buyer.page.locator('.buying .wrong').waitFor(); await buyer.page.locator('.buying button[type=submit]').click(); await buyer.see('Listo, es tuyo.');
     const code = await buyer.page.locator('.buying .code').innerText(); await buyer.follow('Ver mis compras'); await buyer.see(code); if (await buyer.page.locator('.ticket').count() !== 1) throw new Error('it was bought twice');
-    await lose(bruno, 'confirm'); await bruno.go('/canjear'); await bruno.pick('Estás en', 'Centro'); await bruno.write('Código', code); await bruno.click('Buscar'); await bruno.write('Cuánto usa ahora', '500');
+    await lose(bruno, 'confirm'); await bruno.go('/canjear'); await bruno.pick('Estás en', 'Centro'); await bruno.write('Código', code); await bruno.click('Validar'); await bruno.write('Monto a canjear', '500');
     await bruno.click('Canjear $ 500'); await bruno.page.locator('.notice.bad').waitFor(); await bruno.click('Canjear $ 500'); await bruno.see('Le quedan $ 1.500.');
   }),
   trial('a voucher asks for the document, on a phone', async person => {
@@ -29,9 +29,9 @@ require('./people.cjs')(({ trial, buy }) => [
     if (await buy(buyer, 'Merienda para dos')) throw new Error('the code is seen with no data');
     await buyer.follow('Ver mis compras'); await buyer.see(/Para ver el código/); await buyer.click('Completarlos'); await buyer.write('Número de documento', '4.123.456-7'); await buyer.write('Nombre y apellido', 'Lucía Prueba'); await buyer.click('Guardar mis datos'); await buyer.see('Datos guardados');
     const code = await buyer.page.locator('.ticket', { hasText: 'Merienda para dos' }).locator('.stub-code').first().innerText();
-    await carla.go('/canjear'); await carla.write('Código', code); await carla.click('Buscar');
-    const document = carla.page.locator('#document'); await document.fill('1.111.111-1'); await carla.click('Verificar el documento'); await carla.see(/No coincide/); await carla.picture('document');
-    await document.fill('41234567'); await carla.click('Verificar el documento'); await carla.see(/Documento verificado/);
+    await carla.go('/canjear'); await carla.write('Código', code); await carla.click('Validar');
+    const document = carla.page.locator('#document'); await document.fill('1.111.111-1'); await carla.click('Verificar'); await carla.see(/No coincide/); await carla.picture('document');
+    await document.fill('41234567'); await carla.click('Verificar'); await carla.see(/El documento coincide/);
     await carla.click('Canjear'); await carla.see('Canjeado'); await carla.picture('torn-phone');
     await carla.click('Menú'); await carla.picture('menu-phone'); await carla.follow('Canjes'); await carla.see(code);
   }),
@@ -78,7 +78,7 @@ require('./people.cjs')(({ trial, buy }) => [
     const buyer = await person(), bruno = await person('bruno@example.com');
     const codes = [await buy(buyer, 'Gift card de $ 1.000'), await buy(buyer, 'El segundo café'), 'NOEXISTE1234'];
     await bruno.go('/canjear/varios'); await bruno.write('Códigos', codes.join('\n')); await bruno.pick('Se canjean en', 'Centro'); await bruno.click('Revisar los códigos');
-    await bruno.see('Todavía no canjeaste nada'); await bruno.see('No pasan: 1'); await bruno.picture('bulk'); await bruno.click('Canjear 2 códigos'); await bruno.see('Terminó: pasaron 2 de 2.');
+    await bruno.see('Todavía no canjeaste nada'); await bruno.see('No existen: 1'); await bruno.picture('bulk'); await bruno.click('Canjear 2 códigos'); await bruno.see('Se canjearon: 2');
     const [d] = await Promise.all([bruno.page.waitForEvent('download'), bruno.follow('Descargar el resultado')]); if (d.suggestedFilename() !== 'canjes.csv') throw new Error('it is ' + d.suggestedFilename());
   }),
   trial('the team, the keys and a branch', async person => {

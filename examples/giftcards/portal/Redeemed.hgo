@@ -13,7 +13,7 @@ import Vef.Url
 data Model = Model {form :: Form, page' :: Int, reported :: Bool, list :: Loading (Listed Redemption), reports :: Loading (Listed Report), one :: Maybe Int, this :: Loading (Maybe Redemption)}
   deriving (ToJson, FromJson)
 
-data Msg = Wrote String String | Look' | To Int | Listed' (Loading (Listed Redemption)) | Reports (Loading (Listed Report)) | One (Loading (Maybe Redemption)) | Again
+data Msg = Wrote String String | Look' | Clean | To Int | Listed' (Loading (Listed Redemption)) | Reports (Loading (Listed Report)) | One (Loading (Maybe Redemption)) | Again
 
 start :: Env -> Url -> (Model, [Cmd Msg])
 start env url = case url.path of
@@ -23,11 +23,12 @@ start env url = case url.path of
 
 load :: Env -> Model -> [Cmd Msg]
 load env m = [if m.reported then ask env.server portal.reports q Reports else ask env.server portal.redemptions q Listed']
-  where q = Asked {since = m.form # "since", until = m.form # "until", text = m.form # "text", branch = read (m.form # "branch"), page = m.page'}
+  where q = Asked {since = m.form # "since", until = m.form # "until", text = m.form # "text", medium = m.form # "medium", branch = read (m.form # "branch"), page = m.page'}
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = case msg of
   Wrote k v -> let m' = m {form = wrote k v m.form, page' = 0} in (m', if k == "text" then [] else load env m', Quiet)
+  Clean -> let m' = m {form = blank, page' = 0} in (m', load env m', Quiet)
   Look' -> let m' = m {page' = 0} in (m', load env m', Quiet)
   To n -> let m' = m {page' = n} in (m', load env m', Quiet)
   Listed' l -> (m {list = l}, [], Quiet)
@@ -48,16 +49,19 @@ view env m
       ([ nav [class_ "tabs", aria "label" "Qué ver"]
            [link (at ["canjes"]) [aria "current" "page" | not m.reported] [text "Canjeados acá"], link (at ["canjes"] |> withParam "ver" "usos") [aria "current" "page" | m.reported] [text "Usos informados"]]
        , form [class_ "filters", onSubmit Look']
-           ([typed Wrote f "text" "Buscar" "" [type_ "search", placeholder (if m.reported then "Código" else "RDM-0042")], typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"]]
-             ++ [chosen Wrote f "branch" "Sucursal" "" (("", "Todas") : [(show b.id, b.name) | b <- env.seat.branches]) | null env.seat.mine, not (null env.seat.branches)]) ]
+           ([typed Wrote f "text" (if m.reported then "Código" else "Número del canje") "" [type_ "search", placeholder (if m.reported then "" else "RDM-0042")], typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"]]
+             ++ [chosen Wrote f "branch" "Sucursal" "" (("", "Todas") : [(show b.id, b.name) | b <- bs]) | bs@(_ : _ : _) <- [branchesOf env]]
+             ++ [chosen Wrote f "medium" "Medio" "" [("", "Todos"), ("Portal", "El portal"), ("API", "Tu sistema, por la API")] | not m.reported]
+             ++ [act Clean "Limpiar filtros" | filtered]) ]
         ++ (if m.reported then once' m.reports Again (\l ->
-              if null l.rows then [empty' "Todavía no hay usos informados. Acá aparece lo que se usa en tu sistema o en tu tienda online." []] else
+              if null l.rows then [empty' (if filtered then "No hay usos informados con esos filtros." else "Todavía no hay usos informados. Acá aparece lo que se usa en tu sistema o en tu tienda online.") []] else
                 [ grid ["Cuándo", "Código", "Producto", "Sucursal", "Quién lo informó"] [(r.code ++ r.at, [text (dated r.at), codeText r.code, text r.product, text r.branch, text r.origin]) | r <- l.rows]
                 , pager 30 m.page' l.count To ])
             else once' m.list Again (\l ->
-              if null l.rows then [empty' (if l.count == 0 && null [() | k <- ["text", "since", "until", "branch"], f # k /= ""] then "Todavía no canjeaste ningún código." else "No hay canjes con esos filtros.") []] else
+              if null l.rows then [empty' (if not filtered then "Todavía no canjeaste ningún código." else "No hay canjes con esos filtros.") []] else
                 [ grid ["Número", "Cuándo", "Código", "Producto", "Usó", "Sucursal", "Quién"] [(show r.id, [goes ["canjes", show r.id] (rdm r.number), text (dated r.at), codeText r.code, text r.product, text (maybe r.offer (price r.currency) r.amount), text r.branch, text r.who]) | r <- l.rows]
                 , pager 30 m.page' l.count To ])))
   where
     f = m.form
+    filtered = any (\k -> f # k /= "") ["text", "since", "until", "branch", "medium"]
     by = \case { "Portal" -> "El portal"; "API" -> "Tu sistema, por la API"; x -> x }

@@ -74,6 +74,14 @@ offerText currency = \case
   Off m _ -> price currency m ++ " off"
   Gift what with -> capital (S.strip (what ++ " " ++ with))
 
+-- What who attends has to know of it besides.
+offerNotes :: Offer -> [String]
+offerNotes = \case
+  Card _ Once -> ["Se usa de una sola vez: se cobra todo el saldo"]
+  Percent _ with -> [S.strip with | S.strip with /= ""]
+  Off _ with -> [S.strip with | S.strip with /= ""] ++ ["Se descuenta del total. Si la compra es menor, no se devuelve la diferencia"]
+  _ -> []
+
 price :: String -> Money -> String
 price currency m = (if currency `elem` ["USD", "EUR"] then currency else "$") ++ " " ++ shown m
 

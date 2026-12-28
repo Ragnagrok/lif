@@ -86,4 +86,42 @@ require('./people.cjs')(({ trial, buy }) => [
     await buyer.page.getByRole('button', { name: 'Uno menos de Gift card de $ 1.000' }).click(); await buyer.write('Tu nombre', 'Pruebas'); await buyer.click('Comprar por $ 2.500'); await buyer.see(/Son 2 códigos/);
     await buyer.follow('Ver mis compras'); await buyer.page.locator('.ticket').nth(1).waitFor(); if (!/1\.500/.test(await buyer.page.locator('.ticket').first().innerText() + await buyer.page.locator('.ticket').nth(1).innerText())) throw new Error('it is not there'); await buyer.page.locator('.ticket summary').first().click(); await buyer.see('Vigencia'); await buyer.picture('bought');
   }),
+  trial('who attends begins at the counter, and sees their day', async person => {
+    const buyer = await person(), fabian = await person('fabian@example.com'), code = await buy(buyer, 'Gift card de $ 1.000');
+    await fabian.go('/'); await fabian.see('Hola, Fabián'); await fabian.see('Hoy en tus sucursales'); await fabian.see('¿Un código no pasa?');
+    await fabian.write('Código', code); await fabian.click('Validar'); await fabian.see('Elegí en qué sucursal estás para poder canjear.');
+    await fabian.pick('Estás en', 'Pocitos'); await fabian.see('Hoy en Pocitos'); await fabian.click('Validar');
+    await fabian.page.waitForFunction(() => document.querySelector('#amount')?.value === '1.000'); await fabian.write('Monto a canjear', '400'); await fabian.see('Se cobran $ 400. Le quedan $ 600 para otra compra.'); await fabian.picture('counter');
+    await fabian.click('Canjear $ 400'); await fabian.see('Se usaron $ 400. Le quedan $ 600.'); await fabian.page.locator('.today tr', { hasText: 'Gift card' }).first().waitFor(); await fabian.picture('counter-done');
+    // from any page the key / comes here, and the branch is still the one that was chosen
+    await fabian.follow('Ver todos'); await fabian.page.locator('tr', { hasText: code }).waitFor(); if (await fabian.page.getByLabel('Sucursal', { exact: true }).inputValue() === '') throw new Error('the branch is not filtered');
+    await fabian.pick('Medio', 'Tu sistema, por la API'); await fabian.see('No hay canjes con esos filtros.'); await fabian.click('Limpiar filtros'); await fabian.page.locator('tr', { hasText: code }).waitFor(); await fabian.picture('redeemed');
+    await fabian.page.locator('h1').click(); await fabian.page.keyboard.press('/'); await fabian.page.locator('#code:focus').waitFor(); await fabian.see('Historial reciente');
+    if (await fabian.page.getByLabel('Estás en').evaluate(s => s.selectedOptions[0].text) !== 'Pocitos') throw new Error('the branch was forgotten');
+    await fabian.page.keyboard.type('a/b'); if (await fabian.page.locator('#code').inputValue() !== 'a/b') throw new Error('one cannot write a /');
+  }),
+  trial('many: a sheet, what will happen to each, and a cut in the middle', async person => {
+    const buyer = await person(), bruno = await person('bruno@example.com');
+    await buy(buyer, 'El segundo café'); const list = await buyer.call('benefits'), all = list.flatMap(b => b.offers), card = all.find(o => o.name === 'Gift card a elección');
+    const sold = []; for (let i = 0; i < 6; i++) sold.push(...(await buyer.call('buy', { lines: [{ product: card.id, amount: '500.0000', units: 20 }], reference: 'many-' + Date.now() + i, person: null }).then(r => { if (r.type !== 'Right') throw new Error(JSON.stringify(r)); return r; })).value.map(x => x.code));
+    if (sold.length !== 120) throw new Error('bought ' + sold.length);
+    const lines = ['código', ...sold, 'NOEXISTE1234', sold[0], 'x'.repeat(70)];
+    await bruno.go('/canjear/varios'); await bruno.pick('Se canjean en', 'Centro');
+    const [c] = await Promise.all([bruno.page.waitForEvent('filechooser'), bruno.click('Subir una planilla')]); await c.setFiles({ name: 'caja.csv', mimeType: 'text/csv', buffer: Buffer.from(lines.join('\n')) });
+    await bruno.see('123 códigos'); await bruno.see(/tiene más de 64 caracteres/); await bruno.picture('many-list'); await bruno.click('Revisar los códigos');
+    await bruno.see('Se canjean: 120'); await bruno.see('Total: $ 60.000'); await bruno.see('No existen: 2'); await bruno.see('Repetidos en la lista: 1'); await bruno.picture('many-preview');
+    await bruno.click('Cambiar la lista'); if (!(await bruno.page.getByLabel('Códigos', { exact: true }).inputValue()).includes(sold[5])) throw new Error('the list was lost'); await bruno.click('Revisar los códigos');
+    // the first hundred get there; the rest get there too, but nobody hears of it
+    let calls = 0; await bruno.page.route('**/calls/confirmMany', async route => { if (++calls === 1) return route.continue(); if (calls === 2) await route.fetch(); await route.abort(); });
+    await bruno.click('Canjear 120 códigos'); await bruno.see('Se cortó la conexión. Probando de nuevo…'); await bruno.page.getByRole('button', { name: 'Reintentar 20 pendientes' }).waitFor({ timeout: 25000 }); await bruno.see('Pendientes: 20'); await bruno.picture('many-cut');
+    // who leaves is asked first, and who comes back finds it
+    await bruno.follow('Canjes'); await bruno.see('¿Salir con la tanda a medias?'); await bruno.page.keyboard.press('Escape'); await bruno.see('Pendientes: 20');
+    await bruno.follow('Canjes'); await bruno.see('¿Salir con la tanda a medias?'); await bruno.picture('many-leaving'); await bruno.click('Salir igual'); await bruno.see('Usos informados');
+    await bruno.page.goBack(); await bruno.page.getByRole('button', { name: 'Reintentar 20 pendientes' }).waitFor(); await bruno.page.unroute('**/calls/confirmMany');
+    await bruno.click('Reintentar 20 pendientes'); await bruno.see('Terminó: así quedó cada código.'); await bruno.see('Se canjearon: 120'); await bruno.picture('many-done');
+    const [d] = await Promise.all([bruno.page.waitForEvent('download'), bruno.follow('Descargar el resultado')]), sheet = require('fs').readFileSync(await d.path(), 'utf8').trim().split('\n');
+    if (sheet.length !== 124 || !/;Canjeado;.*;500;UYU;RDM-\d+/.test(sheet[1])) throw new Error('the sheet is ' + sheet.length + ' ' + sheet[1]);
+    const [tab] = await Promise.all([bruno.context.waitForEvent('page'), bruno.page.locator('tbody a').first().click()]); await tab.getByText('Lo canjeó').waitFor();
+    await bruno.page.setViewportSize(phone); await bruno.picture('many-phone'); await bruno.click('Canjear otros'); await bruno.page.getByLabel('Códigos', { exact: true }).waitFor();
+  }),
 ]);

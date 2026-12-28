@@ -66,7 +66,7 @@ trial at = do
   ok "nobody has no page of their own" (either (== 401) (const False) r)
   r <- calling carla portal.me ()
   ok "Carla serves at the counter of Centro" (case r of { Right m | Just h <- m.merchant -> h.role == Counter && h.mine == [1]; _ -> False })
-  let everything = Asked {since = "", until = "", text = "", branch = Nothing, page = 0}
+  let everything = Asked {since = "", until = "", text = "", medium = "", branch = Nothing, page = 0}
   r <- calling carla portal.numbers (Period {last = Nothing, since = "", until = "", by = "month", branch = Nothing})
   ok "and does not see the numbers" (either (== 403) (const False) r)
   r <- calling carla portal.redemptions everything

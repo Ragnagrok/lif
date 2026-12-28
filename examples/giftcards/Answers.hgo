@@ -106,7 +106,9 @@ portalOf db set = Portal
   , confirm = seated Redeem (\s c -> transaction db (confirm Nothing s c))
   , tryMany = writing Redeem tryMany
   , confirmMany = seated Redeem (\s b -> if length b.codes > 100 then pure (Left (wrong "Hasta 100 por vez")) else
-      Right <$> forM b.codes (\c -> either (\why -> BulkLine {code = c, product = "", offer = "", currency = "", amount = Nothing, result = CannotBe why}) id <$> transaction db (confirmOne s b c)))
+      Right <$> confirmMany db s b)
+  , today = reading Redeem today
+  , readCodes = writing Redeem codesIn
   , redemptions = reading Domain.Export (\s a -> do
       rs <- redemptionsWhere s (asked a)
       n <- howMany s (asked a)

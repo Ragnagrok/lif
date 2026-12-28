@@ -34,11 +34,11 @@ refusalText = \case
   BranchNeeded -> "Elegí en qué sucursal estás para poder canjear."
   NotYourBranch -> "No podés canjear en esta sucursal. Hablá con un encargado."
   TooMuch _ -> "El monto supera el saldo que le queda a la gift card. Validá el código de nuevo para ver el saldo actual."
-  NoParts -> "Se usa de una sola vez: no se puede canjear una parte."
+  NoParts -> "Se usa de una sola vez: no se puede canjear una parte. Si el cliente lo usa, se cobra todo el saldo."
   DataMissing -> "Faltan los datos de quien usa el código. La persona tiene que completarlos donde lo recibió. Hasta entonces no se puede canjear."
   NotVerified -> "La verificación del documento venció o ya se usó en otro canje. Verificá el documento de nuevo."
   NotAsked -> "Este código no pide documento: canjealo sin verificar."
-  Locked n -> "El documento no coincidió varias veces seguidas. Podés volver a intentar en " ++ show n ++ " minutos."
+  Locked at _ -> "El documento no coincidió varias veces seguidas. La verificación de este código queda bloqueada. Podés volver a intentar a las " ++ at ++ "."
   NotAllowed -> "Tu rol no puede canjear. Hablá con el Administrador de tu comercio."
   Repeated -> "Ese pedido ya se usó para otra cosa."
   Twice -> "El mismo código está más arriba en la lista. Cuenta una sola vez."
@@ -65,7 +65,7 @@ both = \case
   DataMissing -> ("The details of the person using the code are missing. They have to fill them in where they got it.", "Faltam os dados de quem usa o código. A pessoa precisa preenchê-los onde o recebeu.")
   NotVerified -> ("The document check has expired or was used for another redemption. Verify the document again.", "A verificação do documento venceu ou já foi usada. Verifique o documento de novo.")
   NotAsked -> ("This code does not ask for a document: redeem it directly.", "Este código não pede documento: use-o diretamente.")
-  Locked n -> ("The document did not match several times in a row. Try again in " ++ show n ++ " minutes.", "O documento não coincidiu várias vezes seguidas. Tente de novo em " ++ show n ++ " minutos.")
+  Locked _ n -> ("The document did not match several times in a row. Try again in " ++ show n ++ " minutes.", "O documento não coincidiu várias vezes seguidas. Tente de novo em " ++ show n ++ " minutos.")
   NotAllowed -> ("Your role cannot redeem codes. Talk to your merchant's administrator.", "Seu perfil não pode usar códigos. Fale com o administrador.")
   Repeated -> ("That request was already used for something else.", "Esse pedido já foi usado para outra coisa.")
   Twice -> ("The same code is further up in the list. It counts once.", "O mesmo código está mais acima na lista. Conta uma só vez.")

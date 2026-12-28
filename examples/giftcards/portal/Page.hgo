@@ -5,7 +5,7 @@ module Page (program, Model, Msg) where
 import Accounts
 import Api
 import Books
-import Browser (holding)
+import Browser (forget, holding)
 import Bulk
 import Control.Concurrent (threadDelay)
 import Data.Json (FromJson, ToJson)
@@ -27,7 +27,7 @@ import Selling
 import Sheets
 import Till
 import Vef
-import Vef.Event (key)
+import qualified Vef.Event as Event
 import Vef.Html hiding (start)
 import Vef.Http (Error (..), Server (..), askTo, postJson)
 import Vef.Url
@@ -48,6 +48,7 @@ type Url' = String
 data Msg
   = Moved Url
   | Go Bool
+  | Pressed String
   | Who (Either Error Me)
   | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InCreating Creating.Msg | InSheets Sheets.Msg | InPublishing Publishing.Msg
   | InBooks Books.Msg | InMetrics Metrics.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InPlatform Platform.Msg | InMarket Market.Msg
@@ -77,11 +78,14 @@ begin server url = case url.path of
 
 -- What a screen waits for.
 listening :: Model -> [Sub Msg]
-listening m = [onKeyDown (\e -> if key e == "Escape" then Go False else Silence 0) | isJust m.leaving] ++ case m.screen' of
+listening m = preventing ((== "/") . pressed) (onKeyDown (Pressed . pressed)) : case m.screen' of
   Selling' s -> map (fmap InSelling) (Selling.subscriptions s)
   Creating' s -> map (fmap InCreating) (Creating.subscriptions s)
   Sheets' s -> map (fmap InSheets) (Sheets.subscriptions s)
   _ -> []
+  where
+    -- the key / goes to the counter from anywhere but where one writes
+    pressed e = if any (`Event.bool` e) ["ctrlKey", "metaKey", "altKey"] || Event.key e == "/" && Event.string "target.tagName" e `elem` ["INPUT", "TEXTAREA", "SELECT"] then "" else Event.key e
 
 whoAsk :: Server -> Cmd Msg
 whoAsk server = perform (Who <$> askTo server portal.me ())
@@ -107,7 +111,8 @@ open server url m0 = case url.path of
     put :: (a -> Screen) -> (msg -> Msg) -> (a, [Cmd msg]) -> (Model, [Cmd Msg])
     put s i (x, cs) = (m {screen' = s x}, map (fmap i) cs)
     inside env = case url.path of
-      [] -> put Home' InHome (Home.start env)
+      [] | env.seat.role == Counter -> put Till' InTill (Till.begin env True "")
+         | otherwise -> put Home' InHome (Home.start env)
       ["canjear"] | may env Redeem -> put Till' InTill (Till.start env url)
       ["canjear", "varios"] | may env Redeem -> put Bulk' InBulk (Bulk.start env)
       "canjes" : _ -> put Redeemed' InRedeemed (Redeemed.start env url)
@@ -134,6 +139,7 @@ loses :: Model -> Bool
 loses m = case m.screen' of
   Creating' s -> Creating.unsaved s
   Publishing' s -> Publishing.unsaved s /= []
+  Bulk' s -> Bulk.halfway s
   _ -> False
 
 step' :: Server -> Msg -> Model -> (Model, [Cmd Msg])
@@ -143,6 +149,10 @@ step' server msg m = case msg of
             | otherwise -> open server url m {leaving = Nothing}
   Go really | really, Just to <- m.leaving -> (m {screen' = Blank, leaving = Nothing}, [goTo (fromAddress to)])
             | otherwise -> (m {leaving = Nothing}, [])
+  Pressed "Escape" | isJust m.leaving -> (m {leaving = Nothing}, [])
+  Pressed "/" | Got (Just me) <- m.who, Just seat <- me.merchant, can seat.role Redeem -> case m.screen' of
+    Till' _ -> (m, [focus "code"])
+    _ -> (m, [goTo (at ["canjear"])])
   Who (Right me) -> let m' = m {who = Got (Just me)} in case m.screen' of
     s | settled s -> (m', [])
     _ -> open server here m'
@@ -176,7 +186,7 @@ step' server msg m = case msg of
     Left f' -> (m {screen' = Confirming f'}, toWrong f')
   Menu b -> (m {menu = b}, [])
   Silence n | n == m.told -> (m {toast = ""}, [])
-  Leave -> (m, [perform (Left' <$> postJson "/salir" ())])
+  Leave -> (m, [perform_ forget, perform (Left' <$> postJson "/salir" ())])
   Left' _ -> (m {who = Got Nothing, screen' = Blank}, [goTo (at ["entrar"])])
   Change n -> (m, [perform (Changed <$> postJson "/comercio" (fromMaybe (0 :: Int) (read n)))])
   Changed _ -> (m {screen' = Blank, who = Waiting}, [goToInstead (at []), whoAsk server])
@@ -227,11 +237,12 @@ look m = div []
         Lost why -> main_ [class_ "alone"] [notice "bad" [p [] [text why], a [class_ "button", href "/"] [text "Probar de nuevo"]]]
         _ -> main_ [class_ "alone"] [p [role "status", class_ "waiting"] [text "Cargando…"]]
   , div [] (if isNothing m.leaving then [] else [div [class_ "ask", role "alertdialog", aria "modal" "true", aria "labelledby" "leaving"]
-      [ div [] [ h2 [id_ "leaving", tabindex (-1)] [text "¿Salir sin guardar?"], p [] [text "Lo que cambiaste acá se pierde."]
-               , div [class_ "row"] [act (Go False) "Quedarme", danger (Go True) "Salir sin guardar"] ] ]])
+      [ div [] [ h2 [id_ "leaving", tabindex (-1)] [text (if many then "¿Salir con la tanda a medias?" else "¿Salir sin guardar?")], p [] [text (if many then "Lo que ya se procesó quedó hecho. Si volvés con Atrás, podés seguir con los pendientes." else "Lo que cambiaste acá se pierde.")]
+               , div [class_ "row"] [act (Go False) "Quedarme", danger (Go True) (if many then "Salir igual" else "Salir sin guardar")] ] ]])
   , div [class_ "toast", role "status"] [span [] [text m.toast] | m.toast /= ""]
   ]
   where
+    many = case m.screen' of { Bulk' _ -> True; _ -> False }
     path' = (fromAddress m.url).path
     confirming f = main_ [class_ "alone"]
       [ p [class_ "brand"] [text brand], h1 [] [text "Confirmá tu email"]
