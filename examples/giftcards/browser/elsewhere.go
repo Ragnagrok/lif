@@ -6,13 +6,13 @@ package browser
 
 import "errors"
 
-func Copy(string) error                           { return nil }
-func Download(string)                             {}
-func Remember(string, string)                     {}
-func Remembered(string) string                    { return "" }
-func Forget()                                     {}
-func Holding(bool)                                {}
-func Release(string)                              {}
+func Copy(string) error        { return nil }
+func Download(string)          {}
+func Remember(string, string)  {}
+func Remembered(string) string { return "" }
+func Forget()                  {}
+func Holding(bool)             {}
+func Release(string)           {}
 
 func Hold(string) ([]string, error) { return nil, errors.New("this needs a browser") }
 
