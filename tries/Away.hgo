@@ -44,7 +44,11 @@ main = do
   log' <- always db (sql [T "select (select count(*) from away_log where what not like 'job%')::text, (select count(distinct what) from away_log where what not like 'job%')::text, (select count(*) from away_log where what like 'job%')::text, (select count(distinct what) from away_log where what like 'job%')::text"])
   cancel worker
   putStrLn ("steps of flows, and different ones; jobs, and different ones: " ++ show log' ++ ", left " ++ show l)
-  when (length why > 20 || l /= [["=0"]] || log' /= [["=480", "=480", "=500", "=500"]]) exitFailure
+  -- only who cannot be told whether it was done is told of a failure: those whose transaction was ending. The connections are
+  -- cut one after the other, so one of the twenty may meet it more than once
+  let sure = [w | w <- why, not (S.isInfixOf "may have been done or not" w)]
+  mapM_ (putStrLn . ("this could have been tried again: " ++)) sure
+  when (not (null sure) || length why > 60 || l /= [["=0"]] || log' /= [["=480", "=480", "=500", "=500"]]) exitFailure
 
 wrote :: String -> Tx e ()
 wrote what = () <$ sql [T "insert into away_log values (", P (put what), T ")"]

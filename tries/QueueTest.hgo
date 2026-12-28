@@ -1,7 +1,7 @@
 -- The queue and what is commanded of it: hago test -i . tries/QueueTest.hgo
 module QueueTest
   ( beginsAtOnce, beginsAtItsTime, isWrittenOnce, waitsForWhoFoundIt, keepsItsKey, seesWhatWasWritten, oneForAKey, aKeySurvives, noMoreAtOnce, takesThePlaceOfWhoEnds, noMoreInATime, takesTurns, waitsWhilePaused
-  , triesAgainWhatFailed, forgetsAndCancels, saysWhatItDid, keepsNoSecret, isThereWhileItWorks, passesWhenItStops, restsWithNothingToDo, startsBesideOthers, olderDatabase
+  , triesAgainWhatFailed, forgetsAndCancels, saysWhatItDid, keepsNoSecret, isThereWhileItWorks, passesWhenItStops, restsWithNothingToDo, startsBesideOthers, olderDatabase, waitsWithNoQueue
   ) where
 
 import Control.Concurrent
@@ -377,3 +377,11 @@ olderDatabase = onDatabase [] $ \db -> do
   drain db handlers
   w <- written db
   pure ((ran, again', n, sort (nub w)) === (Right ["log"], Right [], 1, ["1", "2", "3", "4", "5"]))
+
+-- One that is given no queue has nothing to do, and asks for nothing.
+waitsWithNoQueue :: Property
+waitsWithNoQueue = onDatabase migrations $ \db -> do
+  always db (enqueue numbers 1)
+  drain db []
+  left <- rows db "select queue from lif_jobs"
+  pure (left === [["=number"]])
