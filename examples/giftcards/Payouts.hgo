@@ -113,7 +113,7 @@ payoutsOf merchant one = do
     pure ((\(PayoutsId i) name zone number kind currency every since gross commission status ((note', payBy, reference, paidAt, receivedAt, receivedBy), (assumed, issue, issueOpen, invoice, proof, created)) -> Payout
         { id = i, number, merchant = name, kind, currency, period = periodName every since, every, gross, commission, net = minus gross commission, status, note = note', payBy = maybe "" (dayAt zone) payBy
         , late = maybe False (< now) payBy && status `elem` [OnTheWay, Accepted, Invoiced], reference, paidAt = maybe "" (dayAt zone) paidAt
-        , received = maybe "" (\t -> if receivedBy == "" then "Lo dimos por recibido el " ++ dayAt zone t else "La confirmó " ++ receivedBy ++ " el " ++ dayAt zone t) receivedAt
+        , received = maybe "" (\t -> if receivedBy == "" then "Lo dimos por recibido el " ++ dated (dayAt zone t) else "La confirmó " ++ receivedBy ++ " el " ++ dated (dayAt zone t)) receivedAt
         , assumedOn = maybe "" (\t -> addDays (workingDays 10 (dayAt zone t)) 1) assumed, issue, issueOpen, invoice = file invoice, proof = file proof, created = dayAt zone created })
       <$> col p.id <*> col m.name <*> col m.zone <*> col p.number <*> tagged p.kind <*> col p.currency <*> tagged p.every <*> col p.since <*> col p.gross <*> col p.commission <*> tagged p.status
       <*> ((,) <$> ((,,,,,) <$> col p.note <*> col p.payBy <*> col p.reference <*> col p.paidAt <*> col p.receivedAt <*> col p.receivedBy)

@@ -1,0 +1,52 @@
+-- The first page: what is missing to sell, or how the month goes.
+module Home (Model, Msg, start, update, view) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import qualified Data.String as S
+import Domain
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Url
+
+data Model = Model {home :: Loading Home, code' :: String}
+  deriving (ToJson, FromJson)
+
+data Msg = Got' (Loading Home) | Again | Wrote String | Look'
+
+start :: Env -> (Model, [Cmd Msg])
+start env = (Model {home = Waiting, code' = ""}, load env)
+
+load :: Env -> [Cmd Msg]
+load env = [ask env.server portal.home (case env.seat.mine of { [b] -> Just b; _ -> Nothing }) Got']
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = case msg of
+  Got' h -> (m {home = h}, [], Quiet)
+  Again -> (m, load env, Quiet)
+  Wrote c -> (m {code' = c}, [], Quiet)
+  Look' -> (m, [goTo (at ["canjear"] |> withParam "codigo" (S.strip m.code'))], Quiet)
+
+view :: Env -> Model -> Html Msg
+view env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) []
+  ([ form [class_ "quick", onSubmit Look']
+       [ label [for_ "quick"] [text "¿Te traen un código?"]
+       , div [class_ "row"] [input [id_ "quick", type_ "text", class_ "code", value m.code', onInput Wrote, attribute "autocomplete" "off", attribute "spellcheck" "false"] [], button [type_ "submit", class_ "main"] [text "Buscar"]] ]
+   | may env Redeem ]
+   ++ once' m.home Again (\h ->
+     [ notice "warn" [p [] [text "Tu cuenta está en revisión. Para aprobarla falta: "], ul [] [li [] [goes ["perfil"] what] | (what, _) <- h.missing]] | not (null h.missing) ]
+       ++ (if null h.steps then [] else
+         [ section [] [h2 [] [text "Primeros pasos"], ol [class_ "steps"] [li [class_ (if st.done then "done" else "")]
+             [ div [] [strong [] [text st.title], p [class_ "hint"] [text st.about]]
+             , if st.done then mark "good" "Hecho" else link (fromAddress st.to) [class_ "button"] [text "Empezar"] ] | st <- h.steps]] ])
+       ++ [ dl [class_ "stats"]
+              ([stat "Vendido este mes" (sums h.sold) (plural h.sales "venta" "ventas") | may env SeeNumbers]
+                ++ [stat "Canjes del mes" (grouped h.redeemed) ("Hoy, " ++ show h.todayHere)] ++ [stat "Productos a la venta" (show h.activeProducts) "" | may env SeeCatalog]) ]
+       ++ [notice "" [text (plural h.unlocated "sucursal no tiene" "sucursales no tienen" ++ " su lugar en el mapa. "), goes ["sucursales"] "Marcarlo"] | h.unlocated > 0, may env EditBranches]
+       ++ [ section []
+              [ h2 [] [text "Últimos canjes"]
+              , if null h.latest then empty' "Acá van a aparecer los códigos que canjees." [] else
+                  grid ["Número", "Cuándo", "Producto", "Usó", "Sucursal"] [(show r.id, [goes ["canjes", show r.id] (rdm r.number), text (dated r.at), text r.product, text (maybe r.offer (price r.currency) r.amount), text r.branch]) | r <- h.latest] ] ]
+       ++ [notice "" [strong [] [text "Invitá a tu equipo. "], text "Quien atiende puede canjear con su propio usuario. ", goes ["equipo"] "Invitar"] | h.alone, may env HandleTeam]))
+  where stat t n about = div [class_ "stat"] [dt [] [text t], dd [] [strong [] [text n], span [class_ "hint"] [text about]]]

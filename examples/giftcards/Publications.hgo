@@ -86,12 +86,12 @@ termsText zone web legal t is = S.intercalate "\n\n" (filter (/= "") [part "Vige
           [e] -> expiryWords e
           _ -> "La fecha de vencimiento figura junto al código."
       , case same (.sellUntil) of
-          [Just d] -> "Se vende hasta el " ++ dayAt zone d ++ " o hasta agotar stock."
+          [Just d] -> "Se vende hasta el " ++ dated (dayAt zone d) ++ " o hasta agotar stock."
           _ -> "Hasta agotar stock." ]
     expiryWords = \case
       Never -> "No vence."
       DaysAfterSale n -> "Vence a los " ++ show n ++ " días de la compra."
-      On d -> "Vence el " ++ dayAt zone d ++ "."
+      On d -> "Vence el " ++ dated (dayAt zone d) ++ "."
     wheres =
       [ case t.used of { InStore -> "En el local."; Online -> "Online, en " ++ shopOf web t ++ "."; Both -> "En el local y online, en " ++ shopOf web t ++ "." }
       , if t.used == Online then "" else case nub (map (.places) is) of
@@ -154,10 +154,10 @@ pubsOf s one = do
       , shownIn = shownText is
       , seen = case (status, seen, hidden) of
           (_, _, _) | status `elem` [PubDraft, InReview, PubClosed] -> ""
-          (PubPaused, _, _) -> "Oculta: está pausada" ++ maybe "" (\t -> " desde el " ++ dayAt s.zone t) paused
+          (PubPaused, _, _) -> "Oculta: está pausada" ++ maybe "" (\t -> " desde el " ++ dated (dayAt s.zone t)) paused
           (_, _, Just why) -> "Oculta: " ++ why
           (_, Just _, _) | not (null is) && all (null . (.lots)) is -> "Oculta: no tiene stock"
-          (_, Just t, _) -> "Visible desde el " ++ dayAt s.zone t
+          (_, Just t, _) -> "Visible desde el " ++ dated (dayAt s.zone t)
           _ -> "En preparación en el canal"
       , termsText = termsText s.zone web clause terms is })
 
@@ -240,7 +240,7 @@ addPhoto s (n, u) = do
   needs "photo" "Subí un JPG, PNG o WebP" (image u)
   needs "photo" "Hasta 10 fotos" (length p.photos < 10)
   file <- saveFile u
-  insert (Photos {id = fresh, publicationId = val (PublicationsId n), fileId = val file, width = val u.width, position = val (length p.photos + 1)})
+  insert (Photos {id = fresh, publicationId = val (PublicationsId n), fileId = val file, width = val (widthOf u), position = val (length p.photos + 1)})
 
 ownPhoto :: Seat -> Int -> Tx Wrong PublicationsId
 ownPhoto s n = orWrong "Esa foto no está" (selectOne (do { x <- from Schema.photos; b <- from publications; where_ (x.id .== val (PhotosId n) .&& b.id .== x.publicationId .&& b.merchantId .== val s.merchant); pure (col b.id) }))

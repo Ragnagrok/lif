@@ -1,0 +1,138 @@
+-- The counter: a code is written, what it is appears as the ticket it is, and
+-- redeeming it tears the stub off.
+module Till (Model, Msg, start, update, view) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Url
+import Words (refusalText)
+
+data Model = Model {form :: Form, found :: Maybe Found, refused :: String, no :: Maybe Refusal, checkedAs :: Maybe Verified', done :: Maybe Redemption, key :: String, today :: Int}
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Try'
+  | Tried (Loading (Either Refusal Found))
+  | Check
+  | Checked (Loading (Either Refusal Verified'))
+  | Redeem'
+  | WithKey String
+  | Redeemed' (Loading (Either Refusal Redemption))
+  | Another
+
+start :: Env -> Url -> (Model, [Cmd Msg])
+start env url = let m = fresh (formOf [("branch", mineOnly), ("code", param "codigo" url)]) in if param "codigo" url == "" then (m, [focus "code"]) else update' env Try' m
+  where mineOnly = case branchesOf env of { [b] -> show b.id; _ -> "" }
+
+-- Those one may be in.
+branchesOf :: Env -> [Named']
+branchesOf env = [b | b <- env.seat.branches, null env.seat.mine || b.id `elem` env.seat.mine]
+
+fresh :: Form -> Model
+fresh form = Model {form, found = Nothing, refused = "", no = Nothing, checkedAs = Nothing, done = Nothing, key = "", today = 0}
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = let (m', cs) = update' env msg m in (m', cs, Quiet)
+
+update' :: Env -> Msg -> Model -> (Model, [Cmd Msg])
+update' env msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f, refused = "", no = Nothing}, [])
+  Try'
+    | S.strip (f # "code") == "" -> (m {refused = "Escribí el código, o leelo con el lector"}, [focus "code"])
+    | otherwise -> (m {form = sent f, found = Nothing, done = Nothing, checkedAs = Nothing, refused = "", no = Nothing}, [ask env.server portal.tryCode (Try {code = f # "code", branch}) Tried])
+  Tried r -> case r of
+    Got (Right x) -> (m' {found = Just x, form = (wrote "document" "" (wrote "amount" "" f)) {sending = False}}, [focus (if isJust x.asks then "document" else if parts x then "amount" else "redeem")])
+    _ -> (failed r, [focus "code"])
+  Check -> (m {form = sent f, refused = ""}, [ask env.server portal.verify (Verify {code = f # "code", branch, document = f # "document"}) Checked])
+  Checked r -> case r of
+    Got (Right v) -> (m' {checkedAs = Just v}, [focus (if v.match then "redeem" else "document")])
+    _ -> (failed r, [])
+  -- the same key until there is an answer: if it was lost on the way, to press
+  -- again is to ask for the same one, and it is redeemed once
+  Redeem' -> (m {form = sent f, refused = ""}, [perform (WithKey <$> newKey)])
+  WithKey k -> let key = if m.key == "" then k else m.key in case amountOf m of
+    Left why -> (m' {refused = why}, [focus "amount"])
+    Right amount -> (m {key}, [ask env.server portal.confirm (Confirm {code = f # "code", branch, amount, key}) Redeemed'])
+  Redeemed' r -> case r of
+    Got (Right x) -> (m' {done = Just x, today = m.today + 1}, [focus "another"])
+    Got _ -> ((failed r) {key = ""}, [])
+    _ -> (failed r, [])
+  Another -> ((fresh (formOf [("branch", f # "branch")])) {today = m.today}, [focus "code"])
+  where
+    f = m.form
+    branch = read (f # "branch")
+    m' = m {form = f {sending = False}}
+    failed :: Loading (Either Refusal a) -> Model
+    failed = \case
+      Got (Left why) -> m' {refused = refusalText why, no = Just why}
+      Lost why -> m' {refused = why}
+      _ -> m'
+
+parts :: Found -> Bool
+parts x = x.kind == GiftCard && x.use == Just Many
+
+-- What of it is used: all that is left, if nothing is written.
+amountOf :: Model -> Either String (Maybe Money)
+amountOf m = case m.found of
+  Just x | parts x, S.strip (m.form # "amount") /= "" -> case money' (m.form # "amount") of
+    Just a | a > zero -> if Just a > x.balance then Left "Es más que el saldo que le queda" else Right (Just a)
+    _ -> Left "Escribí un monto, como 1.500 o 350,50"
+  _ -> Right Nothing
+
+view :: Env -> Model -> Html Msg
+view env m = screen "Canjear" [goesAct ["canjear", "varios"] "Canjear varios juntos"]
+  [ form [onSubmit Try', novalidate True, class_ "till"]
+      ([div [class_ "field big"]
+         [ label [for_ "code"] [text "Código"]
+         , input [id_ "code", type_ "text", value (f # "code"), onInput (Wrote "code"), attribute "autocomplete" "off", attribute "autocapitalize" "characters", spell, readonly (isJust m.found), class_ "code"] [] ]]
+        ++ [chosen Wrote f "branch" "Estás en" "" (("", "Elegí la sucursal") : [(show b.id, b.name) | b <- bs]) | bs@(_ : _ : _) <- [branchesOf env]]
+        ++ [button [type_ "submit", class_ "main", disabled f.sending] [text "Buscar"] | isNothing m.found])
+  , div [role "status", class_ "till-result"] (case (m.done, m.found) of
+      (Just r, Just x) -> [ticket True x (Just r)]
+      (_, Just x) -> [ticket False x Nothing]
+      _ -> [])
+  , div [role "alert"] ([div [class_ "notice bad"] ([p [] [text m.refused]] ++ detail) | m.refused /= ""])
+  ]
+  where
+    f = m.form
+    spell = attribute "spellcheck" "false"
+    detail = case m.no of
+      Just (AlreadyUsed at') | at' /= "" -> [p [class_ "hint"] [text ("Fue el " ++ dated at' ++ ". "), goes ["canjes"] "Buscalo en los canjes"]]
+      Just (Expired at') | at' /= "" -> [p [class_ "hint"] [text ("Venció el " ++ dated at' ++ ".")]]
+      _ -> []
+    ticket torn x r = div [class_ ("ticket " ++ kindClass x.kind ++ (if torn then " torn" else ""))]
+      [ div [class_ "stub"] [span [class_ "stub-kind"] [text (fst (kindNames x.kind))], span [class_ "stub-code"] [text x.code]]
+      , div [class_ "body"] (what x ++ maybe (todo x) redeemedNow r) ]
+    what x =
+      [ h2 [] [text x.product]
+      , p [class_ "offer"] [text (case x.balance of { Just b | isNothing m.done -> price x.currency b; _ -> x.offer })]
+      , p [class_ "hint"] [text (S.intercalate ". " ([ "Es el saldo que le queda, de " ++ price x.currency a | Just a <- [x.amount], Just b <- [x.balance], a /= b, isNothing m.done] ++ [if x.expires == "" then "No vence" else "Vence el " ++ dated x.expires]))] ]
+    todo x = case x.asks of
+      Just a | not (verified a) ->
+        [ form [onSubmit Check, novalidate True]
+            (if not a.filled then [notice "warn" [text "La persona todavía no cargó sus datos: tiene que completarlos donde recibió el código."], act Another "Buscar otro código"]
+             else [ typed Wrote f "document" ("Número de documento (" ++ S.intercalate " o " a.documents ++ ")") "Pedíselo y escribilo como figura, con o sin puntos" [attribute "inputmode" "numeric", attribute "autocomplete" "off"]
+                  , div [role "alert"] ([p [class_ "wrong"] [text ("No coincide. " ++ (if v.locked /= "" then "Queda bloqueado hasta el " ++ dated v.locked else "Quedan " ++ plural v.left "intento" "intentos"))] | Just v <- [m.checkedAs], not v.match])
+                  , div [class_ "row"] [button [type_ "submit", class_ "main", disabled f.sending] [text "Verificar el documento"], act Another "Cancelar"] ]) ]
+      _ ->
+        [ form [onSubmit Redeem', novalidate True]
+            ([p [class_ "ok-line"] [text ("Documento verificado" ++ (if v.fullName == "" then "" else ": " ++ v.fullName))] | Just v <- [m.checkedAs], v.match]
+              ++ [typed Wrote f "amount" "Cuánto usa ahora" "Vacío es todo el saldo" [attribute "inputmode" "decimal", attribute "autocomplete" "off"] | parts x]
+              ++ [div [class_ "row"] [button [type_ "submit", id_ "redeem", class_ "main", disabled f.sending] [text (doing x)], act Another "Cancelar"]]) ]
+    verified a = a.verified || maybe False (.match) m.checkedAs
+    doing x = case (amountOf m, x.balance) of
+      (Right (Just a), _) -> "Canjear " ++ price x.currency a
+      (Right _, Just b) | parts x -> "Canjear " ++ price x.currency b
+      _ -> "Canjear"
+    redeemedNow r =
+      [ p [class_ "stamp"] [span [] [text "Canjeado"], strong [] [text (rdm r.number)], span [] [text (S.drop 11 r.at)]]
+      , p [] [text (maybe "" (\a -> "Se usaron " ++ price r.currency a ++ ". ") r.amount ++ (case r.remaining of { Just b | b > zero -> "Le quedan " ++ price r.currency b ++ "."; _ -> "" }))]
+      , div [class_ "row"] [button [type_ "button", id_ "another", class_ "main", onClick Another] [text "Canjear otro"], goesAct ["canjes", show r.id] "Ver el canje"] ]

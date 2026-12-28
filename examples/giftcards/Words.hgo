@@ -1,8 +1,7 @@
 -- What the API says, in three languages.
-module Words (Lang (..), langOf, refusalIn, general) where
+module Words (Lang (..), langOf, refusalIn, refusalText, general) where
 
 import Api (Refusal (..))
-import Counter (refusalText)
 import qualified Data.String as S
 
 data Lang = Es | En | Pt
@@ -19,6 +18,32 @@ refusalIn lang r = case lang of
   Es -> refusalText r
   En -> fst (both r)
   Pt -> snd (both r)
+
+refusalText :: Refusal -> String
+refusalText = \case
+  NotFound -> "No encontramos ese código. Revisá que esté bien escrito."
+  OtherMerchant -> "Este código es de otro comercio y no se puede canjear acá."
+  OtherOfYours store -> "Este código es de " ++ store ++ ", otro comercio en el que tenés acceso. Cambiá de comercio para canjearlo."
+  AlreadyUsed _ -> "Este código ya se canjeó."
+  AlreadyReported -> "Este código ya se informó como usado."
+  Expired _ -> "Este código está vencido."
+  NotSold -> "Este código todavía no se vendió, así que no se puede canjear."
+  NotHere -> "Este código se canjea en tu sistema (tu caja o tu tienda online). Canjealo ahí."
+  ForAll' -> "Es un código para todos: no se canjea acá. Se usa en tu caja o tu tienda online."
+  WrongBranch -> "Este producto no se canjea en la sucursal elegida."
+  BranchNeeded -> "Elegí en qué sucursal estás para poder canjear."
+  NotYourBranch -> "No podés canjear en esta sucursal. Hablá con un encargado."
+  TooMuch _ -> "El monto supera el saldo que le queda a la gift card. Validá el código de nuevo para ver el saldo actual."
+  NoParts -> "Se usa de una sola vez: no se puede canjear una parte."
+  DataMissing -> "Faltan los datos de quien usa el código. La persona tiene que completarlos donde lo recibió. Hasta entonces no se puede canjear."
+  NotVerified -> "La verificación del documento venció o ya se usó en otro canje. Verificá el documento de nuevo."
+  NotAsked -> "Este código no pide documento: canjealo sin verificar."
+  Locked n -> "El documento no coincidió varias veces seguidas. Podés volver a intentar en " ++ show n ++ " minutos."
+  NotAllowed -> "Tu rol no puede canjear. Hablá con el Administrador de tu comercio."
+  Repeated -> "Ese pedido ya se usó para otra cosa."
+  AskedElsewhere -> "Pide verificar el documento: canjealo de a uno."
+
+-- A status of HTTP and a code.
 
 both :: Refusal -> (String, String)
 both = \case

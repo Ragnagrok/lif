@@ -1,0 +1,195 @@
+-- The money and the numbers: sales, metrics, payouts and sheets.
+module Books (Model, Msg, start, update, view) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Url
+
+data Which = Sales | Metrics | Payouts | One Int | Sheets
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Model = Model
+  { which :: Which, form :: Form, page' :: Int, sales :: Loading (Listed Sale), numbers :: Loading Numbers, payouts :: Loading [Payout], one :: Loading (Maybe PayoutPage), sheets :: Loading [Export]
+  , complaining :: Bool, problem :: String }
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Look'
+  | Again
+  | To Int
+  | Sales' (Loading (Listed Sale))
+  | Numbers' (Loading Numbers)
+  | Payouts' (Loading [Payout])
+  | One' (Loading (Maybe PayoutPage))
+  | Sheets' (Loading [Export])
+  | Order
+  | Ordered (Loading (Either Wrong Int))
+  | PickInvoice
+  | Invoice (Either String Upload)
+  | Received
+  | Complaining Bool
+  | Complain
+  | Did String (Loading Done)
+
+start :: Env -> Url -> (Model, [Cmd Msg])
+start env url = let m = base (case url.path of { "metricas" : _ -> Metrics; ["liquidaciones", n] | Just k <- read n -> One k; "liquidaciones" : _ -> Payouts; "exportaciones" : _ -> Sheets; _ -> Sales }) in (m, load env m)
+  where base which = Model {which, form = formOf [("by", "month"), ("kind", "canjes")], page' = 0, sales = Waiting, numbers = Waiting, payouts = Waiting, one = Waiting, sheets = Waiting, complaining = False, problem = ""}
+
+load :: Env -> Model -> [Cmd Msg]
+load env m = case m.which of
+  Sales -> [ask env.server portal.sales (Asked {since = f # "since", until = f # "until", text = f # "text", branch = Nothing, page = m.page'}) Sales']
+  Metrics -> [ask env.server portal.numbers (Period {since = f # "since", until = f # "until", by = f # "by", branch = read (f # "branch")}) Numbers']
+  Payouts -> [ask env.server portal.payouts () Payouts']
+  One n -> [ask env.server portal.payout n One']
+  Sheets -> [ask env.server portal.exports () Sheets']
+  where f = m.form
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = case msg of
+  Wrote k v -> let m' = m {form = wrote k v f, page' = 0} in (m', if k `elem` ["since", "until", "by", "branch"] && m.which `elem` [Sales, Metrics] then load env m' else [], Quiet)
+  Look' -> let m' = m {page' = 0} in (m', load env m', Quiet)
+  Again -> (m, load env m, Quiet)
+  To n -> let m' = m {page' = n} in (m', load env m', Quiet)
+  Sales' l -> (m {sales = l}, [], Quiet)
+  Numbers' l -> (m {numbers = l}, [], Quiet)
+  Payouts' l -> (m {payouts = l}, [], Quiet)
+  One' l -> (m {one = l}, [], Quiet)
+  Sheets' l -> (m {sheets = l}, [], Quiet)
+  Order -> (m {form = sent f}, [ask env.server portal.newExport (NewExport {kind = f # "kind", since = f # "since", until = f # "until", lot = Nothing}) Ordered], Quiet)
+  Ordered r -> case answered r f of
+    Right _ -> (m {form = f {sending = False}}, load env m, Say "La estamos armando")
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  PickInvoice -> (m {problem = ""}, [perform (Invoice <$> chooseFile ["application/pdf", "image/png", "image/jpeg", "image/webp"])], Quiet)
+  Invoice (Left why) -> (m {problem = why}, [], Quiet)
+  Invoice (Right u) -> (m, [ask env.server portal.sendInvoice (this, u) (Did "Factura enviada")], Quiet)
+  Received -> (m, [ask env.server portal.received this (Did "Gracias por confirmarlo")], Quiet)
+  Complaining c -> (m {complaining = c}, [], Quiet)
+  Complain -> (m {form = sent f}, [ask env.server portal.complain (this, f # "issue") (Did "Ya lo recibimos: lo revisamos y te avisamos")], Quiet)
+  Did said r -> case answered r f of
+    Right () -> (m {complaining = False, problem = "", form = f {sending = False}}, load env m, Say said)
+    Left f' | m.complaining -> (m {form = f'}, toWrong f', Quiet)
+            | otherwise -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+  where
+    f = m.form
+    this = case m.which of { One n -> n; _ -> 0 }
+
+view :: Env -> Model -> Html Msg
+view env m = case m.which of
+  Sales -> screen "Ventas" [] (form [class_ "filters", onSubmit Look'] [typed Wrote f "text" "Producto" "" [type_ "search"], typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"]]
+    : once' m.sales Again (\l -> if null l.rows then [empty' "No hay ventas para mostrar." []] else
+        [ grid ["Cuándo", "Producto", "Tipo", "Monto", "Comisión", "Se canjea"] [(show x.id, [text (dated x.at), text x.product, slip x.kind, text (if isZero x.amount then "Sin cargo" else price x.currency x.amount), text (cash x.currency x.commission), text (if x.place == Here then "En el portal" else "En tu sistema")]) | x <- l.rows]
+        , pager 30 m.page' l.count To ]))
+  Metrics -> screen "Métricas" [] (form [class_ "filters", onSubmit Look']
+    ([typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"], chosen Wrote f "by" "Agrupar por" "" [("day", "Día"), ("week", "Semana"), ("month", "Mes")]]
+      ++ [chosen Wrote f "branch" "Canjes en" "" (("", "Todas las sucursales") : [(show b.id, b.name) | b <- env.seat.branches]) | not (null env.seat.branches)])
+    : once' m.numbers Again (viewNumbers (f # "by")))
+  Payouts -> screen "Liquidaciones" [] (once' m.payouts Again (\ps -> if null ps then [empty' "Tu primera liquidación se cierra al terminar el período, con lo que se haya canjeado." []] else
+    [grid ["Número", "Período", "Te pagamos", "Estado", ""] [(show x.id, [goes ["liquidaciones", show x.id] (stl x.number), text x.period, text (price x.currency x.net), payoutMark x, text (soon x)]) | x <- ps]]))
+  One _ -> div [] (case m.one of
+    Got (Just x) -> [viewPayout env m x]
+    _ -> [screen "Liquidación" [] (once' m.one Again (const [empty' "Esa liquidación no está." [goesAct ["liquidaciones"] "Ver todas"]]))])
+  Sheets -> screen "Exportaciones" [act Again "Actualizar"]
+    ( form [class_ "filters", onSubmit Order, novalidate True]
+        [ chosen Wrote f "kind" "Qué" "" ([("canjes", "Canjes"), ("usos", "Usos informados")] ++ [("ventas", "Ventas") | may env SeeNumbers] ++ [("liquidaciones", "Liquidaciones") | may env SeePayouts])
+        , typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"], ending f "Armar la planilla" [] ]
+    : once' m.sheets Again (\xs -> if null xs then [empty' "Las planillas que pidas quedan acá, listas para descargar." []] else
+        [grid ["Planilla", "Período", "La pidió", "Cuándo", "Filas", ""] [(show x.id, [text x.kind, text (dates x.period), text x.who, text (dated x.at), text (if isJust x.file then grouped x.rows else ""), maybe (text "Armándola…") (\n -> a [href ("/archivos/" ++ show n)] [text "Descargar"]) x.file]) | x <- xs]]))
+  where
+    f = m.form
+    dates p' = case S.splitOn " a " p' of { [b, c] | p' /= "Todo" -> (if b == "" then "hasta" else dated b ++ " a") ++ " " ++ (if c == "" then "hoy" else dated c); _ -> p' }
+    soon x | x.late = "Demorada"
+           | x.status `elem` [OnTheWay, Accepted, Invoiced], x.payBy /= "" = "Antes del " ++ dated x.payBy
+           | x.status == Pending = "Falta tu factura"
+           | x.status == Paid, x.received == "" = "¿Te llegó?"
+           | otherwise = ""
+
+stl :: Int -> String
+stl n = "STL-" ++ S.drop 4 (rdm n)
+
+payoutMark :: Payout -> Html msg
+payoutMark x = case x.status of
+  Pending -> mark "warn" "Pendiente"
+  Invoiced -> mark "" "Factura en revisión"
+  Accepted -> mark "good" "Factura aprobada"
+  OnTheWay -> mark "" "Pago en camino"
+  Paid -> mark "good" "Pagada"
+  Rejected -> mark "bad" "Anulada"
+
+viewPayout :: Env -> Model -> PayoutPage -> Html Msg
+viewPayout env m x = screen (stl p'.number) [goesAct ["liquidaciones"] "Todas las liquidaciones"]
+  ([ p [class_ "row"] [payoutMark p', span [class_ "hint"] [text (p'.period ++ (if p'.kind == PaymentOrder then ". No tenés que hacer nada: te pagamos y te avisamos." else ". Se paga contra tu factura."))]] ]
+    ++ [notice "warn" [text p'.note] | p'.note /= ""] ++ [div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
+    ++ [ div [class_ "receipt"]
+           [ dl [] (concat [[dt [] [text k], dd [class_ c] [text v]] | (k, v, c) <- [("Se canjeó", price p'.currency p'.gross, ""), ("Comisión", "− " ++ price p'.currency p'.commission, ""), ("Te pagamos", price p'.currency p'.net, "sum")]])
+           , p [class_ "hint"] [text (S.intercalate ". " ([if p'.status == Paid then "Pagada el " ++ dated p'.paidAt ++ ", referencia " ++ p'.reference else if p'.payBy == "" then "" else "Se paga antes del " ++ dated p'.payBy] ++ [if x.account == "" then "Todavía no hay una cuenta verificada para cobrar" else "A tu cuenta de " ++ x.account]))] ] ]
+    ++ [ section [] ([h2 [] [text "Tu factura"]] ++ (case x.canBill of
+           Just why -> [notice "warn" [text why]]
+           Nothing -> [p [] [text ("Hacela por " ++ price p'.currency p'.net ++ ", con estos datos:")], facts [(k, text v) | (k, v) <- x.bill], act PickInvoice (if isJust p'.invoice then "Cambiar la factura" else "Subir la factura")])
+           ++ [p [] [a [href ("/archivos/" ++ show n)] [text "Ver la factura enviada"]] | Just n <- [p'.invoice]])
+       | p'.kind == WithInvoice, p'.status `elem` [Pending, Invoiced], may env HandlePayouts ]
+    ++ (if p'.status /= Paid then [] else if p'.received /= "" then [p [class_ "ok-line"] [text p'.received]] else
+         [ notice (if p'.issueOpen then "warn" else "")
+             (if p'.issueOpen then [p [] [strong [] [text "Estamos revisando lo que nos contaste: "], text p'.issue]]
+              else if m.complaining then [form [onSubmit Complain, novalidate True] [area Wrote m.form "issue" "¿Qué no cuadra?" "" 3, ending m.form "Avisar" [act (Complaining False) "Cancelar"]]]
+              else [p [] [text ("¿Te llegó el pago? Si no nos decís nada, el " ++ dated p'.assumedOn ++ " lo damos por recibido.")], div [class_ "row"] [main' Received "Sí, me llegó", act (Complaining True) "Algo no cuadra"]]) | may env HandlePayouts ])
+    ++ [section [] [h2 [] [text "Qué incluye"], grid ["Cuándo", "Producto", "Código", "Monto", "Comisión"] [(show i, [text (dated l.at), text l.what, codeText l.code, text (price p'.currency l.gross), text (price p'.currency l.commission)]) | (i, l) <- zip [0 :: Int ..] x.lines]]])
+  where p' = x.payout
+
+-- The numbers -----------------------------------------------------------
+
+viewNumbers :: String -> Numbers -> [Html Msg]
+viewNumbers by n =
+  [ dl [class_ "stats"]
+      [ stat "Vendido" (sums n.total) (n.sales, n.salesBefore) (plural n.sales "venta" "ventas")
+      , stat "Personas que compraron" (grouped n.buyers) (n.buyers, n.buyersBefore) ""
+      , stat "Canjeado" (sums n.redeemed) (n.redemptions, n.redemptionsBefore) (plural n.redemptions "canje" "canjes") ]
+  , p [class_ "hint"] [text ("Las flechas comparan con el período anterior, " ++ (case S.splitOn " a " n.before of { [a', b'] -> dated a' ++ " a " ++ dated b'; _ -> n.before }))] ]
+    ++ [columns ("Vendido en " ++ c) by [(q.label, [(toShare q c, price c (of' q c))], S.intercalate ", " [price c (of' q c), plural q.sales "venta" "ventas"]) | q <- n.series] [] | (c, _) <- n.total]
+    ++ [ columns "Códigos vendidos, y cuántos ya se usaron" by [(q.label, [(q.codes, ""), (q.used, "")], plural q.codes "vendido" "vendidos" ++ ", " ++ plural q.used "usado" "usados") | q <- n.series] ["Vendidos", "Usados"]
+       , div [class_ "split"]
+           [ section [] [h2 [] [text "Por sucursal"], ranking [(name, k + r, plural k "canje" "canjes" ++ (if r == 0 then "" else ", " ++ plural r "uso informado" "usos informados") ++ (if null ms then "" else ", " ++ sums ms)) | (name, k, r, ms) <- n.byBranch]]
+           , section [] [h2 [] [text "Cuánto tardan en usarlo"], p [class_ "hint"] [text (maybe "Todavía no hay canjes" (\d -> "La mitad, en " ++ plural d "día" "días" ++ " o menos") n.medianDays)], ranking [(t, k, plural k "código" "códigos") | (t, k) <- n.speed]] ]
+       , section []
+           [ h2 [] [text "Lo que falta usar"]
+           , if null n.unredeemed && null n.unreported then empty' "No queda nada vendido sin usar." [] else
+               grid ["Qué", "Códigos", "Valen"] ([("a" ++ c, [text "Se canjea en el portal", text (grouped k), text (price c x)]) | (c, k, x) <- n.unredeemed] ++ [("b" ++ c, [text "De eso, vence en 30 días", text (grouped k), text (price c x)]) | (c, k, x) <- n.soon] ++ [("c" ++ c, [text "Se usa en tu sistema, sin informar", text (grouped k), text (price c x)]) | (c, k, x) <- n.unreported]) ] ]
+  where
+    of' q c = fromMaybe zero (lookup c q.amounts)
+    toShare q c = fromMaybe 0 (read (fst (S.breakOn "." (amount (of' q c)))))
+    stat t v (now, was) about = div [class_ "stat"] [dt [] [text t], dd [] ([strong [] [text v]] ++ [span [class_ "hint"] [text about] | about /= ""] ++ [change now was | was > 0])]
+    change now was = let d = quot ((now - was) * 100) was in span [class_ (if d < 0 then "down" else "up")] [text ((if d < 0 then "▼ " else "▲ ") ++ (if d > 999 then "más de 10 veces" else show (abs d) ++ "%"))]
+
+-- Columns, each with what it says when it is pointed at or reached by the
+-- keyboard; and the same as a table. The second of a pair is part of the first.
+columns :: String -> String -> [(String, [(Int, String)], String)] -> [String] -> Html Msg
+columns t by qs names = figure [class_ "chart"]
+  ([ figcaption [] ([h2 [] [text t]] ++ [ul [class_ "legend"] [li [class_ ("series-" ++ show i)] [text x] | (i, x) <- zip [1 :: Int ..] names] | not (null names)])
+   , div [class_ "plot"]
+       [ div [class_ "axis", aria "hidden" "true"] [span [] [text (grouped top)], span [] [text "0"]]
+       , ul [class_ "columns"] [li [tabindex 0, aria "label" (named label' ++ ": " ++ about)]
+           [ div [class_ "column"] [div [class_ ("fill series-" ++ show i), style "height" (show (quot (v * 1000) top `max` 0) |> \h -> S.dropEnd 1 ("0" ++ h) ++ "." ++ S.takeEnd 1 h ++ "%")] [] | (i, (v, _)) <- zip [1 :: Int ..] vs]
+           , span [class_ "tip", aria "hidden" "true"] [strong [] [text (named label')], text about]
+           , span [class_ "tick-label", aria "hidden" "true"] [text (if mod k every == 0 then short label' else "")] ] | (k, (label', vs, about)) <- zip [0 ..] qs] ]
+   , details [] [summary [] [text "Ver como tabla"], grid ["Período", "Valor"] [(label', [text (named label'), text about]) | (label', _, about) <- qs]] ])
+  where
+    top = nice (foldl max 1 [v | (_, vs, _) <- qs, (v, _) <- vs])
+    every = max 1 (quot (length qs + 11) 12)
+    month l = fromMaybe "" (lookup (S.take 2 (S.drop 5 l)) (zip ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"] ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]))
+    short l = if by == "month" then month l else S.drop 8 l ++ "/" ++ S.take 2 (S.drop 5 l)
+    named l = case by of { "month" -> month l ++ " " ++ S.take 4 l; "week" -> "Semana del " ++ dated l; _ -> dated l }
+
+-- The first round number that is not under it.
+nice :: Int -> Int
+nice n = go 1 where go k = if n <= k then k else if n <= 2 * k then 2 * k else if n <= 5 * k then 5 * k else go (10 * k)
+
+ranking :: [(String, Int, String)] -> Html Msg
+ranking xs = ul [class_ "ranking"] [li [] [span [] [text t], span [class_ "hint"] [text about], div [class_ "track", aria "hidden" "true"] [div [class_ "fill series-2", style "width" (show (quot (100 * k) most) ++ "%")] []]] | (t, k, about) <- xs]
+  where most = foldl max 1 [k | (_, k, _) <- xs]

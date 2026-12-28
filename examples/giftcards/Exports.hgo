@@ -47,7 +47,8 @@ exportsOf :: Seat -> Tx e [Api.Export]
 exportsOf s = select $ do
   x <- from exports
   u <- from users
-  where_ (x.merchantId .== val s.merchant .&& u.id .== x.userId)
+  -- those that one may open
+  where_ (x.merchantId .== val s.merchant .&& u.id .== x.userId .&& (x.userId .== val s.user .|| val (s.role == Admin)))
   descending x.id
   page 50 0
   pure ((\(ExportsId i) kind since until who at rows file -> Api.Export {id = i, kind = maybe kind fst (lookup kind kindsOf), period = if since == "" && until == "" then "Todo" else since ++ " a " ++ until, who, at = when_ s.zone at, rows, file = (\(FilesId f) -> f) <$> file})

@@ -513,8 +513,12 @@ bankList merchant = do
     b <- from bankAccounts
     where_ (b.merchantId .== val merchant)
     descending b.id
-    pure ((\(BankAccountsId i) country currency holder bank ending status note' byStaff -> Bank {id = i, country, currency, holder, bank, ending, status, note = note', byStaff, otherHolder = Just (S.toUpper holder) /= fmap S.toUpper legal})
+    pure ((\(BankAccountsId i) country currency holder bank ending status note' byStaff -> Bank {id = i, country, currency, holder, bank, ending, status, note = note', byStaff, otherHolder = Just (plain holder) /= fmap plain legal})
       <$> col b.id <*> col b.country <*> col b.currency <*> col b.holder <*> col b.bank <*> col b.ending <*> tagged b.status <*> col b.note <*> col b.byStaff)
+
+-- A name as a bank writes it, which may be without the dots and the accents.
+plain :: String -> String
+plain = unwords . words . S.filter (\c -> not (S.elem c ".,")) . S.map (\c -> fromMaybe c (lookup c (zip (S.unpack "ÁÉÍÓÚÜ") (S.unpack "AEIOUU")))) . S.toUpper
 
 wrongAccount :: NewBank -> Maybe Wrong
 wrongAccount n

@@ -25,7 +25,7 @@ can role what = case role of
 
 -- Products ------------------------------------------------------------
 
-data Kind = Discount | GiftCard | Voucher
+data Kind = GiftCard | Voucher | Discount
   deriving (Eq, Ord, Show, Read, Enum, Bounded, ToJson, FromJson)
 
 data Offer
@@ -238,3 +238,9 @@ categories :: [(String, Int)] -- and the commission that is proposed, in hundred
 categories =
   [ ("Gastronomía", 1200), ("Indumentaria", 1500), ("Belleza y bienestar", 1500), ("Librería y regalos", 1200), ("Deportes", 1400)
   , ("Supermercado", 600), ("Electro y tecnología", 800), ("Turismo", 1000), ("Educación", 1500), ("Otro", 1200) ]
+
+-- "2026-12-28 14:05" is "28/12/2026 14:05".
+dated :: String -> String
+dated t = case S.splitOn "-" (S.take 10 t) of
+  [y, m, d] -> d ++ "/" ++ m ++ "/" ++ y ++ S.drop 10 t
+  _ -> t

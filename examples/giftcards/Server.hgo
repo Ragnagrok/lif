@@ -123,7 +123,9 @@ sessions db set =
       tries ("login/" ++ email) 8 300 $ do
         found <- always db (selectOne (do { x <- from users; where_ (x.email .== val email); pure ((,) <$> col x.id <*> col x.password) }))
         case found of
-          Just (user, Just hash) | checkPassword u.password hash -> enters user
+          Just (user, Just hash) | checkPassword u.password hash -> do
+            mapM_ (forgiven db) ["login/" ++ from' r, "login/" ++ email]
+            enters user
           _ -> do
             -- it takes as long for who has no account
             when (isNothing found) (() <$ hashPassword (u :: LogIn).password)

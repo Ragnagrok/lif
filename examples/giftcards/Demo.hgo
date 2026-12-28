@@ -12,6 +12,8 @@ import Catalog
 import Control.Monad
 import Counter
 import Data.Bits (shiftR, xor, (.&.))
+import Data.List (sortOn)
+import Data.Maybe (catMaybes)
 import qualified Data.ByteString as B
 import Data.Encoding (base64EncodeBytes)
 import Data.Json (encode)
@@ -132,7 +134,7 @@ main = do
   let people = ["Lucía", "Martín", "Sofía", "Joaquín", "Valentina", "Nicolás", "Camila", "Federico", "Paula", "Andrés", "Florencia", "Gonzalo", "Julieta", "Rodrigo"]
       days = concat [replicate (1 + luck (d * 31) 3 + quot (190 - d) 80) d | d <- [190, 188 .. 1 :: Int]]
       dayStart d = fromMaybe now (startOf zone (addDays today (-d)))
-  forM_ (zip [1 :: Int ..] days) $ \(i, d) -> do
+  uses <- forM (zip [1 :: Int ..] days) $ \(i, d) -> do
     let at' = addSeconds (fromIntegral (9 * 3600 + luck (i * 13) 36000)) (dayStart d)
         k = luck (i * 17) 100
         (what, amount) | k < 34 = (card, Nothing)
@@ -146,20 +148,25 @@ main = do
     code <- token letterDigits 12
     closed' <- forM person (seal secret . encode)
     transaction db (buy code closed' buyer (Buy {product = what, amount, reference = "demo-" ++ show i, person})) >>= \case
-      Left _ -> pure () -- it had run out
+      Left _ -> pure Nothing -- it had run out
       Right b -> do
         move db b.sale at'
         let wait = 1 + luck (i * 7) 30
             usedAt = addSeconds (fromIntegral (wait * 86400)) at'
-        when (what /= cake && luck (i * 11) 100 < 68 && usedAt < now) $ do
-          let branch = fromMaybe centro ([centro, centro, pocitos, carretas] !! luck (i * 19) 4)
-              part = if what == choice || what == card then (if luck (i * 23) 2 == 0 then Just (units 450) else Nothing) else Nothing
-          forM_ person (\x -> ok "verify" (verify secret s' (Verify {code = b.code, branch = Just branch, document = x.document})))
-          r <- ok ("redeem " ++ b.offer) (confirm Nothing s' (Confirm {code = b.code, branch = Just branch, amount = part, key = "demo-" ++ show i}))
-          always db (moveUse r.id usedAt)
-        when (what == cake && luck (i * 11) 100 < 50 && usedAt < now) $ do
-          _ <- ok "report" (confirmOne s' (Bulk {codes = [b.code], branch = Just centro, key = "demo-" ++ show i}) b.code)
-          pure ()
+            branch = fromMaybe centro ([centro, centro, pocitos, carretas] !! luck (i * 19) 4)
+            part = if what == choice || what == card then (if luck (i * 23) 2 == 0 then Just (units 450) else Nothing) else Nothing
+            use = do
+              forM_ person (\x -> ok "verify" (verify secret s' (Verify {code = b.code, branch = Just branch, document = x.document})))
+              r <- ok ("redeem " ++ b.offer) (confirm Nothing s' (Confirm {code = b.code, branch = Just branch, amount = part, key = "demo-" ++ show i}))
+              always db (moveUse r.id usedAt)
+            told = do
+              () <$ ok "report" (confirmOne s' (Bulk {codes = [b.code], branch = Just centro, key = "demo-" ++ show i}) b.code)
+        pure (if usedAt >= now then Nothing else if what == cake then (if luck (i * 11) 100 < 50 then Just (usedAt, told) else Nothing) else if luck (i * 11) 100 < 68 then Just (usedAt, use) else Nothing)
+  -- in the order they were, so that their numbers are too
+  mapM_ snd (sortOn fst (catMaybes uses))
+  let begun = dayStart 200
+  always db (() <$ update lots (\l -> [l.createdAt .= val begun]) (\_ -> val True))
+  always db (() <$ update publications (\x -> [x.seenAt .= val (Just begun)]) (\_ -> val True))
   -- the months that ended, settled and paid; the last one is on its way
   let months = [addMonths (S.take 8 today ++ "01") (-n) | n <- [5, 4, 3, 2, 1, 0]]
   forM_ (zip [1 :: Int ..] months) $ \(i, day) -> do
@@ -167,12 +174,18 @@ main = do
     ps <- always db (payoutsOf (Just s.merchant) Nothing)
     let born = fromMaybe now (startOf zone day)
     forM_ [x | x <- ps, x.number `elem` ns] $ \x -> do
-      always db (() <$ update payouts (\y -> [y.createdAt .= val (addSeconds 32400 born), y.payBy .= val (Just (addSeconds (10 * 86400 + 32400) born))]) (\y -> y.id .== val (PayoutsId x.id)))
-      when (i < 6 && x.kind == PaymentOrder) $ do
-        ok "pay" (pay set (x.id, "TRF-" ++ show (48210 + 137 * i)))
+      let set' f = always db (() <$ update payouts f (\y -> y.id .== val (PayoutsId x.id)))
+          due = if i < 6 then addSeconds (10 * 86400 + 32400) born else addSeconds (4 * 86400) now
+          ordered = x.kind == PaymentOrder
+      set' (\y -> [y.createdAt .= val (addSeconds 32400 born)] ++ [y.payBy .= val (Just due) | ordered])
+      when (i < 6) $ do
+        when (not ordered) $ do
+          ok "invoice" (sendInvoice s (x.id, Upload {name = "factura-" ++ show (300 + i) ++ ".pdf", type_ = "application/pdf", content = base64EncodeBytes (B.pack (map (fromIntegral . fromEnum) (S.unpack ("%PDF-1.4\n% invoice " ++ show (300 + i) ++ ", to try with\n%%EOF")))), width = 0}))
+          ok "accept" (acceptInvoice set x.id)
+        ok "pay" (pay set (x.id, "TRF-" ++ show (48210 + 137 * i + (if ordered then 0 else 41))))
         let paid' = addSeconds (6 * 86400) born
-        always db (() <$ update payouts (\y -> [y.paidAt .= val (Just paid'), y.assumedFrom .= val (Just paid')]) (\y -> y.id .== val (PayoutsId x.id)))
-        when (i < 5) (ok "received" (received s x.id) >> always db (() <$ update payouts (\y -> [y.receivedAt .= val (Just (addSeconds 86400 paid'))]) (\y -> y.id .== val (PayoutsId x.id))))
+        set' (\y -> [y.payBy .= val (Just due), y.paidAt .= val (Just paid'), y.assumedFrom .= val (Just paid')])
+        when (i < 5 || not ordered) (ok "received" (received s x.id) >> set' (\y -> [y.receivedAt .= val (Just (addSeconds 86400 paid'))]))
   _ <- ok "sheet" (newExport "seed" s (NewExport {kind = "canjes", since = "", until = "", lot = Nothing}))
   () <$ pure draft
   putStrLn ("Café Aurora is there: " ++ show (length days) ++ " purchases tried")

@@ -1,0 +1,100 @@
+-- The channel: where people find what the merchants publish, and buy it. It
+-- stands for one of those outside, with nobody's real money.
+module Market (Model, Msg, start, update, view) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Http (Error, Server, postJson)
+import Vef.Url
+
+data Model = Model {mine :: Bool, benefits :: Loading [Benefit], bought :: Loading [Bought], open :: Maybe BenefitOffer, form :: Form, just :: Maybe Bought, filling :: Maybe Int
+  , reference :: String} -- of the purchase that has no answer yet
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Again
+  | Benefits (Loading [Benefit])
+  | Bought' (Loading [Bought])
+  | Open (Maybe BenefitOffer)
+  | Buy'
+  | Named (Either Error Done)
+  | Buying String
+  | Sold (Loading (Either Wrong Bought))
+  | Fill (Maybe Int)
+  | SendPerson
+  | Filled (Loading Done)
+
+start :: Server -> Url -> (Model, [Cmd Msg])
+start server url = (m, load server m)
+  where m = Model {mine = drop 1 url.path == ["compras"], benefits = Waiting, bought = Waiting, open = Nothing, form = blank, just = Nothing, filling = Nothing, reference = ""}
+
+load :: Server -> Model -> [Cmd Msg]
+load server m = [if m.mine then ask server channel.bought () Bought' else ask server channel.benefits () Benefits]
+
+update :: Server -> Msg -> Model -> (Model, [Cmd Msg], News)
+update server msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f}, [], Quiet)
+  Again -> (m, load server m, Quiet)
+  Benefits l -> (m {benefits = l}, [], Quiet)
+  Bought' l -> (m {bought = l}, [], Quiet)
+  Open o -> (m {open = o, just = Nothing, reference = "", form = formOf [("name", f # "name")]}, [focus "name" | isJust o], Quiet)
+  -- first who they are, and then the purchase, each with its own reference
+  Buy' -> (m {form = sent f}, [perform (Named <$> postJson "/comprador" (f # "name"))], Quiet)
+  Named r -> case answered (loaded r) f of
+    Right () -> (m, [perform (Buying <$> newKey)], Quiet)
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  Buying new -> case m.open of
+    Just o -> let reference = if m.reference == "" then new else m.reference in (m {reference}, [ask server channel.buy (Buy {product = o.id, amount = if ranged o then money' (f # "amount") else Nothing, reference, person = if isJust o.asks && f # "document" /= "" then Just (person f) else Nothing}) Sold], Quiet)
+    Nothing -> (m, [], Quiet)
+  Sold r -> case answered r f of
+    Right b -> (m {just = Just b, reference = "", form = formOf [("name", f # "name")]}, load server m, Quiet)
+    Left f' -> (m {form = f', reference = case r of { Lost _ -> m.reference; _ -> "" }}, toWrong f', Quiet)
+  Fill n -> (m {filling = n, form = blank}, [focus "document" | isJust n], Quiet)
+  SendPerson -> (m {form = sent f}, [ask server channel.fillPerson (fromMaybe 0 m.filling, person f) Filled], Quiet)
+  Filled r -> case answered r f of
+    Right () -> (m {filling = Nothing, form = blank}, load server m, Say "Datos guardados")
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  where
+    f = m.form
+    person g = Person {document = g # "document", fullName = g # "fullName"}
+
+ranged :: BenefitOffer -> Bool
+ranged o = case o.worth of { Card (Between _ _) _ -> True; _ -> False }
+
+view :: String -> Model -> Html Msg
+view brand m = div [class_ "market"]
+  [ header [class_ "market-top"] [p [class_ "brand"] [text (brand ++ " para todos")], nav [aria "label" "Canal"] [link (at ["canal"]) [aria "current" "page" | not m.mine] [text "Beneficios"], link (at ["canal", "compras"]) [aria "current" "page" | m.mine] [text "Mis compras"]]]
+  , main_ [] (if m.mine then h1 [] [text "Mis compras"] : once' m.bought Again bought' else [h1 [] [text "Para regalar, o para vos"]] ++ once' m.benefits Again (\bs -> if null bs then [empty' "Todavía no hay nada publicado." []] else map benefit bs))
+  ]
+  where
+    f = m.form
+    t = typed Wrote f
+    bought' bs = if null bs then [empty' "Lo que compres queda acá, con su código." [goesAct ["canal"] "Ver los beneficios"]] else [div [class_ "tickets"] (map ticket bs)]
+    ticket b = div [class_ "ticket blue", keyed (show b.sale)]
+      [ div [class_ "stub"] [span [class_ "stub-kind"] [text b.merchant], span [class_ "stub-code"] [text b.code]]
+      , div [class_ "body"] ([h2 [] [text b.product], p [class_ "offer"] [text b.offer], p [class_ "hint"] [text (b.whereTo ++ ". " ++ (if b.expires == "No vence" then b.expires else "Vence el " ++ dated b.expires))], mark (if b.status == "Para usar" then "good" else "") b.status]
+          ++ (if not b.needs then [] else if m.filling == Just b.sale then [form [onSubmit SendPerson, novalidate True] (personFields ++ [ending f "Guardar mis datos" [act (Fill Nothing) "Cancelar"]])]
+              else [notice "warn" [p [] [text "Para usarlo faltan los datos de quien lo va a usar."], act (Fill (Just b.sale)) "Completarlos"]])) ]
+    personFields = [t "document" "Número de documento" "Es el que te van a pedir en el local" [attribute "inputmode" "numeric"], t "fullName" "Nombre completo" "" []]
+    benefit b = section [class_ "benefit", keyed (show b.id)]
+      [ div [class_ "benefit-photo"] [picture n "" | n : _ <- [b.photos]]
+      , div [class_ "benefit-body"]
+          ([ p [class_ "row"] ([div [class_ "logo tiny"] [picture n ""] | Just n <- [b.logo]] ++ [strong [] [text b.merchant]]), h2 [] [text b.short], p [] [text b.long] ]
+            ++ [ ul [class_ "offers"] [li [keyed (show o.id)] ([ div [] ([strong [] [text o.name], span [class_ "price"] [text o.offer]] ++ [span [class_ "hint"] [text o.description] | o.description /= ""] ++ [span [class_ "hint"] [text ("Quedan " ++ show k)] | Just k <- [o.left], k <= 10])
+                   , if fmap (.id) m.open == Just o.id then nothing else act (Open (Just o)) (case kindOf o.worth of { Discount -> "Pedir el código"; _ -> "Comprar" }) ]
+                   ++ [buying b o | fmap (.id) m.open == Just o.id]) | o <- b.offers]
+               , details [] [summary [] [text "Condiciones de uso"], termsOf b.terms] ]) ]
+    buying b o = div [class_ "buying"] (case m.just of
+      Just x -> [p [role "status"] [text "Listo, es tuyo. El código es ", codeText x.code], div [class_ "row"] [goesMain ["canal", "compras"] "Ver mis compras", act (Open Nothing) "Seguir mirando"]]
+      Nothing -> [form [onSubmit Buy', novalidate True]
+        ([t "name" "Tu nombre" "Es una tienda de prueba: no se cobra nada" [attribute "autocomplete" "name"]] ++ [t "amount" "De cuánto" o.offer [attribute "inputmode" "decimal"] | ranged o]
+          ++ (if isNothing o.asks then [] else [p [class_ "hint"] [text "Quien lo use va a mostrar su documento en el local. Podés completarlo ahora, o después."]] ++ personFields)
+          ++ [ending f (case o.worth of { Card (Fixed a') _ -> "Comprar por " ++ price b.currency a'; Good a' -> "Comprar por " ++ price b.currency a'; Card _ _ -> "Comprar"; _ -> "Pedir el código" }) [act (Open Nothing) "Cancelar"]])])

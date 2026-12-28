@@ -1,0 +1,108 @@
+-- Many codes at once: a list is pasted, one sees what will happen to each, and
+-- they are sent a hundred at a time.
+module Bulk (Model, Msg, start, update, view) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.List (nub, partition)
+import qualified Data.Csv as Csv
+import Data.Encoding (percentEncode)
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Look
+import Vef
+import Vef.File (chooseOne, readText)
+import Vef.Html hiding (start)
+import Words (refusalText)
+
+data Model = Model {form :: Form, seen :: [BulkLine], waiting :: [String], key :: String, results :: [BulkLine], count :: Int, stopped :: String}
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Pick
+  | Picked (Either String String)
+  | Look'
+  | Seen (Loading (Either Wrong [BulkLine]))
+  | Go
+  | WithKey String
+  | Some [String] (Loading (Either Wrong [BulkLine]))
+  | Again
+
+start :: Env -> (Model, [Cmd Msg])
+start env = (Model {form = formOf [("branch", case branches env of { [b] -> show b.id; _ -> "" })], seen = [], waiting = [], key = "", results = [], count = 0, stopped = ""}, [focus "codes"])
+
+branches :: Env -> [Named']
+branches env = [b | b <- env.seat.branches, null env.seat.mine || b.id `elem` env.seat.mine]
+
+codesOf :: String -> [String]
+codesOf t = [c | c <- words (S.map (\x -> if x `S.elem` ",;\t\"" then ' ' else x) t), S.toLower c `notElem` ["código", "codigo", "códigos", "codigos"]]
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f}, [], Quiet)
+  Pick -> (m, [perform (Picked <$> (chooseOne [".csv", ".txt"] >>= readText))], Quiet)
+  Picked (Right t) -> (m {form = wrote "codes" (unlines (codesOf t)) f}, [], Quiet)
+  Picked (Left why) -> (m {form = f {wrong = Just (Wrong {field = "codes", why})}}, [], Quiet)
+  Look' -> (m {form = sent f}, [ask env.server portal.tryMany (Bulk {codes = codesOf (f # "codes"), branch, key = ""}) Seen], Quiet)
+  Seen r -> case answered r f of
+    Right ls -> (m {form = f {sending = False}, seen = ls}, [], Quiet)
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  Go -> (m, [perform (WithKey <$> newKey)], Quiet)
+  -- the key stays until they are all sent, so that to go on sends none twice
+  WithKey k ->
+    let good = [l.code | l <- m.seen, l.result `elem` [WillRedeem, WillReport]]
+        m' = if m.key == "" then m {key = k, waiting = good, count = length good} else m
+     in send m' {stopped = ""}
+  Some these r -> case r of
+    Got (Right ls) -> let (m', cs, _) = send m {waiting = drop (length these) m.waiting, results = m.results ++ ls} in (m', cs, if null m'.waiting then Say "Listo" else Quiet)
+    Got (Left w) -> (m {stopped = w.why}, [], Quiet)
+    Lost why -> (m {stopped = why}, [], Quiet)
+    Waiting -> (m, [], Quiet)
+  Again -> let (m', cs) = start env in (m', cs, Quiet)
+  where
+    f = m.form
+    branch = read (f # "branch")
+    send m' = case take 100 m'.waiting of
+      [] -> (m', [], Quiet)
+      these -> (m', [ask env.server portal.confirmMany (Bulk {codes = these, branch, key = m'.key}) (Some these)], Quiet)
+
+view :: Env -> Model -> Html Msg
+view env m = screen "Canjear varios" [goesAct ["canjear"] "Canjear de a uno"] (case (m.key, m.seen) of
+  ("", []) ->
+    [ form [onSubmit Look', novalidate True]
+        ([area Wrote f "codes" "Códigos" "Uno por línea, hasta 500. También podés subir una planilla con los códigos en la primera columna." 10, act Pick "Elegir una planilla"]
+          ++ [chosen Wrote f "branch" "Se canjean en" "" (("", "Elegí la sucursal") : [(show b.id, b.name) | b <- bs]) | bs@(_ : _ : _) <- [branches env]]
+          ++ [ending f "Revisar los códigos" []]) ]
+  ("", ls) ->
+    let of' r = [l | l <- ls, l.result == r]
+        bad = [l | l <- ls, CannotBe _ <- [l.result]]
+        good = of' WillRedeem ++ of' WillReport
+     in [ p [class_ "lead"] [text ("Todavía no canjeaste nada: esto es lo que va a pasar con " ++ plural (length ls) "código" "códigos" ++ ".")]
+        , part "Se canjean" (of' WillRedeem) "", part "Se informan como usados" (of' WillReport) "Son códigos que se canjean en tu sistema.", part "No pasan" bad ""
+        , div [class_ "row ending"] ([main' Go ("Canjear " ++ plural (length good) "código" "códigos") | not (null good)] ++ [act Again "Empezar de nuevo"]) ]
+  _ ->
+    let finished = null m.waiting
+        (bad, good) = partition (\l -> case l.result of { CannotBe _ -> True; _ -> False }) m.results
+     in [ div [role "status"]
+            [ p [class_ "lead"] [text (if finished then "Terminó: pasaron " ++ show (length good) ++ " de " ++ show m.count ++ "." else "Canjeando: van " ++ show (length m.results) ++ " de " ++ show m.count ++ ". No cierres esta página.")]
+            , node "progress" [max_ (show m.count), attribute "value" (show (length m.results))] [] ]
+        , div [role "alert"] ([div [class_ "notice bad"] [p [] [text (m.stopped ++ ". Lo que ya se canjeó quedó hecho.")], act Go "Seguir con los que faltan"] | m.stopped /= ""])
+        , part "Pasaron" good "", part "No pasaron" bad ""
+        , div [class_ "row ending"] ([a [class_ "button", href ("data:text/csv;charset=utf-8," ++ percentEncode ("\xFEFF" ++ Csv.encodeWith Csv.Semicolon (["Código", "Producto", "Resultado"] : [[l.code, l.product, said l.result] | l <- m.results]))), attribute "download" "canjes.csv"] [text "Descargar el resultado"] | finished] ++ [act Again "Canjear otros" | finished]) ])
+  where
+    f = m.form
+    part t ls about
+      | null ls = nothing
+      | otherwise = section [] ([h2 [] [text (t ++ ": " ++ show (length ls))]] ++ [p [class_ "hint"] [text about] | about /= ""]
+          ++ [p [] [text ("Suman " ++ sums [(c, total [x | l <- ls, l.currency == c, Just x <- [l.amount]]) | c <- nub [l.currency | l <- ls, l.amount /= Nothing]])] | any (\l -> l.amount /= Nothing) ls]
+          ++ [grid ["Código", "Producto", "Resultado"] [(l.code ++ show i, [codeText l.code, text (l.product ++ (if l.offer == "" then "" else ", " ++ l.offer)), text (said l.result)]) | (i, l) <- zip [0 :: Int ..] ls]])
+
+said :: BulkResult -> String
+said = \case
+  WillRedeem -> "Se canjea"
+  WillReport -> "Se informa"
+  Redeemed n -> "Canjeado, " ++ rdm n
+  Reported -> "Informado"
+  CannotBe why -> refusalText why

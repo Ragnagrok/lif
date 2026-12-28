@@ -1,0 +1,88 @@
+-- To come in: sign in, a new account, an invitation, and the code that a new
+-- one is confirmed with.
+module Entering (Model, Msg, start, update, view, vats) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Http (Error, postJson)
+import Vef.Url
+
+data Which = SignIn | NewAccount | Invited
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Model = Model {which :: Which, form :: Form}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Msg = Wrote String String | Send | Answered (Either Error Done)
+
+start :: Url -> Model
+start url = case url.path of
+  ["crear-cuenta"] -> Model {which = NewAccount, form = formOf [("country", "UY"), ("invite", param "invitacion" url)]}
+  ["invitacion"] -> Model {which = Invited, form = formOf [("token", param "t" url)]}
+  _ -> Model {which = SignIn, form = blank}
+
+-- And whether they are in.
+update :: Msg -> Model -> (Model, [Cmd Msg], Bool)
+update msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f}, [], False)
+  Send -> (m {form = sent f}, [perform (Answered <$> send)], False)
+  Answered r -> case answered (loaded r) f of
+    Right () -> (m, [], True)
+    Left f' -> let m' = m {form = f'} in (m', toWrong f', False)
+  where
+    f = m.form
+    send = case m.which of
+      SignIn -> postJson "/sesion" (LogIn {email = f # "email", password = f # "password"})
+      Invited -> postJson "/invitacion" (Accept {token = f # "token", password = f # "password"})
+      NewAccount -> postJson "/cuenta" (SignUp
+        { kinds = [k | k <- [minBound .. maxBound], on' f (show k)], merchant = f # "merchant", country = f # "country", zone = maybe "" (.zone) (country (f # "country")), vat = read (f # "vat")
+        , name = f # "name", email = f # "email", phone = f # "phone", password = f # "password", invite = f # "invite", heard = f # "heard", terms = on' f "terms" })
+
+view :: String -> Model -> Html Msg
+view brand m = div [class_ "door"]
+  [ aside [class_ "door-side", aria "hidden" "true"] [div [class_ "fan"] [ticket "blue" "$ 1.000" "Gift card", ticket "pink" "Merienda para dos" "Voucher", ticket "yellow" "20% off" "Descuento"]]
+  , main_ [class_ "door-main"] (p [class_ "brand"] [text brand] : body)
+  ]
+  where
+    f = m.form
+    ticket c what kind = div [class_ ("mini " ++ c)] [span [] [text kind], strong [] [text what]]
+    t = typed Wrote f
+    password hint how = t "password" "Contraseña" hint [type_ "password", attribute "autocomplete" how]
+    body = case m.which of
+      SignIn ->
+        [ h1 [] [text "Entrá a tu comercio"]
+        , form [onSubmit Send, novalidate True]
+            [t "email" "Email" "" [type_ "email", attribute "autocomplete" "username", autofocus True], password "" "current-password", ending f "Entrar" []]
+        , p [] [text "¿Todavía no vendés acá? ", goes ["crear-cuenta"] "Creá tu cuenta"] ]
+      Invited ->
+        [ h1 [] [text "Sumate al equipo"]
+        , p [] [text "Elegí una contraseña. Si ya tenés cuenta con este email, escribí la que usás."]
+        , form [onSubmit Send, novalidate True] [password "Al menos 8 caracteres, con un número" "new-password", ending f "Entrar" []] ]
+      NewAccount ->
+        [ h1 [] [text "Vendé gift cards, vouchers y descuentos"]
+        , form [onSubmit Send, novalidate True]
+            [ fieldset [class_ "field ticks", id_ "kinds", tabindex (-1)]
+                ([legend [] [text "Qué querés ofrecer"]]
+                  ++ [label [class_ "tick"] [input [type_ "checkbox", checked (on' f (show k)), onCheck (\b -> Wrote (show k) (if b then "1" else ""))] [], span [] [text (snd (kindNames k) ++ about)]]
+                       | (k, about) <- [(GiftCard, ": saldo para usar en tu local"), (Voucher, ": un producto o servicio ya pago"), (Discount, ": un beneficio, sin plata de por medio")]]
+                  ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "kinds"])
+            , t "merchant" "Nombre de tu comercio" "Como lo conocen tus clientes" []
+            , div [class_ "pair"]
+                ([chosen Wrote f "country" "País" "" [(c.code, c.name) | c <- countries]]
+                  ++ [chosen Wrote f "vat" "Condición frente al IVA" "" (("", "Elegí una") : vats) | f # "country" == "AR"])
+            , t "name" "Tu nombre" "" [attribute "autocomplete" "name"]
+            , div [class_ "pair"] [t "email" "Tu email" "" [type_ "email", attribute "autocomplete" "email"], t "phone" "Tu celular" "Con la característica" [type_ "tel", attribute "autocomplete" "tel"]]
+            , password "Al menos 8 caracteres, con un número" "new-password"
+            , t "invite" "Código de invitación" "Si otro comercio te invitó" []
+            , ticked Wrote f "terms" "Acepto los Términos y Condiciones"
+            , ending f "Crear la cuenta" [] ]
+        , p [] [text "¿Ya tenés cuenta? ", goes ["entrar"] "Entrá"] ]
+
+vats :: [(String, String)]
+vats = [(show Registered, "Responsable inscripto"), (show Simplified, "Monotributo"), (show Exempt, "Exento"), (show NotReached, "No alcanzado")]

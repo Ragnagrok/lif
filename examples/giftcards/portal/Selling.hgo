@@ -1,0 +1,352 @@
+-- What is sold: the products, and the lots of codes that each one has.
+module Selling (Model, Msg, start, update, view) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Look
+import Vef
+import Vef.File (chooseOne, readText)
+import Vef.Html hiding (start)
+import Vef.Url
+
+data Which = List | New | One Int | Edit Int | Load Int
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Model = Model
+  { which :: Which, list :: Loading [Product], this :: Loading (Maybe ProductPage), form :: Form
+  , sheet :: [(String, Bool)] -- the codes of one's own, and which can be loaded
+  , open :: Maybe (Int, String) -- a lot, and what is being done to it
+  , preview :: Maybe [String], asking :: Maybe ProductStatus, problem :: String }
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Listed' (Loading [Product])
+  | Found' (Loading (Maybe ProductPage))
+  | Again
+  | Save
+  | Saved (Loading (Either Wrong Int))
+  | Asking (Maybe ProductStatus)
+  | Set ProductStatus
+  | Delete
+  | SetDone String (Loading Done)
+  | Deleted (Loading Done)
+  | LoadLot
+  | Loaded' (Loading (Either Wrong Int))
+  | PickSheet
+  | Sheet (Either String String)
+  | Read' (Loading [(String, Bool)])
+  | Open (Maybe (Int, String))
+  | Change Bool
+  | Changed Bool (Loading (Either Wrong [String]))
+  | Coupons Int String
+  | GetSheet Int
+  | Ordered (Loading (Either Wrong Int))
+
+start :: Env -> Url -> (Model, [Cmd Msg])
+start env url = case url.path of
+  ["catalogo", "nuevo"] -> (base New) {form = formOf (("country", env.seat.country) : ("currency", env.seat.currency) : ("kind", kind') : firstShape kind')} |> \m -> (m, [])
+  ["catalogo", n] | Just k <- read n -> get' (One k) k
+  ["catalogo", n, "editar"] | Just k <- read n -> get' (Edit k) k
+  ["catalogo", n, "cargar"] | Just k <- read n -> get' (Load k) k
+  _ -> (base List, [ask env.server portal.products () Listed'])
+  where
+    kind' = maybe (maybe "" show (head [k | k <- [minBound .. maxBound], k `elem` env.seat.kinds])) show (find (\k -> show k == param "tipo" url) env.seat.kinds)
+    get' w k = (base w, [ask env.server portal.product k Found'])
+
+base :: Which -> Model
+base which = Model {which, list = Waiting, this = Waiting, form = blank, sheet = [], open = Nothing, preview = Nothing, asking = Nothing, problem = ""}
+
+firstShape :: String -> [(String, String)]
+firstShape = \case
+  "GiftCard" -> [("offer", "fixed"), ("use", "Many")]
+  "Voucher" -> [("offer", "good")]
+  _ -> [("offer", "percent")]
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = case msg of
+  Wrote "kind" v -> (m {form = foldr (\(k, x) -> wrote k x) (wrote "kind" v f) (firstShape v)}, [], Quiet)
+  Wrote k v -> (m {form = wrote k v f, preview = if k == "note" then m.preview else Nothing}, [], Quiet)
+  Listed' l -> (m {list = l}, [], Quiet)
+  Found' l -> (m {this = l, form = case (l, m.which) of
+    (Got (Just x), Edit _) -> formFor x.product
+    (Got (Just x), Load _) -> formOf ([("when", "days"), ("days", "365"), ("place", maybe "Here" show x.fixedPlace), ("stock", "units")])
+    _ -> f}, [], Quiet)
+  Again -> let (m', cs) = start env (at (pathOf m.which)) in (m', cs, Quiet)
+  Save -> case toProduct env m of
+    Left w -> let f' = f {wrong = Just w} in (m {form = f'}, toWrong f', Quiet)
+    Right p -> (m {form = sent f}, [ask env.server portal.saveProduct p Saved], Quiet)
+  Saved r -> case answered r f of
+    Right n -> (m, [goTo (at ["catalogo", show n])], Say "Guardado")
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  Asking a -> (m {asking = a, problem = ""}, [], Quiet)
+  Set to' -> (m {asking = Nothing}, [ask env.server portal.setProduct (n', to') (SetDone (case to' of { Active -> "Ya se puede vender"; Paused -> "Quedó en pausa"; _ -> "Terminado" }))], Quiet)
+  Delete -> (m, [ask env.server portal.deleteProduct n' Deleted], Quiet)
+  SetDone said r -> case answered r f of
+    Right () -> (m {problem = "", open = Nothing}, [ask env.server portal.product n' Found'], Say said)
+    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+  Deleted r -> case answered r f of
+    Right () -> (m, [goTo (at ["catalogo"])], Say "Borrador eliminado")
+    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+  LoadLot -> case toLot n' m of
+    Left w -> let f' = f {wrong = Just w} in (m {form = f'}, toWrong f', Quiet)
+    Right l -> (m {form = sent f}, [ask env.server portal.createLot l Loaded'], Quiet)
+  Loaded' r -> case answered r f of
+    Right _ -> (m, [goTo (at ["catalogo", show n'])], Say "Lote cargado")
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  PickSheet -> (m, [perform (Sheet <$> (chooseOne [".csv", ".txt"] >>= readText))], Quiet)
+  Sheet (Right t) -> (m, [ask env.server portal.readLot t Read'], Quiet)
+  Sheet (Left why) -> (m {form = f {wrong = Just (Wrong {field = "codes", why})}}, [], Quiet)
+  Read' (Got cs) -> (m {sheet = cs, form = f {wrong = Nothing}}, [], Quiet)
+  Read' (Lost why) -> (m {form = f {wrong = Just (Wrong {field = "codes", why})}}, [], Quiet)
+  Read' _ -> (m, [], Quiet)
+  Open o -> (m {open = o, preview = Nothing, problem = "", form = formOf [("when", "same"), ("days", "365")]}, [], Quiet)
+  Change really -> case (m.open, toChange m) of
+    (Just (lot, _), Right change) -> (m {form = sent f}, [ask env.server portal.changeLot (ChangeLot {lot, change, note = f # "note", really}) (Changed really)], Quiet)
+    (_, Left w) -> (m {form = f {wrong = Just w}}, [], Quiet)
+    _ -> (m, [], Quiet)
+  Changed really r -> case answered r f of
+    Right lines' | really -> (m {open = Nothing, preview = Nothing}, [ask env.server portal.product n' Found'], Say "Listo: el lote cambió")
+                 | otherwise -> (m {preview = Just lines', form = f {sending = False}}, [], Quiet)
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  Coupons lot how -> (m, [ask env.server portal.setCoupons (lot, how) (SetDone "Guardado")], Quiet)
+  GetSheet lot -> (m, [ask env.server portal.newExport (NewExport {kind = "codigos", since = "", until = "", lot = Just lot}) Ordered], Quiet)
+  Ordered r -> case answered r f of
+    Right _ -> (m, [goTo (at ["exportaciones"])], Say "Estamos armando la planilla")
+    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+  where
+    f = m.form
+    n' = case m.which of { One k -> k; Edit k -> k; Load k -> k; _ -> 0 }
+
+pathOf :: Which -> [String]
+pathOf = \case
+  List -> ["catalogo"]
+  New -> ["catalogo", "nuevo"]
+  One n -> ["catalogo", show n]
+  Edit n -> ["catalogo", show n, "editar"]
+  Load n -> ["catalogo", show n, "cargar"]
+
+formFor :: Product -> Form
+formFor p = formOf ([("name", p.name), ("description", p.description), ("currency", p.currency), ("country", if p.everywhere then "*" else S.intercalate "," p.countries), ("branches", fromSeveral p.branches), ("kind", show (kindOf p.offer))]
+  ++ (case p.asks of { Just a -> [("asks", "1"), ("documents", S.intercalate "," a.documents), ("asksCountry", a.country), ("fullName", if a.fullName then "1" else "")]; Nothing -> [] })
+  ++ case p.offer of
+       Card (Fixed a) u -> [("offer", "fixed"), ("amount", written a), ("use", show u)]
+       Card (Between a b) u -> [("offer", "between"), ("least", written a), ("most", written b), ("use", show u)]
+       Good a -> [("offer", "good"), ("amount", written a)]
+       Percent n c -> [("offer", "percent"), ("percent", show n), ("condition", c)]
+       Off a c -> [("offer", "off"), ("amount", written a), ("condition", c)]
+       Gift g c -> [("offer", "gift"), ("gift", g), ("condition", c)])
+
+-- The product that the form says, over the one there was.
+toProduct :: Env -> Model -> Either Wrong Product
+toProduct env m = do
+  offer <- case f # "offer" of
+    "fixed" -> (\a -> Card (Fixed a) use) <$> sum' "amount"
+    "between" -> (\a b -> Card (Between a b) use) <$> sum' "least" <*> sum' "most"
+    "good" -> Good <$> sum' "amount"
+    "percent" -> maybe (Left (Wrong {field = "percent", why = "Es un número entero de 1 a 100"})) (\n -> Right (Percent n (f # "condition"))) (read (S.strip (f # "percent")))
+    "off" -> (\a -> Off a (f # "condition")) <$> sum' "amount"
+    _ -> Right (Gift (f # "gift") (f # "condition"))
+  Right (Product
+    { id = case m.which of { Edit n -> n; _ -> 0 }, name = f # "name", description = f # "description", offer, currency = f # "currency", everywhere = f # "country" == "*"
+    , countries = if f # "country" == "*" then [] else S.splitOn "," (f # "country"), branches = several f "branches", status = Draft
+    , asks = if on' f "asks" then Just (Asks {documents = [d | d <- S.splitOn "," (f # "documents"), d /= ""], country = if f # "asksCountry" == "" then env.seat.country else f # "asksCountry", fullName = on' f "fullName"}) else Nothing
+    , free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = "" })
+  where
+    f = m.form
+    use = if f # "use" == "Once" then Once else Many
+    sum' k = maybe (Left (Wrong {field = k, why = "Escribí un monto, como 1.500"})) Right (money' (f # k))
+
+whenOf' :: Form -> Either Wrong When
+whenOf' f = case f # "when" of
+  "days" -> maybe (Left (Wrong {field = "days", why = "Escribí cuántos días"})) (Right . Days) (read (S.strip (f # "days")))
+  "day" -> if f # "day" == "" then Left (Wrong {field = "day", why = "Elegí la fecha"}) else Right (Day (f # "day"))
+  _ -> Right Forever
+
+toLot :: Int -> Model -> Either Wrong NewLot
+toLot n m = do
+  when' <- whenOf' f
+  stock <- case f # "stock" of
+    "units" -> maybe (Left (Wrong {field = "units", why = "Escribí cuántos códigos"})) (\k -> Right (Units k (if f # "place" == "TheirSystem" then TheirSystem else Here))) (read (S.replace "." "" (S.strip (f # "units"))))
+    "budget" -> maybe (Left (Wrong {field = "units", why = "Escribí el monto total"})) (Right . Budget) (money' (f # "units"))
+    "brought" -> case [c | (c, True) <- m.sheet] of
+      [] -> Left (Wrong {field = "codes", why = "Elegí la planilla con tus códigos"})
+      cs -> Right (Brought cs)
+    _ -> Right (ForAll (f # "code") (read (S.replace "." "" (S.strip (f # "units")))))
+  Right (NewLot {product = n, stock, when = when', sellUntil = f # "sellUntil", coupons = ""})
+  where f = m.form
+
+toChange :: Model -> Either Wrong LotChange
+toChange m = case fmap snd m.open of
+  Just "extend" -> (\w -> Extend w (f # "sellUntil") (on' f "also")) <$> whenOf' f
+  Just "expire" -> SetExpiry <$> whenOf' f
+  Just "shorten" -> Right (Shorten (f # "sellUntil"))
+  Just "replace" -> (\w -> Replace w (f # "sellUntil")) <$> whenOf' f
+  _ -> Right Annul
+  where f = m.form
+
+-- The pages -------------------------------------------------------------
+
+view :: Env -> Model -> Html Msg
+view env m = case m.which of
+  List -> screen "Catálogo" [goesMain ["catalogo", "nuevo"] "Nuevo producto" | may env EditProducts] (once' m.list Again (\ps ->
+    if null ps then [empty' "Un producto es lo que alguien compra: una gift card de $ 1.000, una merienda para dos, un 20% off." [goesMain ["catalogo", "nuevo"] "Crear el primero" | may env EditProducts]] else
+      [ section [] [h2 [] [text (snd (kindNames k))], grid ["Producto", "Ofrece", "Quedan", "Vendidos", "Usados", "Estado"] [row p | p <- mine]] | k <- [GiftCard, Voucher, Discount], let mine = [p | p <- ps, kindOf p.offer == k], not (null mine) ]))
+  New -> screen "Nuevo producto" [] [productForm env m False]
+  Edit _ -> screen "Editar producto" [] (inPage (\x -> [productForm env m (x.product.status /= Draft)]))
+  Load _ -> screen "Cargar códigos" [] (inPage (\x -> [p [class_ "lead"] [text (withOffer x.product.name (offerText x.product.currency x.product.offer))], lotForm env m x]))
+  One _ -> div [] (case m.this of
+    Got (Just x) -> [onePage env m x]
+    _ -> [screen "Producto" [] (inPage (const []))])
+  where
+    inPage go = once' m.this Again (maybe [empty' "Ese producto no está." [goesAct ["catalogo"] "Ver el catálogo"]] go)
+    row p = (show p.id, [goes ["catalogo", show p.id] p.name, text (offerText p.currency p.offer), text (leftOf p), text (show p.sold), text (show p.used), statusMark p.status])
+
+leftOf :: Product -> String
+leftOf p = case (p.free, p.budget) of
+  (_, Just b) -> price p.currency b
+  (Just n, _) -> show n
+  _ -> "Sin límite"
+
+statusMark :: ProductStatus -> Html msg
+statusMark = \case
+  Draft -> mark "" "Borrador"
+  Active -> mark "good" "Activo"
+  Paused -> mark "warn" "En pausa"
+  Ended -> mark "" "Terminado"
+
+onePage :: Env -> Model -> ProductPage -> Html Msg
+onePage env m x = screen p'.name
+  ([goesAct ["catalogo", show p'.id, "editar"] "Editar" | edits, p'.status /= Ended] ++ [goesMain ["catalogo", show p'.id, "cargar"] "Cargar códigos" | may env LoadCodes, p'.status /= Ended])
+  ([ div [class_ ("ticket flat " ++ kindClass (kindOf p'.offer))]
+       [ div [class_ "stub"] [span [class_ "stub-kind"] [text (fst (kindNames (kindOf p'.offer)))], p [class_ "offer"] [text (offerText p'.currency p'.offer)]]
+       , div [class_ "body"]
+           [ facts ([("Estado", statusMark p'.status), ("Se usa en", text (if p'.everywhere then "Cualquier país" else S.intercalate ", " [maybe c (.name) (country c) | c <- p'.countries]) )]
+               ++ [("Sucursales", text (if null p'.branches then "Todas" else S.intercalate ", " [b.name | b <- env.seat.branches, b.id `elem` p'.branches]))]
+               ++ [("Saldo", text (case u of { Many -> "Se usa de a poco"; Once -> "Se usa de una sola vez" })) | Card _ u <- [p'.offer]]
+               ++ [("Pide", text ("Documento (" ++ S.intercalate ", " a.documents ++ ")" ++ (if a.fullName then " y nombre completo" else ""))) | Just a <- [p'.asks]]
+               ++ [("Publicación", maybe (text "Todavía en ninguna: así no se vende") (\n -> goes ["publicaciones", show n.id] n.name) p'.publication)]
+               ++ [("Descripción", text p'.description) | p'.description /= ""]) ] ]
+   , div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""] ]
+   ++ next
+   ++ [ h2 [] [text "Códigos"]
+      , if null x.lots then empty' "Todavía no tiene códigos para vender." [goesMain ["catalogo", show p'.id, "cargar"] "Cargar códigos" | may env LoadCodes] else div [class_ "lots"] [lot l | l <- x.lots] ])
+  where
+    p' = x.product
+    edits = may env EditProducts
+    next
+      | not edits = []
+      | otherwise = case m.asking of
+          Just Ended -> [notice "warn" [p [] [text "Terminar un producto no tiene vuelta: deja de venderse y sus lotes se cierran. Lo que ya se vendió sigue valiendo."], div [class_ "row"] [danger (Set Ended) "Terminarlo", act (Asking Nothing) "Cancelar"]]]
+          Just Draft -> [notice "warn" [p [] [text "Se elimina el borrador, con los códigos que tenga cargados."], div [class_ "row"] [danger Delete "Eliminarlo", act (Asking Nothing) "Cancelar"]]]
+          _ -> [div [class_ "row"] (case p'.status of
+            Draft -> [main' (Set Active) "Activar", act (Asking (Just Draft)) "Eliminar"]
+            Active -> [act (Set Paused) "Poner en pausa", act (Asking (Just Ended)) "Terminar"]
+            Paused -> [main' (Set Active) "Volver a vender", act (Asking (Just Ended)) "Terminar"]
+            Ended -> [])]
+    lot l = article [keyed (show l.id), class_ (if l.status == Selling then "lot" else "lot closed")]
+      ([ header [] [h3 [] [text ("Lote " ++ show l.id)], lotMark l.status, span [class_ "hint"] [text ("Cargado el " ++ dated (S.take 10 l.created))]]
+       , facts ([ ("Son", text (case (l.kind, l.units, l.budget, l.shared) of
+                      (ByBudget, _, Just b, _) -> price p'.currency b ++ " en total"
+                      (ByAll, Just n, _, c) -> c ++ ", un código para todos, hasta " ++ plural n "uso" "usos"
+                      (ByAll, _, _, c) -> c ++ ", un código para todos"
+                      (ByList, Just n, _, _) -> plural n "código tuyo" "códigos tuyos"
+                      (_, n, _, _) -> plural (fromMaybe 0 n) "código" "códigos"))
+                , ("Vendidos", text (show l.sold ++ ", y " ++ plural l.used "usado" "usados")) ]
+                ++ [("Quedan", text (show n)) | Just n <- [l.free]]
+                ++ [ ("Se canjean", text (if l.place == Here then "En el portal" else "En tu sistema")), ("Vencimiento", text l.expiry) ]
+                ++ [("Se vende hasta", text (dated l.sellUntil)) | l.sellUntil /= ""]
+                ++ [("Reemplaza al", text ("lote " ++ show r)) | Just r <- [l.replaces]] ++ [("Sigue en el", text ("lote " ++ show r)) | Just r <- [l.replacedBy]]
+                ++ [("Nota", text l.note) | l.note /= ""]) ]
+        ++ [ div [class_ "row"]
+               ([small' (Open (Just (l.id, k))) t | l.status `elem` [Selling, Over], (k, t) <- moves l]
+                 ++ [small' (GetSheet l.id) "Descargar los códigos"])
+           | may env LoadCodes, l.status `notElem` [Annulled, Replaced] ]
+        ++ [ div [class_ "row coupons"] [span [] [text "Crea cupones en tu tienda:"], select [aria "label" "Crea cupones en tu tienda", value l.coupons, onInput (Coupons l.id)] [option [value v] [text t] | (v, t) <- [("", "Según tu tienda"), ("yes", "Sí"), ("no", "No")]]]
+           | env.seat.shop, may env SetCoupons, l.place == TheirSystem, l.status == Selling ]
+        ++ [changing l what | Just (n, what) <- [m.open], n == l.id])
+    moves l = [("extend", "Extender")] ++ [("expire", "Ponerle vencimiento") | l.expires == Never, l.status == Selling] ++ [("shorten", "Acortar la venta") | l.status == Selling]
+      ++ [("replace", "Reemplazar lo no vendido") | l.sold > 0, l.kind /= ByAll, l.status == Selling] ++ [("annul", "Anular") | l.sold == 0]
+    changing l what = form [class_ "change", onSubmit (Change (isJust m.preview)), novalidate True]
+      (fields' l what
+        ++ [div [class_ "notice", role "status"] [p [] [text "Esto es lo que va a cambiar:"], ul [] [li [] [text t] | t <- ls]] | Just ls <- [m.preview]]
+        ++ [typed Wrote f "note" "Nota para tu equipo" "" [] | isJust m.preview]
+        ++ [ending f (if isJust m.preview then "Confirmar el cambio" else "Ver qué cambia") [act (Open Nothing) "Cancelar"]])
+    f = m.form
+    fields' l what = case what of
+      "extend" -> whens (case l.expires of { DaysAfterSale _ -> ["same", "days"]; On _ -> ["same", "day"]; Never -> ["same"] })
+        ++ [typed Wrote f "sellUntil" "Se vende hasta" "Vacío es como está" [type_ "date"] | l.sellUntil /= ""] ++ [ticked Wrote f "also" "También los que ya se vendieron y no se usaron" | l.kind /= ByAll]
+      "expire" -> whens ["days", "day"]
+      "shorten" -> [typed Wrote f "sellUntil" "Se vende hasta" "Desde el día siguiente deja de venderse" [type_ "date"]]
+      "replace" -> [p [class_ "hint"] [text "Lo que no se vendió pasa a un lote nuevo, con otra vigencia. Lo vendido no se toca."]] ++ whens ["never", "days", "day"] ++ [typed Wrote f "sellUntil" "Se vende hasta" "Vacío es sin fecha" [type_ "date"]]
+      _ -> [p [] [text "Se borran sus códigos y deja de venderse."]]
+    whens ks = expiryFields f ks
+
+lotMark :: LotStatus -> Html msg
+lotMark = \case
+  Selling -> mark "good" "A la venta"
+  SoldOut -> mark "" "Agotado"
+  Over -> mark "" "Terminó su venta"
+  Annulled -> mark "" "Anulado"
+  Replaced -> mark "" "Reemplazado"
+
+expiryFields :: Form -> [String] -> [Html Msg]
+expiryFields f ks =
+  [ picks Wrote f "when" "Cuándo vencen" [(k, t, about) | (k, t, about) <- [("same", "Como están", ""), ("days", "Unos días después de la venta", ""), ("day", "Todos el mismo día", ""), ("never", "Nunca", "")], k `elem` ks] ]
+    ++ [typed Wrote f "days" "Días" "" [attribute "inputmode" "numeric"] | f # "when" == "days"] ++ [typed Wrote f "day" "Fecha" "" [type_ "date"] | f # "when" == "day"]
+
+productForm :: Env -> Model -> Bool -> Html Msg
+productForm env m alive = form [onSubmit Save, novalidate True]
+  ([picks Wrote f "kind" "Qué es" [(show k, fst (kindNames k), about) | (k, about) <- [(GiftCard, "Saldo para gastar"), (Voucher, "Un producto o servicio ya pago"), (Discount, "Un beneficio, sin plata de por medio")], k `elem` env.seat.kinds] | m.which == New]
+    ++ [typed Wrote f "name" "Nombre" (if alive then "Con el producto activo no se cambia" else "Lo que ve quien compra") [readonly alive], area Wrote f "description" "Descripción" "" 3]
+    ++ (case f # "kind" of
+          "GiftCard" -> [picks Wrote f "offer" "Cuánto vale" [("fixed", "Un monto fijo", ""), ("between", "Lo que elija quien compra", "Entre un mínimo y un máximo")]]
+          "Voucher" -> []
+          _ -> [picks Wrote f "offer" "Qué descuenta" [("percent", "Un porcentaje", ""), ("off", "Un monto", ""), ("gift", "Un regalo", "Como un 2x1")]])
+    ++ (case f # "offer" of
+          "between" -> [div [class_ "pair"] [sum' "least" "Desde", sum' "most" "Hasta"]]
+          "percent" -> [typed Wrote f "percent" "Porcentaje" "" [attribute "inputmode" "numeric"], condition]
+          "off" -> [sum' "amount" "Monto que descuenta", condition]
+          "gift" -> [typed Wrote f "gift" "Qué se regala" "Por ejemplo: la segunda unidad" [], condition]
+          "good" -> [sum' "amount" "Precio de referencia"]
+          _ -> [sum' "amount" "Monto"])
+    ++ [picks Wrote f "use" "Cómo se usa el saldo" [("Many", "De a poco", "En varias compras, hasta que se termina"), ("Once", "De una sola vez", "Lo que no use se pierde")] | f # "kind" == "GiftCard"]
+    ++ [ div [class_ "pair"] [chosen Wrote f "currency" "Moneda" "" [(c, c) | c <- currencies], chosen Wrote f "country" "Dónde se usa" "" ([("*", "En cualquier país")] ++ [(c.code, c.name) | c <- countries] ++ [(f # "country", "Varios países") | S.elem ',' (f # "country")])] ]
+    ++ [ticks Wrote f "branches" "En qué sucursales" "Sin elegir ninguna, vale en todas" [(b.id, b.name) | b <- env.seat.branches] | not (null env.seat.branches)]
+    ++ [ticked Wrote f "asks" "Pedir los datos de quien lo usa: se verifica el documento al canjear" | env.seat.asksOn]
+    ++ (if on' f "asks" then
+          [ fieldset [class_ "field ticks", id_ "documents"] (legend [] [text "Qué documento se acepta"] : [label [class_ "tick"] [input [type_ "checkbox", checked (d `elem` docs), onCheck (\b -> Wrote "documents" (S.intercalate "," (if b then docs ++ [d] else filter (/= d) docs)))] [], span [] [text t]] | (d, t) <- [("CI", "Cédula"), ("DNI", "DNI"), ("PASSPORT", "Pasaporte")]])
+          , ticked Wrote f "fullName" "Pedir también el nombre completo" ] else [])
+    ++ [ending f (if m.which == New then "Crear el producto" else "Guardar los cambios") [goesAct (case m.which of { Edit n -> ["catalogo", show n]; _ -> ["catalogo"] }) "Cancelar"]])
+  where
+    f = m.form
+    docs = [d | d <- S.splitOn "," (f # "documents"), d /= ""]
+    sum' k t = typed Wrote f k t "" [attribute "inputmode" "decimal"]
+    condition = typed Wrote f "condition" "Con qué condición" "Por ejemplo: en compras de más de $ 1.500" []
+
+lotForm :: Env -> Model -> ProductPage -> Html Msg
+lotForm _ m x = form [onSubmit LoadLot, novalidate True]
+  ([ picks Wrote f "stock" "Qué códigos" ([("units", "Los generamos nosotros", "Uno distinto para cada persona")] ++ [("budget", "Un monto total para vender", "Hasta que se termine, sin contar unidades") | k == GiftCard, not theirs]
+       ++ [("brought", "Traigo los míos", "De una planilla; se canjean en tu sistema") | not here] ++ [("forall", "Uno para todos", "El mismo código para cada persona, en tu caja o tu tienda") | k == Discount, not here]) ]
+    ++ (case f # "stock" of
+          "units" -> [typed Wrote f "units" "Cuántos" "Hasta 10.000 por lote" [attribute "inputmode" "numeric"]]
+            ++ (if isJust x.fixedPlace || isJust x.product.asks then [] else [picks Wrote f "place" "Dónde se canjean" [("Here", "En el portal", "Los validás acá, en Canjear"), ("TheirSystem", "En tu sistema", "Descargás la planilla y los cargás en tu caja o tu tienda")]])
+          "budget" -> [typed Wrote f "units" "Monto total" "" [attribute "inputmode" "decimal"]]
+          "brought" -> [div [class_ "field", id_ "codes", tabindex (-1)]
+            ([span [class_ "label"] [text "Tus códigos"], p [class_ "hint"] [text "Un CSV con los códigos en la primera columna"], act PickSheet "Elegir la planilla"]
+              ++ [p [role "status"] [text (plural (length good) "código" "códigos" ++ " para cargar" ++ (if null bad then "" else ". " ++ plural (length bad) "no sirve o ya está en uso" "no sirven o ya están en uso" ++ ": " ++ S.intercalate ", " (take 5 bad)))] | not (null m.sheet)]
+              ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "codes"])]
+          _ -> [div [class_ "pair"] [typed Wrote f "code" "El código" "De 4 a 32 letras y números" [class_ "code"], typed Wrote f "units" "Tope de usos" "Vacío es sin tope" [attribute "inputmode" "numeric"]]])
+    ++ expiryFields f (if f # "stock" == "forall" then ["day"] else ["never", "days", "day"])
+    ++ [typed Wrote f "sellUntil" "Se vende hasta" "Vacío es sin fecha" [type_ "date"], ending f "Cargar el lote" [goesAct ["catalogo", show x.product.id] "Cancelar"]])
+  where
+    f = m.form
+    k = kindOf x.product.offer
+    here = x.fixedPlace == Just Here || isJust x.product.asks
+    theirs = x.fixedPlace == Just TheirSystem
+    good = [c | (c, True) <- m.sheet]
+    bad = [c | (c, False) <- m.sheet]

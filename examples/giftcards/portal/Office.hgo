@@ -1,0 +1,230 @@
+-- The merchant itself: its profile, its bank, its places, its people, its keys,
+-- its shop and what was done.
+module Office (Model, Msg, start, update, view) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Entering (vats)
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Url
+
+data Which = About | Money' | Places | People | Keys | TheShop | Past
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Model = Model
+  { which :: Which, form :: Form, open :: Maybe Int, sure :: Maybe Int, secret :: Maybe String, page' :: Int, proof :: Maybe Upload, problem :: String
+  , profile :: Loading Profile, agreement :: Loading (Maybe Agreement), banks :: Loading [Bank], places :: Loading [Branch], people :: Loading [Member], keys :: Loading [Key], shop :: Loading (Maybe Shop), past :: Loading (Listed Event) }
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Again
+  | To Int
+  | Profile' (Loading Profile)
+  | Agreement' (Loading (Maybe Agreement))
+  | Banks (Loading [Bank])
+  | Places' (Loading [Branch])
+  | People' (Loading [Member])
+  | Keys' (Loading [Key])
+  | Shop' (Loading (Maybe Shop))
+  | Past' (Loading (Listed Event))
+  | Open (Maybe Int) [(String, String)]
+  | CloseContact
+  | Sure (Maybe Int)
+  | Send
+  | Sent (Loading Done)
+  | SentPlace (Loading (Either Wrong Int))
+  | GotKey (Loading (Either Wrong String))
+  | Pick
+  | Picked (Either String Upload)
+  | Kind' Kind Bool Bool
+  | Role' Int Role
+  | Drop Int
+  | Resend Int String
+  | Renew Int
+  | Every Bool
+  | Retry Int
+  | Did String (Loading Done)
+
+start :: Env -> Url -> (Model, [Cmd Msg])
+start env url = (m, load env m)
+  where
+    m = Model {which, form = blank, open = Nothing, sure = Nothing, secret = Nothing, page' = 0, proof = Nothing, problem = "", profile = Waiting, agreement = Waiting, banks = Waiting, places = Waiting, people = Waiting, keys = Waiting, shop = Waiting, past = Waiting}
+    which = case url.path of { "banco" : _ -> Money'; "sucursales" : _ -> Places; "equipo" : _ -> People; "desarrolladores" : _ -> Keys; "integraciones" : _ -> TheShop; "historial" : _ -> Past; _ -> About }
+
+load :: Env -> Model -> [Cmd Msg]
+load env m = case m.which of
+  About -> ask env.server portal.profile () Profile' : [ask env.server portal.agreement () Agreement' | may env SeePayouts]
+  Money' -> [ask env.server portal.banks () Banks]
+  Places -> [ask env.server portal.branches () Places']
+  People -> [ask env.server portal.team () People']
+  Keys -> [ask env.server portal.keys () Keys']
+  TheShop -> [ask env.server portal.shop () Shop']
+  Past -> [ask env.server portal.history m.page' Past']
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f}, [], Quiet)
+  Again -> (m, load env m, Quiet)
+  To n -> let m' = m {page' = n} in (m', load env m', Quiet)
+  Profile' l -> (m {profile = l, form = case l of { Got p' | f == blank || f.sending -> profileForm p'; _ -> f }}, [], Quiet)
+  Agreement' l -> (m {agreement = l}, [], Quiet)
+  Banks l -> (m {banks = l}, [], Quiet)
+  Places' l -> (m {places = l}, [], Quiet)
+  People' l -> (m {people = l}, [], Quiet)
+  Keys' l -> (m {keys = l}, [], Quiet)
+  Shop' l -> (m {shop = l}, [], Quiet)
+  Past' l -> (m {past = l}, [], Quiet)
+  Open o kvs -> (m {open = o, sure = Nothing, secret = Nothing, problem = "", proof = Nothing, form = formOf kvs}, [], Quiet)
+  CloseContact -> (m {open = Nothing, form = case m.profile of { Got p' -> profileForm p'; _ -> blank }}, [], Quiet)
+  Sure s -> (m {sure = s, problem = ""}, [], Quiet)
+  Send -> (m {form = sent f}, [send], Quiet)
+  Sent r -> done "Guardado" r
+  SentPlace r -> done "Guardado" (fmap' r)
+  GotKey r -> case answered r f of
+    Right k -> (m {secret = Just k, open = Nothing, sure = Nothing, form = blank}, load env m, Quiet)
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  Pick -> (m {problem = ""}, [perform (Picked <$> chooseFile (if m.which == About then ["image/png", "image/jpeg", "image/webp"] else ["application/pdf", "image/png", "image/jpeg"]))], Quiet)
+  Picked (Left why) -> (m {problem = why}, [], Quiet)
+  Picked (Right u) | m.which == About -> (m, [ask env.server portal.saveLogo u (Did "Logo guardado")], Quiet)
+                   | otherwise -> (m {proof = Just u}, [], Quiet)
+  Kind' kind on ending' -> (m {sure = Nothing}, [ask env.server portal.setKind (SetKind {kind, on, ending = ending'}) (Did "Guardado")], Quiet)
+  Role' n r -> (m, [ask env.server portal.setRole (n, r) (Did "Rol cambiado")], Quiet)
+  Drop n -> (m {sure = Nothing}, [case m.which of
+    About -> ask env.server portal.deleteContact n (Did "Contacto borrado")
+    Money' -> ask env.server portal.withdrawBank n (Did "Cuenta retirada")
+    Places -> ask env.server portal.deleteBranch n (Did "Sucursal borrada")
+    People -> ask env.server portal.removeMember n (Did "Ya no está en el equipo")
+    TheShop -> ask env.server portal.disconnectShop () (Did "Tienda desconectada")
+    _ -> ask env.server portal.deleteKey n (Did "Clave eliminada")], Quiet)
+  Resend n address -> (m, [ask env.server portal.inviteAgain (n, address) (Did "Invitación enviada")], Quiet)
+  Renew n -> (m {sure = Nothing}, [ask env.server portal.renewKey n GotKey], Quiet)
+  Every on -> (m, [ask env.server portal.setEveryLot on (Did "Guardado")], Quiet)
+  Retry n -> (m, [ask env.server portal.retryCoupon n (Did "Lo estamos creando de nuevo")], Quiet)
+  Did said r -> case answered r f of
+    Right () -> (m {problem = "", open = Nothing, form = if m.which == About then f else blank}, load env m, Anew said)
+    Left f' | isJust m.open -> (m {form = f'}, toWrong f', Quiet)
+            | otherwise -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+  where
+    f = m.form
+    fmap' = \case { Got r -> Got (() <$ r); Lost why -> Lost why; Waiting -> Waiting }
+    done said r = case answered r f of
+      Right () -> (m {open = Nothing, problem = "", form = if m.which /= About then blank else if m.open == Nothing then f {sending = False} else case m.profile of { Got p' -> profileForm p'; _ -> blank }}, load env m, Anew said)
+      Left f' -> (m {form = f'}, toWrong f', Quiet)
+    opened = fromMaybe 0 m.open
+    send = case m.which of
+      About | Just n <- m.open -> ask env.server portal.saveContact (Contact {id = n, name = f # "name", email = f # "email", phone = f # "phone", about = f # "about"}) Sent
+            | Got p' <- m.profile -> ask env.server portal.saveProfile (fromForm f p') Sent
+            | otherwise -> perform (pure Again)
+      Money' -> ask env.server portal.addBank (NewBank {country = f # "country", holder = f # "holder", bank = f # "bank", account = f # "account", kind = f # "kind", taxId = f # "taxId", swift = f # "swift", more = f # "more", proof = m.proof}) Sent
+      Places -> ask env.server portal.saveBranch (Branch {id = opened, name = f # "name", address = f # "address", city = f # "city", country = f # "country", spot = f # "spot", phone = f # "phone", notes = f # "notes", active = on' f "active"}) SentPlace
+      People | opened == 0 -> ask env.server portal.invite (Member {id = 0, name = f # "name", email = f # "email", role = fromMaybe Counter (read (f # "role")), branches = several f "branches", waiting = True, you = False}) Sent
+             | otherwise -> ask env.server portal.setMemberBranches (opened, several f "branches") Sent
+      Keys -> ask env.server portal.createKey (f # "name") GotKey
+      _ -> ask env.server portal.connectShop (f # "address", f # "token") Sent
+
+profileForm :: Profile -> Form
+profileForm p' = formOf [("name", p'.name), ("legalName", p'.legalName), ("taxId", p'.taxId), ("address", p'.address), ("city", p'.city), ("category", p'.category), ("description", p'.description), ("email", p'.email), ("phone", p'.phone), ("web", p'.web), ("instagram", p'.instagram), ("facebook", p'.facebook), ("vat", maybe "" show p'.vat), ("countries", S.intercalate "," p'.countries)]
+
+fromForm :: Form -> Profile -> Profile
+fromForm f p' = p' {name = f # "name", legalName = f # "legalName", taxId = f # "taxId", address = f # "address", city = f # "city", category = f # "category", description = f # "description", email = f # "email", phone = f # "phone", web = f # "web", instagram = f # "instagram", facebook = f # "facebook", vat = read (f # "vat")}
+
+view :: Env -> Model -> Html Msg
+view env m = case m.which of
+  About -> screen "Perfil del comercio" [] (trouble : once' m.profile Again (\p' ->
+    [ div [class_ "logo-row"] [maybe (div [class_ "logo none"] [text (S.take 1 p'.name)]) (\n -> div [class_ "logo"] [picture n ("Logo de " ++ p'.name)]) p'.logo, div [] ([act Pick (if isJust p'.logo then "Cambiar el logo" else "Subir el logo") | mine] ++ [p [class_ "hint"] [text "JPG, PNG o WebP. Se ve cuadrado."]])]
+    , p [class_ "row"] ([text "Datos fiscales: ", case p'.taxStatus of { Verified -> mark "good" "Verificados"; Checking -> mark "" "En revisión"; ToCorrect -> mark "warn" "Para corregir" }] ++ [text p'.taxNote | p'.taxNote /= ""])
+    , if isJust m.open then nothing else if not mine then facts [("Razón social", text p'.legalName), (tax, text p'.taxId), ("Domicilio", text (p'.address ++ ", " ++ p'.city)), ("Descripción", text p'.description)] else
+        form [onSubmit Send, novalidate True]
+          ([ t "name" "Nombre comercial" "" [], area Wrote f "description" "Descripción" "Hasta 500 caracteres: la ve quien compra" 3
+           , div [class_ "pair"] [t "legalName" "Razón social" "" [], t "taxId" tax "" []], div [class_ "pair"] [t "address" "Domicilio fiscal" "" [], t "city" "Ciudad" "" []] ]
+            ++ [chosen Wrote f "vat" "Condición frente al IVA" "" (("", "Elegí una") : vats) | env.seat.country == "AR"]
+            ++ [ chosen Wrote f "category" "Rubro" "" (("", "Elegí uno") : [(c, c) | (c, _) <- categories]), div [class_ "pair"] [t "email" "Mail de contacto" "" [type_ "email"], t "phone" "Celular de contacto" "" [type_ "tel"]]
+               , t "web" "Sitio web" "" [type_ "url"], div [class_ "pair"] [t "instagram" "Instagram" "" [], t "facebook" "Facebook" "" []], ending f "Guardar el perfil" [] ]) ]
+      ++ [ section [] (h2 [] [text "Qué vendés"] : [div [class_ "kind-row"] ([slip k, span [] [text (if k `elem` env.seat.kinds then "Activo" else "Apagado")]]
+             ++ (if not (may env ChooseKinds) then [] else if m.sure == Just (fromEnum k) then [p [class_ "hint"] [text "Si tenés productos de este tipo, se terminan. Lo vendido sigue valiendo."], danger (Kind' k False True) "Dejar de venderlos", act (Sure Nothing) "Cancelar"]
+                 else if k `elem` env.seat.kinds then [small' (Sure (Just (fromEnum k))) "Dejar de vender"] else [act (Kind' k True False) "Empezar a vender"])) | k <- [GiftCard, Voucher, Discount]]) | m.open == Nothing ]
+      ++ [ section [] [h2 [] [text "Acuerdo comercial"], case m.agreement of
+             Got (Just g) -> facts ([("Comisión de gift cards", text (points g.cardPoints)), ("Comisión de vouchers", text (points g.voucherPoints)), ("Se liquida", text (case g.every of { Month -> "Cada mes"; Fortnight -> "Cada quincena"; Week -> "Cada semana" })), ("Se paga en", text (plural g.days "día" "días"))] ++ [("Estado", mark "warn" "Propuesto, falta confirmarlo") | not g.confirmed])
+             _ -> p [class_ "hint"] [text "Te lo proponemos cuando elijas tu rubro."]] | env.seat.money, may env SeePayouts, m.open == Nothing ]
+      ++ [ section [] ([h2 [] [text "Contactos"], p [class_ "hint"] [text "A quién le escribimos por temas puntuales: pagos, contenidos, sistemas."]]
+             ++ (case m.open of
+                   Just n -> [form [onSubmit Send, novalidate True] [t "name" "Nombre" "" [], div [class_ "pair"] [t "email" "Email" "" [type_ "email"], t "phone" "Celular" "" [type_ "tel"]], t "about" "Para qué" "" [], ending f (if n == 0 then "Agregar" else "Guardar") [act CloseContact "Cancelar"]]]
+                   Nothing -> [grid ["Nombre", "Email", "Celular", "Para qué", ""] [(show c.id, [text c.name, text c.email, text c.phone, text c.about, if mine then div [class_ "row"] [small' (Open (Just c.id) [("name", c.name), ("email", c.email), ("phone", c.phone), ("about", c.about)]) "Editar", small' (Drop c.id) "Borrar"] else nothing]) | c <- p'.contacts] | not (null p'.contacts)] ++ [act (Open (Just 0) []) "Agregar un contacto" | mine])) ]))
+  Money' -> screen "Datos bancarios" [main' (Open (Just 0) [("country", env.seat.country)]) "Cargar una cuenta" | may env EditBank, m.open == Nothing] (trouble : once' m.banks Again (\bs ->
+    [ form [onSubmit Send, novalidate True]
+        ([ chosen Wrote f "country" "País del banco" ("Se te paga en " ++ bankCurrency (f # "country")) [(c.code, c.name) | c <- countries], t "holder" "Titular" "Como figura en el banco" [], t "bank" "Banco" "" [], t "account" (accountName (f # "country")) "" [attribute "autocomplete" "off"] ]
+          ++ [t "taxId" (if f # "country" == "AR" then "CUIT o CUIL del titular" else "RFC del titular") "" [] | f # "country" `elem` ["AR", "MX"]] ++ [t "more" "Routing number" "" [attribute "inputmode" "numeric"] | f # "country" == "US"] ++ [t "swift" "SWIFT / BIC" "" [] | f # "country" `elem` ["ES", "FR", "BO", "PA"]]
+          ++ [div [class_ "row"] [act Pick "Adjuntar una constancia", span [class_ "hint"] [text (maybe "Opcional: hace más rápida la verificación" (.name) m.proof)]], ending f "Guardar la cuenta" [act (Open Nothing []) "Cancelar"]]) | isJust m.open ]
+      ++ (if null bs then [empty' "Cargá la cuenta donde querés cobrar. La verificamos antes del primer pago." [] | m.open == Nothing] else
+           [grid ["Banco", "Cuenta", "Titular", "Moneda", "Estado", ""] [(show b.id, [text b.bank, text ("termina en " ++ b.ending), text (b.holder ++ (if b.otherHolder then " (distinto de tu razón social)" else "")), text b.currency, bankMark b, if b.status == ToVerify && may env EditBank then small' (Drop b.id) "Retirarla" else text b.note]) | b <- bs]]) ))
+  Places -> screen "Sucursales" [main' (Open (Just 0) [("country", env.seat.country), ("active", "1")]) "Nueva sucursal" | may env EditBranches, m.open == Nothing] (trouble : once' m.places Again (\bs ->
+    [ form [onSubmit Send, novalidate True]
+        [ t "name" "Nombre" "Como la conoce tu gente: Centro, Shopping" [], div [class_ "pair"] [t "address" "Dirección" "" [], t "city" "Ciudad" "" []], div [class_ "pair"] [chosen Wrote f "country" "País" "" [(c.code, c.name) | c <- countries], t "phone" "Teléfono" "" [type_ "tel"]]
+        , t "spot" "Lugar en el mapa" "Latitud y longitud, como -34.9058,-56.1913" [], area Wrote f "notes" "Indicaciones" "Horarios, cómo llegar" 2, ticked Wrote f "active" "Está abierta: se puede canjear", ending f "Guardar la sucursal" [act (Open Nothing []) "Cancelar"] ] | isJust m.open ]
+      ++ (if null bs then [empty' "Sin sucursales igual podés vender. Cargarlas te dice dónde se canjea cada código." [] | m.open == Nothing] else
+           [grid ["Nombre", "Dirección", "Teléfono", "Estado", ""] [(show b.id, [text b.name, text (S.intercalate ", " [x | x <- [b.address, b.city], x /= ""]), text b.phone, if b.active then mark "good" "Abierta" else mark "" "Cerrada"
+             , if not (may env EditBranches) then nothing else if m.sure == Just b.id then div [class_ "row"] [danger (Drop b.id) "Borrarla", act (Sure Nothing) "Cancelar"] else div [class_ "row"] [small' (Open (Just b.id) [("name", b.name), ("address", b.address), ("city", b.city), ("country", b.country), ("spot", b.spot), ("phone", b.phone), ("notes", b.notes), ("active", if b.active then "1" else "")]) "Editar", small' (Sure (Just b.id)) "Borrar"]]) | b <- bs]]) ))
+  People -> screen "Equipo" [main' (Open (Just 0) [("role", show Counter)]) "Invitar" | m.open == Nothing] (trouble : once' m.people Again (\ms ->
+    [ form [onSubmit Send, novalidate True]
+        ((if m.open == Just 0 then [div [class_ "pair"] [t "name" "Nombre" "" [], t "email" "Email" "Ahí le llega la invitación" [type_ "email"]], picks Wrote f "role" "Qué va a poder hacer" [(show r, roleName' r, does r) | r <- [Counter, Manager, Accounting, Viewer, Admin]]] else [])
+          ++ [ticks Wrote f "branches" "Sucursales" "Sin elegir ninguna, puede en todas" [(b.id, b.name) | b <- env.seat.branches] | not (null env.seat.branches)] ++ [ending f (if m.open == Just 0 then "Enviar la invitación" else "Guardar") [act (Open Nothing []) "Cancelar"]]) | isJust m.open ]
+      ++ [ grid ["Nombre", "Email", "Rol", "Sucursales", ""] [(show x.id, [ text (x.name ++ (if x.you then " (vos)" else "")), text x.email
+           , if x.you then text (roleName' x.role) else select [aria "label" ("Rol de " ++ x.name), value (show x.role), onInput (\r -> maybe Again (Role' x.id) (read r))] [option [value (show r)] [text (roleName' r)] | r <- [minBound .. maxBound]]
+           , text (if null x.branches then "Todas" else S.intercalate ", " [b.name | b <- env.seat.branches, b.id `elem` x.branches])
+           , if m.sure == Just x.id then div [class_ "row"] [danger (Drop x.id) "Sacar del equipo", act (Sure Nothing) "Cancelar"] else div [class_ "row"] ([mark "warn" "Invitación pendiente" | x.waiting] ++ [small' (Resend x.id x.email) "Reenviar" | x.waiting] ++ [small' (Open (Just x.id) [("branches", fromSeveral x.branches)]) "Sucursales" | not (null env.seat.branches)] ++ [small' (Sure (Just x.id)) "Sacar" | not x.you]) ]) | x <- ms] ]))
+  Keys -> screen "Desarrolladores" [main' (Open (Just 0) []) "Crear una clave" | m.open == Nothing, env.seat.keysOn] (trouble :
+    [notice "good" [p [] [strong [] [text "Copiá la clave ahora: no la volvemos a mostrar."]], codeText k, p [class_ "hint"] [text "Guardala en tu sistema, no en un chat ni en un mail."]] | Just k <- [m.secret]]
+      ++ [p [class_ "lead"] [text "Con una clave, tu caja o tu sistema valida y canjea códigos por la API, con tu mismo rol."]]
+      ++ [notice "" [text "Tu comercio todavía no tiene habilitadas las claves. Escribinos y te las activamos."] | not env.seat.keysOn]
+      ++ [form [onSubmit Send, novalidate True] [t "name" "Qué sistema la va a usar" "Por ejemplo: Caja de Centro" [], ending f "Crear la clave" [act (Open Nothing []) "Cancelar"]] | isJust m.open]
+      ++ once' m.keys Again (\ks -> [grid ["Nombre", "Empieza con", "Creada", "Último uso", ""] [(show k.id, [text k.name, codeText (k.prefix ++ "…"), text (dated k.created), text (if k.used == "" then "Nunca" else dated k.used)
+          , if m.sure == Just k.id then div [class_ "row"] [danger (Drop k.id) "Eliminarla", act (Renew k.id) "Renovarla", act (Sure Nothing) "Cancelar"] else small' (Sure (Just k.id)) "Eliminar o renovar"]) | k <- ks] | not (null ks)])
+      ++ [section [] [h2 [] [text "Probala"], pre [class_ "terms"] [text "curl -X POST https://tu-direccion/api/v1/me/redemption/validate \\\n  -H \"Authorization: Bearer $CLAVE\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{ \"code\": \"K7MQ4XR9TPWD\", \"branchId\": \"brn_1\" }'"]]])
+  TheShop -> screen "Integraciones" [] (trouble : once' m.shop Again (\s -> case s of
+    Just x | x.connected, m.open == Nothing ->
+      [ facts [("Tienda", text x.name), ("Dirección", text x.url), ("Moneda", text x.currency), ("Estado", mark "good" "Conectada"), ("Lotes que crean cupones", text (show x.lots))]
+      , fieldset [class_ "field picks"] (legend [] [text "Qué lotes crean cupones"] : [label [class_ (if x.everyLot == v then "pick on" else "pick")] [input [type_ "radio", name "every", checked (x.everyLot == v), disabled (not (may env HandleShop)), onInput (\_ -> Every v)] [], span [] [strong [] [text a'], small [] [text b]]] | (v, a', b) <- [(True, "Todos los que se canjean en mi sistema", "Los nuevos entran solos; podés dejar afuera los que quieras"), (False, "Sólo los que marque", "Lo elegís en cada lote")]])
+      , section [] [h2 [] [text "Cupones"], if null x.coupons then empty' "Cuando se venda un código de esos lotes, su cupón aparece acá." [] else
+          grid ["Código", "Estado", "Qué pasó", "Cuándo", ""] [(show c.id, [codeText c.value, mark (case c.status of { "Creado" -> "good"; "Usado" -> "good"; "Con error" -> "bad"; _ -> "" }) c.status, text c.why, text (dated c.at), if c.status == "Con error" && may env SetCoupons then small' (Retry c.id) "Reintentar" else nothing]) | c <- x.coupons]] ]
+        ++ [if m.sure == Just 0 then notice "warn" [p [] [text "Los códigos que se vendan desde ahora no van a crear cupones. Los que ya están en tu tienda quedan."], div [class_ "row"] [danger (Drop 0) "Desconectarla", act (Sure Nothing) "Cancelar"]] else act (Sure (Just 0)) "Desconectar la tienda" | may env HandleShop]
+    _ ->
+      [ p [class_ "lead"] [text "Conectá tu tienda online y cada código que se venda se crea solo como cupón, listo para usar al pagar. Cuando alguien lo usa, el código queda usado."] ]
+        ++ (if may env HandleShop then [form [onSubmit Send, novalidate True] [t "address" "Dirección de la tienda" "La de su API, con https" [type_ "url"], t "token" "Permiso" "El token que te da la tienda" [attribute "autocomplete" "off"], ending f "Conectar la tienda" []]] else [notice "" [text "La conecta un Administrador."]])))
+  Past -> screen "Historial" [] (once' m.past Again (\l -> [grid ["Cuándo", "Quién", "Qué hizo"] [(show i, [text (dated e.at), text e.who, text e.what]) | (i, e) <- zip [0 :: Int ..] l.rows], pager 30 m.page' l.count To]))
+  where
+    f = m.form
+    t = typed Wrote f
+    mine = may env EditMerchant
+    tax = maybe "Identificación fiscal" (.tax) (country env.seat.country)
+    trouble = div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]
+    points n = show (quot n 100) ++ (if mod n 100 == 0 then "" else "," ++ S.drop 1 (show (100 + mod n 100))) ++ " %"
+
+does :: Role -> String
+does = \case
+  Admin -> "Todo, incluso el equipo, el banco y las claves"
+  Manager -> "Productos, códigos, publicaciones, sucursales y canjes"
+  Counter -> "Canjear, y ver los canjes de sus sucursales"
+  Accounting -> "Liquidaciones, facturas y datos bancarios"
+  Viewer -> "Mirar, sin cambiar nada"
+
+accountName :: String -> String
+accountName = \case
+  "AR" -> "CBU"
+  "MX" -> "CLABE"
+  "PE" -> "CCI"
+  c | c `elem` ["ES", "FR", "CR"] -> "IBAN"
+  _ -> "Número de cuenta"
+
+bankMark :: Bank -> Html msg
+bankMark b = case b.status of
+  ToVerify -> mark "warn" "En revisión"
+  BankVerified -> mark "good" "Verificada"
+  BankRejected -> mark "bad" "Rechazada"
+  BankReplaced -> mark "" "Reemplazada"
+  Withdrawn -> mark "" "Retirada"

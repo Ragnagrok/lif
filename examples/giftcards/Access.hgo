@@ -3,6 +3,8 @@ module Access where
 
 import Api
 import Control.Monad
+import qualified Data.ByteString as B
+import Data.Encoding (base64DecodeBytes)
 import qualified Data.String as S
 import Data.Time (Time)
 import Domain
@@ -54,7 +56,27 @@ tell merchant roles subject body = do
 saveFile :: Upload -> Tx Wrong FilesId
 saveFile u = do
   needs "file" "El archivo es demasiado grande: hasta 8 MB" (S.length u.content <= 11200000)
+  -- what it is, by how its bytes begin, and not by what who sends it says
+  needs "file" "El archivo no es lo que dice su nombre: abrilo, guardalo de nuevo y probá otra vez" (maybe False (`S.isPrefixOf` u.content) (lookup u.type_ beginnings))
   insertGet (Files {id = fresh, name = val u.name, type_ = val u.type_, content = val u.content}) (\f -> col f.id)
+
+-- In base64, as they travel.
+beginnings :: [(String, String)]
+beginnings = [("application/pdf", "JVBERi"), ("image/png", "iVBORw0KGgo"), ("image/jpeg", "/9j/"), ("image/webp", "UklGR")]
+
+-- How wide an image is, or 0 if it does not say it where we look.
+widthOf :: Upload -> Int
+widthOf u = case base64DecodeBytes u.content of
+  Right b | u.type_ == "image/png" -> two b 18
+          | u.type_ == "image/jpeg" -> part b 2
+  _ -> 0
+  where
+    two b i = maybe 0 id ((\x y -> fromIntegral x * 256 + fromIntegral y) <$> (b B.!? i) <*> (b B.!? (i + 1)))
+    -- a JPEG is parts, each with its length; those of C0 to CF say the size, but for three
+    part b i = case (b B.!? i, b B.!? (i + 1)) of
+      (Just 0xFF, Just m) | m >= 0xC0, m <= 0xCF, m `notElem` [0xC4, 0xC8, 0xCC] -> two b (i + 7)
+                          | otherwise -> part b (i + 2 + max 2 (two b (i + 2)))
+      _ -> 0
 
 image :: Upload -> Bool
 image u = u.type_ `elem` ["image/png", "image/jpeg", "image/webp"]

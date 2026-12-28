@@ -1,7 +1,7 @@
 -- Passwords, secrets, sessions and limits.
 module Lif.Safe
   ( hashPassword, checkPassword, token, digits, letters, letterDigits, seal, unseal
-  , signIn, signedIn, signOut, signOutAll, limited
+  , signIn, signedIn, signOut, signOutAll, limited, forgiven
   ) where
 
 import qualified Crypto.Hash as Hash
@@ -50,3 +50,7 @@ limited db key most seconds = do
   pure $ case rows of
     Right [[n, wait]] | Just n' <- get n, Just w <- get wait -> if n' <= most then Right (most - n') else Left (max 1 w)
     _ -> Right 0
+
+-- That one did not count: who comes in with the right password has not tried.
+forgiven :: DB -> String -> IO ()
+forgiven db key = () <$ (loosely db (sql [T "update lif_limits set count = greatest(count - 1, 0) where key = ", P ("=" ++ key)]) :: IO (Either () [[String]]))

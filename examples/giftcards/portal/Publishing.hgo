@@ -1,0 +1,157 @@
+-- The publications: what a channel shows, its photos and its terms.
+module Publishing (Model, Msg, start, update, view) where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Domain
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Url
+
+data Model = Model
+  { which :: Maybe Int -- 0 is a new one
+  , list :: Loading [Pub], this :: Loading (Maybe Pub), products :: Loading [Product], form :: Form, terms :: Form, preview :: String, closing :: Bool, problem :: String }
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | WroteTerms String String
+  | Listed' (Loading [Pub])
+  | Found' (Loading (Maybe Pub))
+  | Products' (Loading [Product])
+  | Again
+  | Save
+  | Saved (Loading (Either Wrong Int))
+  | Preview
+  | Previewed (Loading (Either Wrong String))
+  | SaveTerms
+  | TermsSaved (Loading Done)
+  | PickPhoto
+  | Photo' (Either String Upload)
+  | Move Int Int
+  | Remove Int
+  | Closing Bool
+  | Set PubStatus
+  | Did String (Loading Done)
+
+start :: Env -> Url -> (Model, [Cmd Msg])
+start env url = case url.path of
+  ["publicaciones", "nueva"] -> (base (Just 0), [ask env.server portal.products () Products'])
+  ["publicaciones", n] | Just k <- read n -> (base (Just k), [ask env.server portal.pub k Found', ask env.server portal.products () Products'])
+  _ -> (base Nothing, [ask env.server portal.pubs () Listed'])
+
+base :: Maybe Int -> Model
+base which = Model {which, list = Waiting, this = Waiting, products = Waiting, form = blank, terms = blank, preview = "", closing = False, problem = ""}
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = case msg of
+  Wrote k v -> (m {form = wrote k v m.form}, [], Quiet)
+  WroteTerms k v -> (m {terms = wrote k v m.terms, preview = ""}, [], Quiet)
+  Listed' l -> (m {list = l}, [], Quiet)
+  Products' l -> (m {products = l}, [], Quiet)
+  Found' l -> (case l of
+    Got (Just x) -> m {this = l, form = if m.form == blank then formOf [("name", x.name), ("short", x.short), ("long", x.long), ("products", fromSeveral (map (.id) x.products))] else m.form, terms = if m.terms == blank then termsForm x.terms else m.terms}
+    _ -> m {this = l}, [], Quiet)
+  Again -> let (m', cs) = start env (at (case m.which of { Nothing -> ["publicaciones"]; Just 0 -> ["publicaciones", "nueva"]; Just n -> ["publicaciones", show n] })) in (m', cs, Quiet)
+  Save -> (m {form = sent f}, [ask env.server portal.savePub (SavePub {id = n', name = f # "name", short = f # "short", long = f # "long", products = several f "products"}) Saved], Quiet)
+  Saved r -> case answered r f of
+    Right n | n' == 0 -> (m, [goTo (at ["publicaciones", show n])], Say "Publicación creada")
+            | otherwise -> (m {form = f {sending = False}}, [again], Say "Guardado")
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  Preview -> (m, [ask env.server portal.previewTerms (n', toTerms m.terms) Previewed], Quiet)
+  Previewed r -> case answered r m.terms of
+    Right t -> (m {preview = t}, [], Quiet)
+    Left f' -> (m {terms = f'}, toWrong f', Quiet)
+  SaveTerms -> (m {terms = sent m.terms}, [ask env.server portal.saveTerms (n', toTerms m.terms) TermsSaved], Quiet)
+  TermsSaved r -> case answered r m.terms of
+    Right () -> (m {terms = m.terms {sending = False}, preview = ""}, [again], Say "Condiciones guardadas")
+    Left f' -> (m {terms = f'}, toWrong f', Quiet)
+  PickPhoto -> (m {problem = ""}, [perform (Photo' <$> chooseFile ["image/png", "image/jpeg", "image/webp"])], Quiet)
+  Photo' (Right u) -> (m, [ask env.server portal.addPhoto (n', u) (Did "Foto agregada")], Quiet)
+  Photo' (Left why) -> (m {problem = why}, [], Quiet)
+  Move n by -> (m, [ask env.server portal.movePhoto (n, by) (Did "")], Quiet)
+  Remove n -> (m, [ask env.server portal.deletePhoto n (Did "Foto borrada")], Quiet)
+  Closing c -> (m {closing = c}, [], Quiet)
+  Set to' -> (m {closing = False, problem = ""}, [ask env.server portal.setPub (n', to') (Did (case to' of { InReview -> "La estamos revisando"; PubPaused -> "Quedó en pausa"; PubActive -> "Ya se vuelve a mostrar"; PubDraft -> "Volvió a borrador"; PubClosed -> "Dada de baja" }))], Quiet)
+  Did said r -> case answered r blank of
+    Right () -> (m {problem = ""}, [again], if said == "" then Quiet else Say said)
+    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+  where
+    f = m.form
+    n' = fromMaybe 0 m.which
+    again = ask env.server portal.pub n' Found'
+
+termsForm :: Terms -> Form
+termsForm t = formOf [("used", show t.used), ("shop", t.shop), ("steps", t.steps), ("days", t.days), ("booking", t.booking), ("combines", flag t.combines), ("several", flag t.several), ("perPerson", t.perPerson), ("minimum", t.minimum), ("cap", t.cap), ("excludes", t.excludes), ("refunds", t.refunds), ("notes", t.notes)]
+  where flag b = if b then "1" else ""
+
+toTerms :: Form -> Terms
+toTerms f = Terms {used = fromMaybe InStore (read (f # "used")), shop = f # "shop", steps = f # "steps", days = f # "days", booking = f # "booking", combines = on' f "combines", several = on' f "several", perPerson = f # "perPerson", minimum = f # "minimum", cap = f # "cap", excludes = f # "excludes", refunds = f # "refunds", notes = f # "notes"}
+
+pubMark :: PubStatus -> Html msg
+pubMark = \case
+  PubDraft -> mark "" "Borrador"
+  InReview -> mark "warn" "En revisión"
+  PubActive -> mark "good" "Activa"
+  PubPaused -> mark "warn" "En pausa"
+  PubClosed -> mark "" "Dada de baja"
+
+view :: Env -> Model -> Html Msg
+view env m = case m.which of
+  Nothing -> screen "Publicaciones" [goesMain ["publicaciones", "nueva"] "Nueva publicación" | edits] (once' m.list Again (\ps ->
+    if null ps then [empty' "Una publicación es lo que se ve en el canal: junta tus productos de un mismo tipo, con fotos y condiciones de uso." [goesMain ["publicaciones", "nueva"] "Crear la primera" | edits]] else
+      [ul [class_ "covers"] [li [keyed (show x.id)] [link (at ["publicaciones", show x.id]) [class_ ("cover " ++ kindClass x.kind)]
+        [ div [class_ "cover-photo"] [picture ph.file "" | ph : _ <- [x.photos]], strong [] [text x.name], span [] [text (plural (length x.products) "producto" "productos" ++ " en " ++ x.currency)], pubMark x.status ]] | x <- ps]]))
+  Just 0 -> screen "Nueva publicación" [] (once' m.products Again (\ps -> [productsForm ps Nothing "Crear la publicación"]))
+  Just _ -> div [] (case m.this of
+    Got (Just x) -> [one x]
+    _ -> [screen "Publicación" [] (once' m.this Again (const [empty' "Esa publicación no está." [goesAct ["publicaciones"] "Ver las publicaciones"]]))])
+  where
+    edits = may env Publish
+    f = m.form
+    one x = screen x.name []
+      ([ p [class_ "row"] [slip x.kind, pubMark x.status, span [class_ "hint"] [text (S.intercalate ". " [t | t <- [x.shownIn, x.seen], t /= ""])]] ]
+        ++ [notice "warn" [strong [] [text "Hay que corregir algo: "], text x.note] | x.note /= ""]
+        ++ [div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
+        ++ [notice "" [p [] [text "Antes de que salga, falta:"], ul [] [li [] [text t] | t <- nub' (x.stops ++ x.lacks)]] | x.status == PubDraft, x.stops ++ x.lacks /= []]
+        ++ [steps x | edits, x.status /= PubClosed]
+        ++ (if x.status == PubClosed then [] else
+             [ section [] (h2 [] [text "Fotos"] : p [class_ "hint"] [text "La primera es la portada. JPG, PNG o WebP, hasta 10."] : photos x)
+             , section [] (h2 [] [text "Qué ofrece"] : once' m.products Again (\ps -> if edits then [productsForm ps (Just x) "Guardar"] else [ul [] [li [] [text (withOffer q.name q.offer)] | q <- x.products]]))
+             , section [] (h2 [] [text "Condiciones de uso"] : (if edits then [termsView x] else [termsOf x.termsText])) ]))
+    nub' xs = case xs of { [] -> []; y : ys -> y : nub' (filter (/= y) ys) }
+    steps x
+      | m.closing = notice "warn" [p [] [text "Dar de baja no tiene vuelta: deja de verse, y sus productos quedan libres para otra."], div [class_ "row"] [danger (Set PubClosed) "Darla de baja", act (Closing False) "Cancelar"]]
+      | otherwise = div [class_ "row"] ((case x.status of
+          PubDraft -> [main' (Set InReview) "Avisar que está lista" | null x.stops]
+          InReview -> [act (Set PubDraft) "Volver a borrador"]
+          PubActive -> [act (Set PubPaused) "Poner en pausa"]
+          PubPaused -> [main' (Set PubActive) "Volver a mostrarla"]
+          PubClosed -> []) ++ [act (Closing True) "Dar de baja"])
+    photos x =
+      [ ul [class_ "photos"] [li [keyed (show ph.id)] (picture ph.file ("Foto " ++ show i ++ " de " ++ x.name) : [p [class_ "hint"] [text ("Mide " ++ grouped ph.width ++ " px de ancho: conviene de 1.200 o más")] | ph.width > 0, ph.width < 1200] ++ [div [class_ "row"]
+          ([small' (Move ph.id (-1)) "Antes" | i > 1] ++ [small' (Move ph.id 1) "Después" | i < length x.photos] ++ [small' (Remove ph.id) "Borrar"]) | edits]) | (i, ph) <- zip [1 :: Int ..] x.photos] | not (null x.photos) ]
+        ++ [act PickPhoto "Agregar una foto" | edits, length x.photos < 10]
+    productsForm ps x label' =
+      let mine = maybe [] (map (.id) . (.products)) x
+          kinds = case [kindOf q.offer | q <- ps, q.id `elem` several f "products"] of { k : _ -> [k]; [] -> [] }
+          free' = [q | q <- ps, q.status /= Ended, isNothing q.publication || q.id `elem` mine, null kinds || kindOf q.offer `elem` kinds]
+       in form [onSubmit Save, novalidate True]
+            [ ticks Wrote f "products" "Productos" (if null free' then "No tenés productos libres: cada uno va en una sola publicación" else "Del mismo tipo y la misma moneda") [(q.id, withOffer q.name (offerText q.currency q.offer)) | q <- free']
+            , typed Wrote f "name" "Título" "Vacío, lleva el nombre del producto" [], typed Wrote f "short" "En pocas palabras" "Hasta 200 caracteres" [], area Wrote f "long" "Más detalle" "" 4
+            , ending f label' [] ]
+    termsView x = div [class_ "split"]
+      [ form [onSubmit SaveTerms, novalidate True]
+          ([ picks WroteTerms t "used" "Dónde se usa" [("InStore", "En el local", ""), ("Online", "En la tienda online", ""), ("Both", "En los dos", "")] ]
+            ++ [typed WroteTerms t "shop" "Dirección de la tienda" "Con https. Vacío es la de tu perfil" [type_ "url"] | t # "used" /= "InStore"]
+            ++ [ area WroteTerms t "steps" "Cómo se usa, paso a paso" "Vacío, ponemos los pasos de siempre" 3
+               , div [class_ "pair"] [typed WroteTerms t "days" "Días y horarios" "" [], typed WroteTerms t "booking" "Reserva" "" []]
+               , ticked WroteTerms t "combines" "Se combina con otras promociones", ticked WroteTerms t "several" "Se pueden usar varios juntos"
+               , div [class_ "pair"] [typed WroteTerms t "perPerson" "Límite por persona" "" [], typed WroteTerms t "minimum" "Compra mínima" "" []]
+               , typed WroteTerms t "excludes" "Qué no incluye" "" [], typed WroteTerms t "refunds" "Cambios y devoluciones" "" [], area WroteTerms t "notes" "Algo más" "" 2
+               , ending t (if x.termsOk then "Guardar las condiciones" else "Están bien: guardar") [act Preview "Ver cómo quedan"] ])
+      , div [role "status"] [termsOf (if m.preview == "" then x.termsText else m.preview)] ]
+    t = m.terms

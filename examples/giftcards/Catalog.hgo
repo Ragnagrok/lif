@@ -85,7 +85,7 @@ expiryText :: String -> Expiry -> String
 expiryText zone = \case
   Never -> "No vence"
   DaysAfterSale n -> "A los " ++ show n ++ " días de la compra"
-  On t -> "El " ++ dayAt zone t
+  On t -> "El " ++ dated (dayAt zone t)
 
 -- Lots ----------------------------------------------------------------------
 
@@ -277,10 +277,10 @@ changeLot s ask = do
         (_, Forever) -> pure b.expiry
         (Never, _) -> refuse (wrong "Sus códigos no vencen: no hay nada que extender")
         (DaysAfterSale k, Days m) -> needs "when" ("Tienen que ser más de " ++ show k ++ " días") (m > k && m <= 3650) >> pure (DaysAfterSale m)
-        (On t, Day d) -> needs "when" ("Tiene que ser después del " ++ day t) (d > day t && d >= today) >> whenOf s.zone today (Day d)
+        (On t, Day d) -> needs "when" ("Tiene que ser después del " ++ dated (day t)) (d > day t && d >= today) >> whenOf s.zone today (Day d)
         _ -> refuse (Wrong {field = "when", why = "La forma de vencer no cambia: para eso, reemplazá lo que no se vendió"})
       end <- if until == "" then pure b.sellUntil else do
-        needs "sellUntil" (maybe "Se vende sin fecha límite: no hay nada que extender" (\t -> "Tiene que ser después del " ++ day t) b.sellUntil) (maybe False (\t -> until > day t) b.sellUntil)
+        needs "sellUntil" (maybe "Se vende sin fecha límite: no hay nada que extender" (\t -> "Tiene que ser después del " ++ dated (day t)) b.sellUntil) (maybe False (\t -> until > day t) b.sellUntil)
         endOfSale s.zone today expiry until
       needs "" "No cambia nada" (expiry /= b.expiry || end /= b.sellUntil)
       let after = b {expiry, sellUntil = end}
@@ -293,7 +293,7 @@ changeLot s ask = do
           when alsoSold (enqueue couponDates n)
         Access.note s ("Extendió la vigencia del lote " ++ show n)
       pure $ ["Vencen: " ++ expiryText s.zone b.expiry ++ " → " ++ expiryText s.zone expiry | expiry /= b.expiry]
-        ++ ["Se vende hasta: " ++ maybe "sin fecha" day b.sellUntil ++ " → " ++ maybe "sin fecha" day end | end /= b.sellUntil]
+        ++ ["Se vende hasta: " ++ maybe "sin fecha" (dated . day) b.sellUntil ++ " → " ++ maybe "sin fecha" (dated . day) end | end /= b.sellUntil]
         ++ [if alsoSold && expiry /= b.expiry then show sold ++ " vendidos sin usar toman la vigencia nueva" else show sold ++ " vendidos sin usar quedan como están"]
         ++ ["Este lote se va a volver a vender: vuelven " ++ unsold | reopened]
         ++ ["Extendé la fecha también en tu sistema: ahí es donde se validan" | b.place == TheirSystem]
@@ -317,7 +317,7 @@ changeLot s ask = do
       really $ do
         _ <- update lots (\l -> [l.sellUntil .= val end]) mine
         Access.note s ("Acortó la venta del lote " ++ show n)
-      pure ["Se vende hasta: " ++ maybe "sin fecha" day b.sellUntil ++ " → " ++ d, "Dejan de venderse ese día " ++ unsold, "Los " ++ show sold ++ " vendidos sin usar siguen valiendo: " ++ expiryText s.zone b.expiry]
+      pure ["Se vende hasta: " ++ maybe "sin fecha" (dated . day) b.sellUntil ++ " → " ++ dated d, "Dejan de venderse ese día " ++ unsold, "Los " ++ show sold ++ " vendidos sin usar siguen valiendo: " ++ expiryText s.zone b.expiry]
     Replace when' until -> do
       needs "" "Un código para todos no se reemplaza: acortá su venta, o cargá otro" (b.kind /= ByAll)
       needs "" "No queda nada para pasar a otro lote" (state == Selling)
@@ -342,7 +342,7 @@ changeLot s ask = do
         _ <- delete codes (\c -> c.lotId .== val b.id)
         _ <- update lots (\l -> [l.status .= tag Annulled]) mine
         Access.note s ("Anuló el lote " ++ show n)
-      pure $ ["Salen de la venta " ++ unsold, "Sus códigos se borran"] ++ ["Alguien descargó la planilla el " ++ day t ++ ": sacalos de tu sistema" | Just t <- [b.downloaded]]
+      pure $ ["Salen de la venta " ++ unsold, "Sus códigos se borran"] ++ ["Alguien descargó la planilla el " ++ dated (day t) ++ ": sacalos de tu sistema" | Just t <- [b.downloaded]]
 
 -- Those sold and not used yet, or sold in all for a code that everyone has.
 unusedOf :: Batch -> Tx e Int

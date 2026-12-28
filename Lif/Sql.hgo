@@ -3,7 +3,9 @@
 module Lif.Sql where
 
 import Control.Concurrent.Context (Context, currentContext)
+import Data.Char (isAlphaNum)
 import Data.Json (FromJson, Json, ToJson, decode, encode)
+import qualified Data.Map as Map
 import qualified Data.String as S
 import Data.Time (Time, format, parse, utc)
 import qualified Data.Vector as V
@@ -390,13 +392,21 @@ running loose try db (Tx t) = do
 failure :: String -> Stop e
 failure why = if S.isPrefixOf "!" why then Again else Broken why
 
+-- The text, and its parameters. One that is there twice, with the same type, has
+-- one number: an expression of group by has to be the one that is selected.
 render :: [Piece] -> (String, [String])
 render ps = (S.concat (reverse texts), reverse params)
   where
-    (texts, params, _) = foldl step ([], [], 1 :: Int) ps
-    step (ts, vs, n) = \case
-      T t -> (t : ts, vs, n)
-      P v -> (("$" ++ show n) : ts, v : vs, n + 1)
+    (texts, params, _, _) = foldl step ([], [], 1 :: Int, Map.empty) (zip ps (drop 1 (map typeOf ps) ++ [""]))
+    step (ts, vs, n, seen) = \case
+      (T t, _) -> (t : ts, vs, n, seen)
+      (P v, "") -> (("$" ++ show n) : ts, v : vs, n + 1, seen)
+      (P v, t) -> case Map.lookup (v, t) seen of
+        Just k -> (("$" ++ show k) : ts, vs, n, seen)
+        Nothing -> (("$" ++ show n) : ts, v : vs, n + 1, Map.insert (v, t) n seen)
+    typeOf = \case
+      T t | S.isPrefixOf "::" t -> S.takeWhile (\c -> isAlphaNum c || c == ':' || c == '_' || c == '[' || c == ']') t
+      _ -> ""
 
 -- What has no word here. Each value is "=" and its text, or "" for NULL.
 sql :: [Piece] -> Tx e [[String]]
