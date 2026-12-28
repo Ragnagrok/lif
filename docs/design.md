@@ -79,6 +79,13 @@ the end. Nobody has to write a program for that (`Lif/Talk.hgo`, `pg/`):
 
 A purchase of the box office went from ten trips to three.
 
+## What it wrote itself, it reads by its place
+
+To insert an order and then read it by its id is what everybody writes. But in a `serializable` transaction Postgres keeps which page of the index was read to find it: the last one, where everybody
+else inserts theirs. So all the purchases of a moment were in each other's way, of whatever event they were: 7000 transactions undone for 6000 orders, and one of a hundred buyers waited half a second. Now the insert leaves in a
+setting of the transaction where the row is (its `ctid`), and the read goes there, for which Postgres keeps nothing (`pg/own.go`). If something moved the row, as a trigger, there is nothing in that place, and the transaction is tried again
+with the read as it was written. `tries/Own.hgo` tries it: none is undone.
+
 ## Those who want the same row go together
 
 When two transactions meet at a row, there is a line for that row for two seconds: who comes to it takes a place, and waits with no connection. It is known by the table and the first column

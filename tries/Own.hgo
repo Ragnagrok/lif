@@ -1,0 +1,56 @@
+-- A transaction reads the rows that it inserted by their place, and not by the index
+-- (pg/own.go): it has to read what it would have read, also when something changed them
+-- since, and those who do it at once are not in each other's way.
+-- DATABASE_URL is any Postgres.
+module Main where
+
+import Control.Concurrent.Async (forConcurrently)
+import Control.Monad
+import Lif.Sql
+import System.Environment (lookupEnv)
+import System.Exit (exitFailure)
+
+data Notes f = Notes {id :: f Int, body :: f String}
+
+instance Table Notes where
+  tableName _ = "own_notes"
+  columnsOf p = Notes {id = named p "id", body = named p "body"}
+  assigned r = [to "id" r.id, to "body" r.body]
+
+notes :: Named Notes
+notes = theTable
+
+write' :: String -> Tx String Int
+write' s = insertGet (Notes {id = given, body = val s}) (\n -> col n.id)
+
+body :: Int -> Tx String String
+body n = selectOr "it is not there" (do { r <- from notes; where_ (r.id .== val n); pure (col r.body) })
+
+main :: IO ()
+main = do
+  db <- lookupEnv "DATABASE_URL" >>= connect . (++ "?pool_max_conns=20") . fromMaybe ""
+  always db (forM_
+    [ "drop table if exists own_notes"
+    , "create table own_notes (id bigint generated always as identity primary key, body text not null)" ] (\s -> sql [T s]))
+  -- each is done several times: the ids come before from the second on
+  let is name wanted t = do
+        got <- replicateM 6 (transaction db t)
+        if all (== wanted) got then putStrLn ("ok   " ++ name) else putStrLn ("FAIL " ++ name ++ ": " ++ show got) >> exitFailure
+  is "what it inserted" (Right "a") (write' "a" >>= body)
+  is "two of one table" (Right ("a", "b", "a")) (do { a <- write' "a"; b <- write' "b"; (,,) <$> body a <*> body b <*> body a })
+  is "after it changed it" (Right "c") (do { a <- write' "a"; _ <- update notes (\n -> [n.body .= val "c"]) (\n -> n.id .== val a); body a })
+  is "after it was sent" (Right ("a", "a")) (do { a <- write' "a"; _ <- select (do { r <- from notes; page 1 0; pure (col r.id) }); (,) <$> body a <*> body a })
+  is "after it deleted it" (Left "it is not there") (do { a <- write' "a"; _ <- delete notes (\n -> n.id .== val a); body a })
+  is "of a part that was undone" (Right (Left "no", "b")) (do { r <- attempt (write' "a" >>= body >> refuse "no" :: Tx String ()); b <- write' "b"; (,) r <$> body b })
+  is "twelve, more than are left" (Right (map show [1 .. 12 :: Int])) (mapM (write' . show) [1 .. 12 :: Int] >>= mapM body)
+  -- a trigger changes the row after it is inserted, and so it is in another place
+  always db (forM_
+    [ "create or replace function own_louder() returns trigger language plpgsql as $$ begin update own_notes set body = upper(body) where id = new.id and body <> upper(body); return null; end $$"
+    , "create trigger own_louder after insert on own_notes for each row execute function own_louder()" ] (\s -> sql [T s]))
+  is "what a trigger changed" (Right "A") (write' "a" >>= body)
+  always db (() <$ sql [T "drop trigger own_louder on own_notes"])
+  -- a hundred at once
+  _ <- transaction db (write' "a" >>= body)
+  all' <- concat <$> forConcurrently [1 .. 100 :: Int] (\who -> forM [1 .. 20 :: Int] (\i -> let s = show (who, i) in (== Right s) <$> transaction db (write' s >>= body)))
+  met <- always db (sql [T "select xact_rollback from pg_stat_database where datname = current_database()"])
+  if and all' then putStrLn ("ok   " ++ show (length all') ++ " at once, and Postgres undid " ++ show met) else putStrLn "FAIL at once" >> exitFailure

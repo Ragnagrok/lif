@@ -23,6 +23,7 @@ type Base struct {
 	*pgxpool.Pool
 	turns   turns
 	ids     ids
+	owns    owns
 	moments atomic.Bool  // whether the time of a transaction is asked for
 	ending  atomic.Int64 // how long a commit takes, in nanoseconds, more or less
 }
@@ -31,6 +32,9 @@ func Open(ctx context.Context, url string) (DB, error) {
 	config, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, err
+	}
+	if !strings.Contains(url, "pool_max_conns") {
+		config.MaxConns = mostConns
 	}
 	config.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	config.ConnConfig.RuntimeParams["datestyle"] = "ISO"
@@ -77,6 +81,9 @@ type Talk struct {
 	once    bool // it has a key, by which it is seen if it was done
 	again   bool // something was done already, it seems: once has to look first
 	careful bool
+	own     map[string]*own // the rows it inserted, by table, column and id
+	owned   int
+	plain   bool // it reads them as any other
 }
 
 // Answer is what a statement gives, when it is waited for.
@@ -85,6 +92,7 @@ type Answer struct {
 	args []string
 	pure bool // it only reads, and has no other effect
 	once bool // if its row was there, what it is for was done before
+	own  bool // it reads a row that the transaction inserted, by its place
 	must bool // it divides by zero if the transaction is not to go on
 	new  bool // it is prepared on the way
 	name string
@@ -105,6 +113,11 @@ const (
 	mostArgs  = 60 // one with more, as an insert of many rows, is not kept
 )
 
+// A transaction waits for the disk when it ends, and its connection with it: with as many as
+// processors, as pgx has it, there is little for them to do. Three servers with these
+// fit in a Postgres as it comes, which has room for a hundred.
+const mostConns = 32
+
 const (
 	patience  = 4 * time.Second
 	turnClass = 7165
@@ -118,7 +131,7 @@ func Begin(ctx context.Context, db DB, loose bool, before Tx) (Tx, error) {
 	if before == nil {
 		return t, nil
 	}
-	t.try, t.again = before.try+1, before.again
+	t.try, t.again, t.plain = before.try+1, before.again, before.plain
 	t.keys, before.keys = before.keys, nil
 	if before.want == "" || slices.Contains(t.keys, before.want) {
 		return t, nil
@@ -158,6 +171,11 @@ func Send(t Tx, pure bool, text *Text) *Answer {
 	a := &Answer{sql: string(text.sql), args: text.args, pure: pure}
 	if t.failed == nil && !t.loose {
 		t.line(a)
+		if !t.plain && pure {
+			t.readsOwn(a)
+		} else if !t.plain {
+			t.insertsOwn(a)
+		}
 	}
 	t.wrote = t.wrote || !pure
 	if t.failed == nil {
@@ -409,6 +427,10 @@ func (t *Talk) read() {
 	a := t.sent[0]
 	t.sent = t.sent[1:]
 	err := t.answer(a)
+	if err == nil && a.own && len(a.rows) == 0 {
+		t.moved(a)
+		return
+	}
 	if err == nil {
 		a.done = true
 		return

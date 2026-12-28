@@ -63,7 +63,7 @@ go vet ./...
 go test ./...
 go run ./cmd/lif new "$tmp/app" -replace "$here"
 n=lif_check_$$
-for t in queue crowd line away till money demo; do database "${n}_$t"; done
+for t in queue crowd line own away till money demo; do database "${n}_$t"; done
 # each journey of the portal has a copy of the demonstration for itself, made in its time
 journeys="portal portal-money portal-staff portal-products"
 databases+=("${n}_web")
@@ -83,6 +83,7 @@ jobs_() {
   DATABASE_URL=$(at "${n}_queue") hago run -i . tries/Queue.hgo
   DATABASE_URL=$(at "${n}_crowd") hago run -i . tries/Crowd.hgo
   DATABASE_URL=$(at "${n}_line") hago run -i . tries/Line.hgo
+  DATABASE_URL=$(at "${n}_own") hago run -i . tries/Own.hgo
   DATABASE_URL=$(at "${n}_away") tries/away.sh | grep -v 'tried again'
 }
 counter() {

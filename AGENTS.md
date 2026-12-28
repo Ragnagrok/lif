@@ -183,7 +183,7 @@ handlers = [flowing trials trial]               -- for work, with the others
 
 ## The rest
 
-- **Connections:** `?pool_max_conns=20` in the address of the database says how many each server opens, at most; if not, as many as the machine has processors, and no less than four. Postgres comes with room for a hundred in all.
+- **Connections:** `?pool_max_conns=20` in the address of the database says how many each server opens, at most; if not, 32. Postgres comes with room for a hundred in all.
 - **Text from outside** that has the character zero is refused by Postgres, and the transaction fails: `S.elem '\0' text` is to be looked at with what else makes it invalid.
 - **HTTP** is Hago's: `Network.HTTP.Server` (`route "GET /items/{id}" handler`, `pathValue`, `queryParam`, `header`, `json`, `withStatus`), and `Network.HTTP` to ask others. The routes are a list, so `answer (api db) (request "GET" "/items/1")` tries
   them with no network. What the server answers by itself (404, 405, 413 for a body of more than 10 MB, 500 when a handler fails, whose reason goes to standard error) is text:
