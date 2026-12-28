@@ -1,0 +1,96 @@
+-- Many at the same row, who go together in one transaction where they can: each one that
+-- was told it was done is there, once, and nobody else, whatever happens to those it went
+-- with. Some refuse after writing, some fail, some leave in the middle, some ask twice with the
+-- same key, and now and then Postgres closes the connection of all.
+-- DATABASE_URL is any Postgres.
+module Main where
+
+import Control.Concurrent
+import Control.Concurrent.Async (concurrently, forConcurrently, withAsync)
+import Control.Exception (try)
+import Control.Monad
+import qualified Data.Map as Map
+import Data.Maybe (fromMaybe)
+import qualified Data.Set as Set
+import qualified Data.String as S
+import Lif.Migration (migrate)
+import Lif.Sql
+import System.Environment (lookupEnv)
+import System.Exit (die, exitFailure)
+import System.Timeout (timeout)
+
+-- What became of one: it was told that it was done, or that it was not, or it does not know.
+data Told = Did | DidNot | Unknown
+  deriving (Eq, Ord, Show)
+
+many, each :: Int
+many = 150
+each = 24
+
+main :: IO ()
+main = do
+  db <- lookupEnv "DATABASE_URL" >>= connect . (++ "?pool_max_conns=20") . fromMaybe ""
+  migrate db [] >>= either die (\_ -> pure ())
+  always db (forM_
+    [ "drop table if exists line_seats", "drop table if exists line_taken"
+    , "create table line_seats (id bigint primary key, taken bigint not null, most bigint not null)"
+    , "create table line_taken (who text not null, seat bigint not null)"
+    , "insert into line_seats values (1, 0, 1000000), (2, 0, 700), (3, 0, 1000000)" ] (\s -> sql [T s]))
+  told <- withAsync (forever (threadDelay 150000 >> cut db)) (\_ ->
+    concat <$> forConcurrently [1 .. many] (\who -> forM [1 .. each] (\i -> one db who i)))
+  rows <- always db (sql [T "select who, count(*) from line_taken group by who"])
+  counts <- always db (sql [T "select s.id, s.taken, (select count(*) from line_taken t where t.seat = s.id) from line_seats s order by s.id"])
+  let there = Map.fromList [(S.drop 1 who, S.drop 1 n) | [who, n] <- rows]
+      wrong = [w | w@(who, t) <- told, case Map.lookup who there of
+                 Just "1" -> t == DidNot
+                 Just _ -> True
+                 Nothing -> t == Did ]
+      strange = Set.toList (Set.difference (Set.fromList (Map.keys there)) (Set.fromList (map fst told)))
+  putStrLn (unwords [show (length [() | (_, t) <- told, t == k]) ++ " " ++ show k | k <- [Did, DidNot, Unknown]] ++ ", and " ++ show (Map.size there) ++ " are there")
+  putStrLn ("seat, taken, and rows: " ++ show counts)
+  forM_ (take 10 wrong) (\(who, t) -> putStrLn (who ++ " was told " ++ show t ++ ", and is there " ++ Map.findWithDefault "0" who there ++ " times"))
+  let unlike = [() | [_, a, b] <- counts, a /= b]
+  if null wrong && null strange && null unlike then putStrLn "each was done once, and only who was told so" else exitFailure
+
+-- Postgres closes one of the connections that have a transaction.
+cut :: DB -> IO ()
+cut db = () <$ try (always db (sql [T "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and state <> 'idle' limit 1"]))
+
+take' :: Int -> String -> Tx String ()
+take' seat who = do
+  rows <- sql [T "select taken from line_seats where id = ", P ("=" ++ show seat)]
+  when (null rows) (refuse "no seat")
+  changed <- sql [T "update line_seats set taken = taken + 1 where id = ", P ("=" ++ show seat), T " and taken < most returning 1"]
+  when (null changed) (refuse "full")
+  () <$ sql [T "insert into line_taken values (", P ("=" ++ who), T ", ", P ("=" ++ show seat), T ")"]
+
+one :: DB -> Int -> Int -> IO (String, Told)
+one db who i = do
+  let name = show who ++ "." ++ show i
+      seat = if mod (who * i) 7 == 0 then 2 else 1
+      known r = case r of
+        Right (Right _) -> Did
+        Right (Left _) -> DidNot
+        Left why | S.isInfixOf "may have been done or not" why -> Unknown
+                 | otherwise -> DidNot
+      doing t = known <$> try (transaction db t)
+  t <- case mod (who + i) 9 of
+    -- it writes, and refuses
+    0 -> doing (take' seat name >> refuse "no")
+    -- it writes, and Postgres says no
+    1 -> doing (take' seat name >> sql [T "select 1 / 0"] >> pure ())
+    -- it writes, and fails
+    2 -> doing (take' seat name >>= \_ -> error "it failed")
+    -- it may leave in the middle
+    3 -> maybe Unknown known <$> timeout (100 * mod (who * i) 90) (try (transaction db (take' seat name)))
+    -- it asks twice at once, with one key
+    4 -> do
+      let ask = doing (once "the key" name () (take' seat name))
+      (a, b) <- concurrently ask ask
+      pure (if a == b then a else if Did `elem` [a, b] && Unknown `elem` [a, b] then Did else Unknown)
+    -- what a part wrote before it refused stays, as it says
+    5 -> doing (attempt (take' seat name >> refuse "no" :: Tx String ()) >>= either (\w -> when (w /= "no") (refuse w)) pure)
+    -- two rows, always
+    6 -> doing (take' seat name >> sql [T "update line_seats set most = most + 1 where id = 3"] >> pure ())
+    _ -> doing (take' seat name)
+  pure (name, t)

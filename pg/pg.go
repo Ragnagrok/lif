@@ -530,7 +530,7 @@ func away(err error) bool {
 // starts with "!": none of the transaction was done.
 func (t *Talk) told(err error, at *Answer) error {
 	if t.ctx.Err() != nil {
-		t.dead = true
+		t.unsure, t.dead = true, true
 		return err
 	}
 	var pe *pgconn.PgError
@@ -565,6 +565,8 @@ func (t *Talk) told(err error, at *Answer) error {
 	}
 	if away(err) {
 		t.dead = true
+		// one that is told to stop may say so after it wrote the end, and before it says that
+		t.unsure = at == nil || at.sql == "commit"
 		return errors.New("!" + pe.Message)
 	}
 	what := pe.Message
@@ -622,6 +624,9 @@ func Commit(t Tx) error {
 		}
 		if t.failed != nil {
 			break
+		}
+		if t.link != nil && len(t.with) > 0 && t.stop != nil {
+			t.stop() // the end is of all: that this one leaves does not matter
 		}
 		before := time.Now()
 		t.todo = append(t.todo, &Answer{sql: "commit"})

@@ -3,6 +3,7 @@ package pg
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -123,16 +124,19 @@ func (b *Base) follow(key string, l *link) {
 		b.ended(before)
 		l.known.index = 1
 		l.tell(end{})
-	case isPg(err):
-		l.tell(end{errors.New("!" + err.Error()), false})
+	case isPg(err) && !away(err):
+		l.tell(end{err, false})
 	default:
-		l.tell(end{errors.New("!" + err.Error()), true})
+		l.tell(end{err, true})
 	}
 	l.close()
 	b.turns.give([]string{key})
 }
 
 func (l *link) tell(e end) {
+	if e.err != nil {
+		e.err = errors.New("!" + strings.TrimPrefix(e.err.Error(), "!"))
+	}
 	for _, one := range l.with {
 		one <- e
 	}

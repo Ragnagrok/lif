@@ -63,7 +63,7 @@ go vet ./...
 go test ./...
 go run ./cmd/lif new "$tmp/app" -replace "$here"
 n=lif_check_$$
-for t in queue crowd away till money demo; do database "${n}_$t"; done
+for t in queue crowd line away till money demo; do database "${n}_$t"; done
 
 # The parts do not depend on each other, and go at once: each says all when it ends
 flows() { hago test -i . tries/FlowTest.hgo && hago test -i . tries/SheetTest.hgo; }
@@ -78,6 +78,7 @@ applications() {
 jobs_() {
   DATABASE_URL=$(at "${n}_queue") hago run -i . tries/Queue.hgo
   DATABASE_URL=$(at "${n}_crowd") hago run -i . tries/Crowd.hgo
+  DATABASE_URL=$(at "${n}_line") hago run -i . tries/Line.hgo
   DATABASE_URL=$(at "${n}_away") tries/away.sh | grep -v 'tried again'
 }
 counter() {
