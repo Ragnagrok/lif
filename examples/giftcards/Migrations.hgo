@@ -364,6 +364,26 @@ migrations =
         boolean "private" -- it lets in whoever has it
         timestamp "at"
       index "letters" ["merchant_id", "id"]
+
+  , migration "2026_12_29_payouts_money" $ do
+      add "payouts" $ do
+        nullable (foreignId "account_id" "bank_accounts") -- the one it was paid to
+        nullable (string "paid_currency") -- if it is another, with how many of this make one of that
+        nullable (money "rate")
+        nullable (money "paid_amount")
+        nullable (timestamp "solved_at")
+        column "overdue_told" "boolean" " default false"
+      statement "alter table payouts add constraint paid_in_another check (num_nonnulls(paid_currency, rate, paid_amount) in (0, 3))"
+      index "payouts" ["merchant_id", "until"]
+      add "sales" (nullable (timestamp "recalculated_at"))
+      create "companies" $ do -- of the platform: who is billed in each country
+        identity
+        string "country" -- empty for the international one
+        string "name"
+        string "tax_name"
+        string "tax_id"
+        string "address"
+        unique ["country"]
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

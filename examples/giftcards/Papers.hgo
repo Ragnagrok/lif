@@ -1,0 +1,26 @@
+-- The order of payment of a payout, to keep or to print.
+module Papers (paymentOrder) where
+
+import Account
+import Api
+import Data.ByteString (ByteString)
+import Domain
+import Lif.Money
+import Lif.Pdf
+import Payouts
+
+paymentOrder :: String -> Profile -> String -> PayoutPage -> ByteString
+paymentOrder brand p land x = document title
+  ([ Title "Orden de pago", Facts ([("Número", formattedPayout o.number), ("Fecha", dated o.created), ("Período", o.period), ("Moneda", o.currency), ("Estado", state)] ++ [("Se paga antes del", dated o.payBy) | o.status == OnTheWay])
+   , Heading "Comercio", Facts ([("Nombre", p.name), ("Razón social", p.legalName), (maybe "Identificación fiscal" (.tax) (country land), p.taxId), ("Domicilio", p.address ++ ", " ++ p.city)] ++ [("Cuenta", x.account) | x.account /= ""])
+   , Heading "Detalle"
+   , Table [Column "Fecha" 11 AtLeft, Column "Producto" 27 AtLeft, Column "Código" 18 AtLeft, Column "Bruto" 13 AtRight, Column "Comisión" 13 AtRight, Column "Neto" 13 AtRight]
+       [[dated l.at, l.what, l.code, shown l.gross, shown l.commission, shown (minus l.gross l.commission)] | l <- x.lines]
+   , Sums [("Bruto", price o.currency o.gross), ("Comisión", "− " ++ price o.currency o.commission), ("Neto", price o.currency o.net)] ]
+    ++ [Facts ([("Pagada el", dated o.paidAt), ("Referencia", o.reference)] ++ concat [[("Monto transferido", price a.currency a.amount), ("Tipo de cambio", rateText o.currency a)] | Just a <- [o.inAnother]]) | o.status == Paid]
+    ++ [Says ("El motivo de la anulación: " ++ o.note) | o.status == Rejected]
+    ++ [Space, Small ("Es lo que se canjeó o se vendió de tus gift cards en el período, menos la comisión. No lleva factura. Emitida por " ++ brand ++ ".")])
+  where
+    o = x.payout
+    title = "Orden de pago " ++ formattedPayout o.number
+    state = case o.status of { Paid -> "Pagada"; Rejected -> "Anulada"; _ -> "Pago en camino" }

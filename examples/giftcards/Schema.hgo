@@ -145,6 +145,30 @@ instance Table Codes where
   columnsOf p = Codes { id = named p "id", lotId = named p "lot_id", merchantId = named p "merchant_id", value = named p "value", status = named p "status", amount = named p "amount", balance = named p "balance", expiresAt = named p "expires_at", usedAt = named p "used_at", saleId = named p "sale_id", asks = named p "asks", person = named p "person", wrong = named p "wrong", lockedUntil = named p "locked_until", verifiedUntil = named p "verified_until", verifiedFor = named p "verified_for" }
   assigned r = [to "id" r.id, to "lot_id" r.lotId, to "merchant_id" r.merchantId, to "value" r.value, to "status" r.status, to "amount" r.amount, to "balance" r.balance, to "expires_at" r.expiresAt, to "used_at" r.usedAt, to "sale_id" r.saleId, to "asks" r.asks, to "person" r.person, to "wrong" r.wrong, to "locked_until" r.lockedUntil, to "verified_until" r.verifiedUntil, to "verified_for" r.verifiedFor]
 
+newtype CompaniesId = CompaniesId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh CompaniesId where
+  fresh = given
+
+data Companies f = Companies
+  { id :: f CompaniesId
+  , country :: f String
+  , name :: f String
+  , taxName :: f String
+  , taxId :: f String
+  , address :: f String
+  }
+
+companies :: Named Companies
+companies = theTable
+
+instance Table Companies where
+  tableName _ = "companies"
+  columnsOf p = Companies { id = named p "id", country = named p "country", name = named p "name", taxName = named p "tax_name", taxId = named p "tax_id", address = named p "address" }
+  assigned r = [to "id" r.id, to "country" r.country, to "name" r.name, to "tax_name" r.taxName, to "tax_id" r.taxId, to "address" r.address]
+
 newtype ContactsId = ContactsId Int
   deriving (Eq, Ord, Show)
   deriving newtype (FromJson, ToJson, SqlType)
@@ -497,6 +521,12 @@ data Payouts f = Payouts
   , issueOpen :: f Bool
   , reminded :: f Bool
   , createdAt :: f Time
+  , accountId :: f (Maybe BankAccountsId)
+  , paidCurrency :: f (Maybe String)
+  , rate :: f (Maybe Money)
+  , paidAmount :: f (Maybe Money)
+  , solvedAt :: f (Maybe Time)
+  , overdueTold :: f Bool
   }
 
 payouts :: Named Payouts
@@ -504,8 +534,8 @@ payouts = theTable
 
 instance Table Payouts where
   tableName _ = "payouts"
-  columnsOf p = Payouts { id = named p "id", merchantId = named p "merchant_id", number = named p "number", kind = named p "kind", currency = named p "currency", every = named p "every", since = named p "since", until = named p "until", gross = named p "gross", commission = named p "commission", status = named p "status", note = named p "note", payBy = named p "pay_by", invoice = named p "invoice", reference = named p "reference", proof = named p "proof", paidAt = named p "paid_at", receivedAt = named p "received_at", receivedBy = named p "received_by", assumedFrom = named p "assumed_from", issue = named p "issue", issueOpen = named p "issue_open", reminded = named p "reminded", createdAt = named p "created_at" }
-  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "number" r.number, to "kind" r.kind, to "currency" r.currency, to "every" r.every, to "since" r.since, to "until" r.until, to "gross" r.gross, to "commission" r.commission, to "status" r.status, to "note" r.note, to "pay_by" r.payBy, to "invoice" r.invoice, to "reference" r.reference, to "proof" r.proof, to "paid_at" r.paidAt, to "received_at" r.receivedAt, to "received_by" r.receivedBy, to "assumed_from" r.assumedFrom, to "issue" r.issue, to "issue_open" r.issueOpen, to "reminded" r.reminded, to "created_at" r.createdAt]
+  columnsOf p = Payouts { id = named p "id", merchantId = named p "merchant_id", number = named p "number", kind = named p "kind", currency = named p "currency", every = named p "every", since = named p "since", until = named p "until", gross = named p "gross", commission = named p "commission", status = named p "status", note = named p "note", payBy = named p "pay_by", invoice = named p "invoice", reference = named p "reference", proof = named p "proof", paidAt = named p "paid_at", receivedAt = named p "received_at", receivedBy = named p "received_by", assumedFrom = named p "assumed_from", issue = named p "issue", issueOpen = named p "issue_open", reminded = named p "reminded", createdAt = named p "created_at", accountId = named p "account_id", paidCurrency = named p "paid_currency", rate = named p "rate", paidAmount = named p "paid_amount", solvedAt = named p "solved_at", overdueTold = named p "overdue_told" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "number" r.number, to "kind" r.kind, to "currency" r.currency, to "every" r.every, to "since" r.since, to "until" r.until, to "gross" r.gross, to "commission" r.commission, to "status" r.status, to "note" r.note, to "pay_by" r.payBy, to "invoice" r.invoice, to "reference" r.reference, to "proof" r.proof, to "paid_at" r.paidAt, to "received_at" r.receivedAt, to "received_by" r.receivedBy, to "assumed_from" r.assumedFrom, to "issue" r.issue, to "issue_open" r.issueOpen, to "reminded" r.reminded, to "created_at" r.createdAt, to "account_id" r.accountId, to "paid_currency" r.paidCurrency, to "rate" r.rate, to "paid_amount" r.paidAmount, to "solved_at" r.solvedAt, to "overdue_told" r.overdueTold]
 
 newtype PhotosId = PhotosId Int
   deriving (Eq, Ord, Show)
@@ -713,6 +743,7 @@ data Sales f = Sales
   , points :: f (Maybe Int)
   , at :: f Time
   , payoutId :: f (Maybe PayoutsId)
+  , recalculatedAt :: f (Maybe Time)
   }
 
 sales :: Named Sales
@@ -720,8 +751,8 @@ sales = theTable
 
 instance Table Sales where
   tableName _ = "sales"
-  columnsOf p = Sales { id = named p "id", orderId = named p "order_id", merchantId = named p "merchant_id", productId = named p "product_id", lotId = named p "lot_id", kind = named p "kind", place = named p "place", currency = named p "currency", amount = named p "amount", points = named p "points", at = named p "at", payoutId = named p "payout_id" }
-  assigned r = [to "id" r.id, to "order_id" r.orderId, to "merchant_id" r.merchantId, to "product_id" r.productId, to "lot_id" r.lotId, to "kind" r.kind, to "place" r.place, to "currency" r.currency, to "amount" r.amount, to "points" r.points, to "at" r.at, to "payout_id" r.payoutId]
+  columnsOf p = Sales { id = named p "id", orderId = named p "order_id", merchantId = named p "merchant_id", productId = named p "product_id", lotId = named p "lot_id", kind = named p "kind", place = named p "place", currency = named p "currency", amount = named p "amount", points = named p "points", at = named p "at", payoutId = named p "payout_id", recalculatedAt = named p "recalculated_at" }
+  assigned r = [to "id" r.id, to "order_id" r.orderId, to "merchant_id" r.merchantId, to "product_id" r.productId, to "lot_id" r.lotId, to "kind" r.kind, to "place" r.place, to "currency" r.currency, to "amount" r.amount, to "points" r.points, to "at" r.at, to "payout_id" r.payoutId, to "recalculated_at" r.recalculatedAt]
 
 data Shops f = Shops
   { merchantId :: f MerchantsId

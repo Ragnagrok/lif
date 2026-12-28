@@ -4,11 +4,13 @@ module Staff where
 import Access
 import Account
 import Api
+import Banks
 import Control.Monad
 import Domain
 
+import Lif.Safe (unseal)
 import Lif.Sql
-import Payouts (agree)
+import Payouts
 import Publications
 import Schema
 
@@ -67,6 +69,35 @@ judgeBank set (n, why) = do
     else do
       _ <- update bankAccounts (\b -> [b.status .= tag BankRejected, b.note .= val why]) (\b -> b.id .== val (BankAccountsId n))
       tell m [Admin, Accounting] "No pudimos verificar tu cuenta bancaria" (why ++ "\n\nCargar de nuevo: " ++ set.address ++ "/banco")
+
+-- The whole of an account, for who verifies it or pays to it. The merchant sees
+-- in its history that somebody did.
+wholeBank :: Settings -> Int -> Tx Wrong WholeBank
+wholeBank set n = banksWhere (\b -> b.id .== val (BankAccountsId n)) >>= orWrong "Esa cuenta no está" . pure . firstOf >>= whole set
+
+payTo :: Settings -> Int -> Tx Wrong WholeBank
+payTo set n = do
+  p <- stateOf n
+  accountFor p.merchant p.currency >>= orWrong "El comercio no tiene una cuenta verificada para esa moneda" . pure >>= whole set
+
+whole :: Settings -> Kept -> Tx Wrong WholeBank
+whole set k = case unseal set.secret k.sealed of
+  Left _ -> refuse (wrong "Esos datos no se pueden leer: se guardaron con otro secreto")
+  Right t -> do
+    noteAs k.merchant set.brand ("Abrió los datos de la cuenta de " ++ k.bank.bank ++ " terminada en " ++ k.bank.ending)
+    pure (WholeBank {bank = k.bank, details = opened k.bank.country t, proof = k.proof})
+
+-- One that the merchant sent in another way: it is the one that is paid to from here on.
+loadBank :: Settings -> String -> Int -> NewBank -> Tx Wrong ()
+loadBank set sealed n b = do
+  let m = MerchantsId n
+      currency = bankCurrency b.country
+  _ <- orWrong "Ese comercio no está" (selectOne (do { x <- from merchants; where_ (x.id .== val m); pure (col x.id) }))
+  forM_ (wrongAccount b) refuse
+  retireBanks m currency [(BankVerified, BankReplaced), (ToVerify, Withdrawn)]
+  putBank m sealed BankVerified True b
+  noteAs m set.brand ("Cargó una cuenta de " ++ b.bank)
+  tell m [Admin, Accounting] "Cargamos tu cuenta bancaria" ("Desde ahora te pagamos ahí. Si no reconocés estos datos, respondé este correo enseguida.\n\n" ++ table [("Banco", b.bank), ("Moneda", currency), ("Terminada en", endingOf b)] ++ "\n\nVer tus datos bancarios: " ++ set.address ++ "/banco")
 
 seatOf :: PublicationsId -> Tx Wrong Seat
 seatOf p = do

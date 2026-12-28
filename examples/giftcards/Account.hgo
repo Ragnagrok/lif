@@ -4,6 +4,7 @@ module Account where
 
 import Access
 import Api
+import Banks
 import Control.Monad
 import qualified Crypto.Hash as Hash
 import Data.List (intercalate)
@@ -507,50 +508,57 @@ deleteKey s n = do
 -- The bank ------------------------------------------------------------
 
 bankList :: MerchantsId -> Tx e [Bank]
-bankList merchant = do
-  legal <- selectOne (do { m <- from merchants; where_ (m.id .== val merchant); pure (col m.legalName) })
-  select $ do
-    b <- from bankAccounts
-    where_ (b.merchantId .== val merchant)
-    descending b.id
-    pure ((\(BankAccountsId i) country currency holder bank ending status note' byStaff -> Bank {id = i, country, currency, holder, bank, ending, status, note = note', byStaff, otherHolder = Just (plain holder) /= fmap plain legal})
-      <$> col b.id <*> col b.country <*> col b.currency <*> col b.holder <*> col b.bank <*> col b.ending <*> tagged b.status <*> col b.note <*> col b.byStaff)
+bankList merchant = map (.bank) <$> banksWhere (\b -> b.merchantId .== val merchant)
+
+-- Each with its merchant, and what is sealed of it.
+data Kept = Kept {merchant :: MerchantsId, bank :: Bank, sealed :: String, proof :: Maybe Int}
+
+banksWhere :: (BankAccounts Expr -> Expr Bool) -> Tx e [Kept]
+banksWhere which = select $ do
+  b <- from bankAccounts
+  m <- from merchants
+  where_ (m.id .== b.merchantId .&& which b)
+  descending b.id
+  pure ((\merchant legal sealed proof (BankAccountsId i) country currency holder bank ending status note' byStaff -> Kept {merchant, sealed, proof = (\(FilesId f) -> f) <$> proof, bank = Bank {id = i, country, currency, holder, bank, ending, status, note = note', byStaff, otherHolder = plain holder /= plain legal}})
+    <$> col b.merchantId <*> col m.legalName <*> col b.details <*> col b.proof <*> col b.id <*> col b.country <*> col b.currency <*> col b.holder <*> col b.bank <*> col b.ending <*> tagged b.status <*> col b.note <*> col b.byStaff)
 
 -- A name as a bank writes it, which may be without the dots and the accents.
 plain :: String -> String
 plain = unwords . words . S.filter (\c -> not (S.elem c ".,")) . S.map (\c -> fromMaybe c (lookup c (zip (S.unpack "ÁÉÍÓÚÜ") (S.unpack "AEIOUU")))) . S.toUpper
 
+-- What is wrong with it, as the form has its fields.
 wrongAccount :: NewBank -> Maybe Wrong
 wrongAccount n
+  | lookup n.country bankCountries == Nothing = at "country" "Elegí el país del banco"
   | S.strip n.holder == "" = at "holder" "Falta el titular"
   | S.strip n.bank == "" = at "bank" "Falta el banco"
-  | otherwise = case n.country of
-    "AR" | not (cbu account) -> at "account" "El CBU no es válido: revisá los 22 números"
-         | not (cuit (digitsOf n.taxId)) -> at "taxId" "El CUIT o CUIL no es válido"
-    "MX" | not (clabe account) -> at "account" "La CLABE no es válida: revisá los 18 números"
-         | S.length n.taxId `notElem` [12, 13] -> at "taxId" "Va el RFC del titular: la CURP no sirve para cobrar"
-    "PE" | length (digitsOf account) /= 20 -> at "account" "El CCI tiene 20 números"
-    "US" | not (routing n.more) -> at "more" "El routing number no es válido"
-    c | c `elem` ["ES", "CR"], not (iban account) -> at "account" "El IBAN no es válido"
-      | c `elem` ["ES", "FR"], n.swift == "" -> at "swift" "Falta el SWIFT/BIC"
-    _ | S.length account < 5 -> at "account" "Falta el número de cuenta"
-      | otherwise -> Nothing
-  where
-    account = S.replace " " "" n.account
-    at field why = Just (Wrong {field, why})
+  | Just (field, why) <- wrongDetail n.country n.details = at field why
+  | Just u <- n.proof, not (u.type_ `elem` ["application/pdf", "image/jpeg", "image/png"]) = at "proof" "Subí un PDF, JPG o PNG"
+  | otherwise = Nothing
+  where at field why = Just (Wrong {field, why})
 
 addBank :: Seat -> String -> NewBank -> Tx Wrong ()
 addBank s sealed n = do
   forM_ (wrongAccount n) refuse
-  needs "country" "Elegí el país del banco" (isJust (country n.country))
-  now <- moment
-  let currency = bankCurrency n.country
-  file <- forM n.proof saveFile
-  _ <- update bankAccounts (\b -> [b.status .= tag Withdrawn]) (\b -> b.merchantId .== val s.merchant .&& b.currency .== val currency .&& b.status .== tag ToVerify)
-  insert (BankAccounts {id = fresh, merchantId = val s.merchant, country = val n.country, currency = val currency, holder = val (S.strip n.holder), bank = val (S.strip n.bank), details = val sealed
-    , ending = val (S.takeEnd 4 (S.replace " " "" n.account)), status = tag ToVerify, note = val "", byStaff = val False, proof = val file, createdAt = val now})
+  retireBanks s.merchant (bankCurrency n.country) [(ToVerify, Withdrawn)]
+  putBank s.merchant sealed ToVerify False n
   note s ("Cargó una cuenta de " ++ n.bank)
-  tell s.merchant [Admin] "Se cargó una cuenta bancaria" (s.name ++ " cargó una cuenta de " ++ n.bank ++ " en " ++ currency ++ ". Si no fue alguien de tu equipo, escribinos enseguida.")
+  tell s.merchant [Admin] "Se cargó una cuenta bancaria" (s.name ++ " cargó una cuenta de " ++ n.bank ++ " en " ++ bankCurrency n.country ++ ". Si no fue alguien de tu equipo, escribinos enseguida.")
+
+putBank :: MerchantsId -> String -> BankStatus -> Bool -> NewBank -> Tx Wrong ()
+putBank merchant sealed status byStaff n = do
+  now <- moment
+  file <- forM n.proof saveFile
+  insert (BankAccounts {id = fresh, merchantId = val merchant, country = val n.country, currency = val (bankCurrency n.country), holder = val (S.strip n.holder), bank = val (S.strip n.bank), details = val sealed
+    , ending = val (endingOf n), status = tag status, note = val "", byStaff = val byStaff, proof = val file, createdAt = val now})
+
+endingOf :: NewBank -> String
+endingOf n = S.takeEnd 4 (number (fromMaybe "" (lookup "account" n.details)))
+
+-- Those of a currency that were one thing are another.
+retireBanks :: MerchantsId -> String -> [(BankStatus, BankStatus)] -> Tx e ()
+retireBanks merchant currency changes = forM_ changes $ \(from', to) ->
+  update bankAccounts (\b -> [b.status .= tag to]) (\b -> b.merchantId .== val merchant .&& b.currency .== val currency .&& b.status .== tag from')
 
 withdrawBank :: Seat -> Int -> Tx Wrong ()
 withdrawBank s n = do

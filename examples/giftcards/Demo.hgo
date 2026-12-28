@@ -8,6 +8,7 @@ module Main where
 import Access
 import Account
 import Api
+import Banks
 import Catalog
 import Control.Monad
 import Counter
@@ -24,6 +25,7 @@ import Exports (newExport)
 import Lif.Clock
 import Lif.Migration (migrate)
 import Lif.Money
+import Lif.Pdf
 import Lif.Safe
 import Lif.Sql hiding (to)
 import Migrations
@@ -80,8 +82,10 @@ main = do
   ok "asks" (Staff.does set (m, SetAsks True))
   ok "agreement" (Staff.does set (m, Agree (Agreement {cardPoints = 1000, voucherPoints = 1200, every = Month, days = 10, confirmed = True, since = ""})))
   s <- seatNow
-  let account = NewBank {country = "UY", holder = "Aurora Cafés SRL", bank = "Banco República", account = "001234567 00001", kind = "Caja de ahorro", taxId = "217654320019", swift = "", more = "", proof = Nothing}
-  sealed <- seal secret (encode account)
+  let account = NewBank {country = "UY", holder = "Aurora Cafés SRL", bank = "Banco República", details = [("account", "001234567 00001"), ("taxId", "217654320019")], proof = Nothing}
+  ok "company" (saveCompany (Company {country = "UY", name = set.brand ++ " Uruguay S.A.", taxName = "RUT", taxId = "210000000018", address = "Calle de ejemplo 123, Montevideo"}))
+  ok "company" (saveCompany (Company {country = "", name = set.brand ++ " International LLC", taxName = "EIN", taxId = "00-0000000", address = "100 Example Street, Wilmington, Delaware, Estados Unidos"}))
+  sealed <- seal secret (sealing account.details)
   ok "bank" (addBank s sealed account)
   bank <- always db (bankList s.merchant)
   forM_ bank (\b -> ok "bank" (judgeBank set (b.id, "")))
@@ -180,15 +184,19 @@ main = do
       set' (\y -> [y.createdAt .= val (addSeconds 32400 born)] ++ [y.payBy .= val (Just due) | ordered])
       when (i < 6) $ do
         when (not ordered) $ do
-          ok "invoice" (sendInvoice s (x.id, Upload {name = "factura-" ++ show (300 + i) ++ ".pdf", type_ = "application/pdf", content = base64EncodeBytes (B.pack (map (fromIntegral . fromEnum) (S.unpack ("%PDF-1.4\n% invoice " ++ show (300 + i) ++ ", to try with\n%%EOF")))), width = 0}))
+          ok "invoice" (sendInvoice s (x.id, Upload {name = "factura-" ++ show (300 + i) ++ ".pdf", type_ = "application/pdf", content = paper ("Factura " ++ show (300 + i)) [("Emitida por", "Aurora Cafés SRL"), ("Concepto", x.period), ("Total", price x.currency x.net)], width = 0}))
           ok "accept" (acceptInvoice set x.id)
-        ok "pay" (pay set (x.id, "TRF-" ++ show (48210 + 137 * i + (if ordered then 0 else 41))))
+        ok "pay" (pay set (Paying {id = x.id, reference = "TRF-" ++ show (48210 + 137 * i + (if ordered then 0 else 41)), rate = Nothing, proof = Just (Upload {name = "transferencia.pdf", type_ = "application/pdf", content = paper "Comprobante de transferencia" [("Para", "Aurora Cafés SRL"), ("Referencia", "TRF-" ++ show (48210 + 137 * i + (if ordered then 0 else 41))), ("Monto", price x.currency x.net)], width = 0})}))
         let paid' = addSeconds (6 * 86400) born
         set' (\y -> [y.payBy .= val (Just due), y.paidAt .= val (Just paid'), y.assumedFrom .= val (Just paid')])
         when (i < 5 || not ordered) (ok "received" (received s x.id) >> set' (\y -> [y.receivedAt .= val (Just (addSeconds 86400 paid'))]))
   _ <- ok "sheet" (newExport "seed" s (NewExport {kind = "canjes", since = "", until = "", lot = Nothing}))
   () <$ pure draft
   putStrLn ("Café Aurora is there: " ++ show (length days) ++ " purchases tried")
+
+-- A document of a few facts, as a file travels.
+paper :: String -> [(String, String)] -> String
+paper title facts' = base64EncodeBytes (document title [Title title, Facts facts'])
 
 -- When a sale was, as if it had been then.
 move :: DB -> Int -> Time -> IO ()

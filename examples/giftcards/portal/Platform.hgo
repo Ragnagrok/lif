@@ -66,7 +66,7 @@ update server msg m = case msg of
   See n -> to staff.seenPub (n, f # "why")
   Accept' n -> to staff.acceptInvoice n
   Solve n -> to staff.solveIssue n
-  Pay' n -> to staff.pay (n, f # "reference")
+  Pay' n -> to staff.pay (Paying {id = n, reference = f # "reference", rate = Nothing, proof = Nothing})
   Reject n -> to staff.rejectPayout (n, f # "why")
   Close -> (m {closed = Waiting, form = sent f}, [ask server staff.closePeriods (f # "day") Closed'], Quiet)
   Closed' l -> (m {closed = l, form = f {sending = False}, open = Nothing}, load server m, Say (case l of { Got [] -> "No había nada para cerrar"; Got xs -> "Se armaron " ++ S.intercalate ", " xs; Lost why -> why; Waiting -> "" }))

@@ -1,0 +1,100 @@
+-- The accounts where a merchant is paid: what is asked for is what the banks of
+-- each country use, and afterwards only the end of the number is seen.
+module Accounts (Model, Msg, start, update, view) where
+
+import Api
+import Banks
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Look
+import Vef
+import Vef.Html hiding (start)
+
+-- currency is that of the account that is being changed, if it is one.
+data Model = Model {form :: Form, open :: Bool, currency :: Maybe String, proof :: Maybe Upload, problem, legal :: String, banks :: Loading [Bank]}
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Again
+  | Banks (Loading [Bank])
+  | Legal (Loading Profile)
+  | Open (Maybe String)
+  | Shut
+  | Send
+  | Sent (Loading Done)
+  | Pick
+  | Picked (Either String Upload)
+  | Withdraw Int
+  | Gone (Loading Done)
+
+start :: Env -> (Model, [Cmd Msg])
+start env = (m, load env ++ [ask env.server portal.profile () Legal])
+  where m = Model {form = blank, open = False, currency = Nothing, proof = Nothing, problem = "", legal = "", banks = Waiting}
+
+load :: Env -> [Cmd Msg]
+load env = [ask env.server portal.banks () Banks]
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f}, [], Quiet)
+  Again -> (m, load env, Quiet)
+  Banks l -> (m {banks = l}, [], Quiet)
+  Legal l -> (m {legal = case l of { Got p' -> p'.legalName; _ -> "" }}, [], Quiet)
+  Open currency -> (m {open = True, currency, proof = Nothing, problem = "", form = formOf [("country", firstIn currency), ("holder", m.legal)]}, [focus "country"], Quiet)
+  Shut -> (m {open = False}, [], Quiet)
+  Pick -> (m {form = f {wrong = Nothing}}, [perform (Picked <$> chooseFile ["application/pdf", "image/png", "image/jpeg"])], Quiet)
+  Picked (Left why) -> (m {form = f {wrong = Just (Wrong {field = "proof", why})}}, [], Quiet)
+  Picked (Right u) -> (m {proof = Just u}, [], Quiet)
+  Send | f.sending -> (m, [], Quiet)
+       | otherwise -> (m {form = sent f}, [ask env.server portal.addBank (NewBank {country = f # "country", holder = f # "holder", bank = f # "bank", details = [(d.key, f # d.key) | d <- detailsOf (f # "country")], proof = m.proof}) Sent], Quiet)
+  Sent r -> case answered r f of
+    Right () -> (m {open = False, form = blank}, load env, Say "Cuenta guardada: la verificamos y te avisamos")
+    Left f' -> (m {form = f'}, toWrong f', Quiet)
+  Withdraw n -> (m {problem = ""}, [ask env.server portal.withdrawBank n Gone], Quiet)
+  Gone r -> case answered r f of
+    Right () -> (m, load env, Say "Cuenta retirada")
+    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+  where
+    f = m.form
+    firstIn = \case
+      Just c | bankCurrency env.seat.country /= c -> maybe elsewhere fst (find (\(k, _) -> bankCurrency k == c) bankCountries)
+      _ -> env.seat.country
+
+view :: Env -> Model -> Html Msg
+view env m = screen "Datos bancarios" [main' (Open Nothing) (case m.banks of { Got (_ : _) -> "Cargar otra cuenta"; _ -> "Cargar datos bancarios" }) | mine, not m.open]
+  ([p [class_ "lead"] [text "La cuenta donde te pagamos las liquidaciones. La verificamos antes de usarla."], div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
+    ++ [loading | m.open]
+    ++ once' m.banks Again (\bs -> if null bs then [empty' "Todavía no cargaste ninguna cuenta. Sin una cuenta verificada no podemos pagarte." [] | not m.open] else map (account bs) bs))
+  where
+    f = m.form
+    mine = may env EditBank
+    land = f # "country"
+    t k title' hint = typed Wrote f k title' hint []
+    local = land `elem` ["AR", "MX", "UY", "CO", "PE", "US"]
+    loading = form [onSubmit Send, novalidate True, class_ "change"]
+      ([chosen Wrote f "country" "País del banco" (if local then "Se te paga en " ++ bankCurrency land ++ ", la moneda de ese país" else "Vas a recibir una transferencia internacional desde Estados Unidos, en dólares") [(k, name) | (k, name) <- bankCountries, maybe True (== bankCurrency k) m.currency]
+       , div [class_ "pair"] [t "holder" "Titular" "Como figura en el banco", t "bank" "Banco" ""]]
+        ++ [notice "warn" [text "El titular no coincide con tu razón social: se puede, y la revisamos con más cuidado. Si podés, adjuntá la constancia."] | m.legal /= "", f # "holder" /= "", S.toLower (S.strip (f # "holder")) /= S.toLower m.legal]
+        ++ map detail (detailsOf land)
+        ++ [ labelled f "proof" "Constancia bancaria" "Opcional, en PDF, JPG o PNG: ayuda a que la verifiquemos más rápido" (div [class_ "row"] (button [type_ "button", id_ "proof", onClick Pick] [text (if isJust m.proof then "Cambiar el archivo" else "Elegir un archivo")] : [text u.name | Just u <- [m.proof]]))
+           , p [class_ "hint"] [text "Revisá bien los números: después de guardar sólo se ve el final."], ending f "Guardar" [act Shut "Cancelar"] ])
+    detail d = if null d.oneOf' then typed Wrote f d.key d.name d.hint [attribute "autocomplete" "off"] else chosen Wrote f d.key d.name d.hint (("", "Elegí uno") : [(x, x) | x <- d.oneOf'])
+    account bs b = article [class_ "lot", keyed (show b.id)]
+      ([header [] [h3 [] [text (b.bank ++ " •••• " ++ b.ending)], state b.status, span [class_ "hint"] [text (b.currency ++ ", de " ++ b.holder)]]]
+        ++ [p [class_ "hint"] [text "La cargamos nosotros, con los datos que nos mandaste."] | b.byStaff]
+        ++ [notice "warn" [text "El titular no coincide con tu razón social."] | b.otherHolder, b.status `elem` [ToVerify, BankVerified]]
+        ++ [notice "bad" [text b.note] | b.status == BankRejected]
+        ++ [p [class_ "hint"] [text "Mientras la revisamos, te seguimos pagando en la anterior."] | b.status == ToVerify, any (\x -> x.status == BankVerified && x.currency == b.currency) bs]
+        ++ [div [class_ "row"] [case b.status of
+              ToVerify -> small' (Withdraw b.id) "Retirar"
+              BankRejected -> act (Open (Just b.currency)) "Cargar de nuevo"
+              _ -> act (Open (Just b.currency)) "Cambiar cuenta"] | mine, not m.open, b.status `elem` [ToVerify, BankVerified, BankRejected]])
+    state = \case
+      ToVerify -> mark "warn" "En revisión"
+      BankVerified -> mark "good" "Verificada"
+      BankRejected -> mark "bad" "Rechazada"
+      BankReplaced -> mark "" "Reemplazada"
+      Withdrawn -> mark "" "Retirada"

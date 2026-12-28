@@ -84,7 +84,17 @@ data Bank = Bank
   { id :: Int, country, currency, holder, bank, ending :: String, status :: BankStatus, note :: String, byStaff, otherHolder :: Bool }
   deriving (Eq, Show, ToJson, FromJson)
 
-data NewBank = NewBank {country, holder, bank, account, kind, taxId, swift, more :: String, proof :: Maybe Upload}
+-- Its details are those of Banks, by the name that each one has there.
+data NewBank = NewBank {country, holder, bank :: String, details :: [(String, String)], proof :: Maybe Upload}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- With the whole number and what proves it: only for who pays.
+data WholeBank = WholeBank {bank :: Bank, details :: [(String, String)], proof :: Maybe Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- A company of the platform, that merchants bill: that of a country, or the
+-- international one, whose country is empty.
+data Company = Company {country, name, taxName, taxId, address :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Event = Event {who, what, at :: String}
@@ -215,10 +225,32 @@ data Agreement = Agreement {cardPoints, voucherPoints :: Int, every :: Every, da
 
 data Payout = Payout
   { id, number :: Int, merchant :: String, kind :: PayoutKind, currency, period :: String, every :: Every, gross, commission, net :: Money, status :: PayoutStatus, note, payBy :: String, late :: Bool
-  , reference, paidAt, received, assumedOn, issue :: String, issueOpen :: Bool, invoice, proof :: Maybe Int, created :: String }
+  , reference, paidAt, received, assumedOn, issue :: String, issueOpen :: Bool, solved :: String, invoice, proof :: Maybe Int, created :: String, inAnother :: Maybe InAnother }
   deriving (Eq, Show, ToJson, FromJson)
 
-data PayoutPage = PayoutPage {payout :: Payout, lines :: [PayoutLine], bill :: [(String, String)], canBill :: Maybe String, account :: String}
+-- What was transferred when it was not in the payout's currency: rate is how
+-- many of the payout's make one of this.
+data InAnother = InAnother {currency :: String, amount, rate :: Money}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Reception = Unconfirmed | Confirmed
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data AskedPayouts = AskedPayouts {month :: String, kind :: Maybe PayoutKind, status :: Maybe PayoutStatus, reception :: Maybe Reception, number, currency :: String, page :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- Those asked for, in how many currencies there are, and the one in which an
+-- account is missing, if one of them cannot be paid for that.
+data Payouts' = Payouts' {rows :: [Payout], count :: Int, currencies :: [String], noAccount :: Maybe String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- With what a payout is paid. The rate is of one of the account's currency.
+data Paying = Paying {id :: Int, reference :: String, rate :: Maybe Money, proof :: Maybe Upload}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- days is how many after the invoice it is paid in, and payIn the currency of
+-- the account, or of the one that is missing.
+data PayoutPage = PayoutPage {payout :: Payout, lines :: [PayoutLine], bill :: Maybe Company, canBill :: Maybe String, account, payIn :: String, days :: Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data PayoutLine = PayoutLine {what, code, at :: String, gross, commission :: Money}
@@ -296,7 +328,7 @@ data Portal f = Portal
   , reports :: f Asked (Listed Report)
   , sales :: f Asked (Listed Sale)
   , numbers :: f Period Numbers
-  , payouts :: f () [Payout]
+  , payouts :: f AskedPayouts Payouts'
   , payout :: f Int (Maybe PayoutPage)
   , sendInvoice :: f (Int, Upload) Done
   , received :: f Int Done
@@ -325,14 +357,20 @@ data Staff f = Staff
   { clients :: f () [Client]
   , does :: f (Int, StaffDoes) Done
   , judgeBank :: f (Int, String) Done -- "" is that it is right
+  , wholeBank :: f Int (Either Wrong WholeBank)
+  , loadBank :: f (Int, NewBank) Done -- for a merchant that sent it, already verified
   , waitingPubs :: f () [(String, Pub)]
   , judgePub :: f (Int, String) Done
   , seenPub :: f (Int, String) Done -- "" is that the channel shows it, or why it does not
   , allPayouts :: f () [Payout]
   , acceptInvoice :: f Int Done
-  , pay :: f (Int, String) Done -- its reference
+  , payTo :: f Int (Either Wrong WholeBank) -- where a payout is paid
+  , pay :: f Paying Done
+  , attachProof :: f (Int, Upload) Done -- of the transfer, if it came later
   , rejectPayout :: f (Int, String) Done
   , solveIssue :: f Int Done
+  , companies :: f () [Company]
+  , saveCompany :: f Company Done
   , closePeriods :: f String [String] -- as if it were that day
   , mail :: f () [(String, String, String, String)]
   }

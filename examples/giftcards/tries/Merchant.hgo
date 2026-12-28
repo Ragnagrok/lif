@@ -4,6 +4,7 @@ module Merchant where
 import Access
 import Account
 import Api
+import Banks
 import Catalog
 import Control.Monad
 import Domain
@@ -11,6 +12,7 @@ import Lif.Money
 import Lif.Safe
 import Lif.Sql
 import Publications
+import Payouts
 import Sales
 import Schema
 import qualified Staff
@@ -79,3 +81,27 @@ purchase :: DB -> Int -> Maybe Money -> IO Bought
 purchase db product amount = do
   code <- token letterDigits 12
   does db (buy code Nothing "Lucía" (Buy {product, amount, reference = code, person = Nothing}))
+
+-- An account that is verified, in a bank of a country.
+account :: DB -> Seat -> String -> [(String, String)] -> IO ()
+account db s land details = do
+  sealed <- seal set.secret (sealing details)
+  let b = NewBank {country = land, holder = "UNO SA", bank = "Banco Uno", details, proof = Nothing}
+  does db (addBank s sealed b)
+  bs <- always db (bankList s.merchant)
+  forM_ [x.id | x <- bs, x.status == ToVerify] (\i -> does db (Staff.judgeBank set (i, "")))
+
+uruguayan, elsewhere' :: [(String, String)]
+uruguayan = [("account", "001234567 00001"), ("taxId", "217654320019")]
+elsewhere' = [("account", "12345678"), ("swift", "abcdefgh")]
+
+-- What was sold until now is of a month that ended, and is settled.
+settled :: DB -> Seat -> IO [Payout]
+settled db s = do
+  ns <- always db (closePeriod set "2027-06-01" s.merchant)
+  ps <- always db (payoutsOf (Just s.merchant) Nothing)
+  pure [p | p <- ps, p.number `elem` ns]
+
+-- The mails to somebody that say something in their subject.
+lettersOf :: DB -> String -> IO [String]
+lettersOf db about = always db (select (do { l <- from letters; where_ (contains l.subject about); ascending l.id; pure (col l.body) }))
