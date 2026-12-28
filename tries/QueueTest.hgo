@@ -88,13 +88,18 @@ seesWhatWasWritten = onDatabase migrations $ \db -> do
     ok <- until' ((== [["=t"]]) <$> rows db "select (select count(*) from lif_jobs) = 0 and exists (select from log where what like '%=60%')")
     pure ok
 
+-- For one that sleeps: while one that is serializable goes on, Postgres keeps the locks of all those that end, in any
+-- database, and it runs out of them if others work at the same time.
+slowly :: DB -> Tx () a -> IO a
+slowly db tx = loosely db tx >>= either (\_ -> error "it refused, and it could not") pure
+
 -- Who finds one that waits goes on writing: the job does not begin before that is seen by it.
 waitsForWhoFoundIt :: Property
 waitsForWhoFoundIt = onDatabase migrations $ \db -> do
   always db (pauseQueue numbers >> enqueueOnce "a" numbers 1 >> pure ())
   found <- newEmptyMVar
   withAsync (work db 2 [doing numbers (\_ -> sql [T "select what from log"] >>= \r -> wrote ("saw " ++ show (length r)))]) $ \_ -> do
-    _ <- forkIO (always db (enqueueOnce "a" numbers 2 >>= \new -> sql [T "select pg_sleep(0.6)"] >> wrote "more" >> pure new) >>= putMVar found)
+    _ <- forkIO (slowly db (enqueueOnce "a" numbers 2 >>= \new -> sql [T "select pg_sleep(0.6)"] >> wrote "more" >> pure new) >>= putMVar found)
     threadDelay 150000
     always db (resumeQueue numbers)
     new <- takeMVar found
@@ -339,7 +344,7 @@ startsBesideOthers :: Property
 startsBesideOthers = onDatabase migrations $ \db -> do
   always db (enqueue numbers 1)
   using <- newEmptyMVar
-  other <- async (always db (sql [T "update lif_jobs set tries = 1 returning id"] >>= \r -> sql [T "select pg_sleep(1.5)"] >> pure (length r)) >>= putMVar using)
+  other <- async (slowly db (sql [T "update lif_jobs set tries = 1 returning id"] >>= \r -> sql [T "select pg_sleep(1.5)"] >> pure (length r)) >>= putMVar using)
   threadDelay 200000
   t <- getCurrentTime
   ran <- migrate db migrations
