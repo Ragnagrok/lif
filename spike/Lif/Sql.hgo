@@ -4,36 +4,39 @@ import Data.Json (FromJson, ToJson, decode, encode)
 import Control.Concurrent.Context (Context, currentContext)
 import qualified Data.String as S
 import qualified Data.Vector as V
+import Data.Time (Time, format, parse, utc)
 import Data.Vector (Vector)
 
 -- Values --------------------------------------------------------------
 
--- A type, with no value of it.
-data Of a = Of
-
 class SqlType a where
-  sqlType :: Of a -> String
   put :: a -> String
   get :: String -> Maybe a
 
 instance SqlType Int where
-  sqlType _ = "bigint not null"
   put n = "=" ++ show n
   get s = S.stripPrefix "=" s >>= read
 
 instance SqlType String where
-  sqlType _ = "text not null"
   put s = "=" ++ s
   get = S.stripPrefix "="
 
+instance SqlType Bool where
+  put b = if b then "=t" else "=f"
+  get = \case
+    "=t" -> Just True
+    "=f" -> Just False
+    _ -> Nothing
+
+-- Postgres keeps millionths of a second. The connection's zone is UTC.
+instance SqlType Time where
+  put t = "=" ++ format "2006-01-02T15:04:05.999999Z07:00" (utc t)
+  get s = S.stripPrefix "=" s >>= either (const Nothing) Just . parse "2006-01-02 15:04:05.999999-07"
+
 instance SqlType a => SqlType (Maybe a) where
-  sqlType m = S.replace " not null" "" (sqlType (inside m))
   put = maybe "" put
   get "" = Just Nothing
   get s = Just <$> get s
-
-inside :: Of (Maybe a) -> Of a
-inside _ = Of
 
 -- Expressions ---------------------------------------------------------
 
@@ -63,24 +66,34 @@ infixl 6 .-, .+
 (.-) = binary " - "
 (.+) = binary " + "
 
--- Tables: what deriving (Table) would write ---------------------------
+-- Tables: Lif.Schema writes the instances, from the database -----------
 
 class Table t where
   tableName :: t f -> String
   columnsOf :: String -> t Expr
   assigned :: t Expr -> [Assigned]
 
--- A column: its name, its type and what it is given.
-data Assigned = Assigned String String [Piece]
+-- A table's name in a query: from codes, update codes.
+data Named t = Named (t Expr)
+
+theTable :: Table t => Named t
+theTable = Named (columnsOf "")
+
+-- A column and what it is given.
+data Assigned = Assigned String [Piece]
 
 named :: String -> String -> Expr a
 named prefix name = Expr [T (prefix ++ name)]
 
-to :: SqlType a => String -> Expr a -> Assigned
-to name e = let Expr ps = e in Assigned name (sqlType (typed e)) ps
+to :: String -> Expr a -> Assigned
+to name (Expr ps) = Assigned name ps
 
-typed :: Expr a -> Of a
-typed _ = Of
+-- An id that the database gives.
+class Fresh a where
+  fresh :: Expr a
+
+given :: Expr a
+given = Expr [T "default"]
 
 -- Queries -------------------------------------------------------------
 
@@ -96,11 +109,11 @@ instance Applicative Query where
 instance Monad Query where
   Query q >>= f = Query (\s -> let { (a, s') = q s; Query r = f a } in r s')
 
-from :: Table t => Query (t Expr)
-from = Query $ \s ->
+from :: Table t => Named t -> Query (t Expr)
+from (Named t) = Query $ \s ->
   let alias = "t" ++ show s.tables
       row = columnsOf (alias ++ ".")
-   in (row, s { froms = s.froms ++ [tableName row ++ " " ++ alias], tables = s.tables + 1 })
+   in (row, s { froms = s.froms ++ [tableName t ++ " " ++ alias], tables = s.tables + 1 })
 
 where_ :: Expr Bool -> Query ()
 where_ (Expr e) = Query (\s -> ((), s { wheres = s.wheres ++ [e] }))
@@ -121,6 +134,13 @@ col :: SqlType a => Expr a -> Row a
 col (Expr e) = Row [e] $ \case
   v : rest -> (\a -> (a, rest)) <$> get v
   [] -> Nothing
+
+-- What is read, made into something that not every row is.
+refine :: (a -> Maybe b) -> Row a -> Row b
+refine f (Row cs r) = Row cs $ \vs -> do
+  (a, rest) <- r vs
+  b <- f a
+  pure (b, rest)
 
 -- Transactions: no IO gets in, so one can always be run again ---------
 
@@ -146,8 +166,21 @@ instance Monad (Tx e) where
     Left s -> pure (Left s)
     Right a -> let Tx u = f a in u c)
 
+broken :: String -> Tx e a
+broken why = Tx (\_ -> pure (Left (Broken why)))
+
 refuse :: e -> Tx e a
 refuse e = Tx (\_ -> pure (Left (Refused e)))
+
+-- What a transaction gives or refuses, without undoing what is around it.
+attempt :: Tx e a -> Tx f (Either e a)
+attempt (Tx t) = Tx $ \c -> t c >>= pure . \case
+  Right a -> Right (Right a)
+  Left (Refused e) -> Right (Left e)
+  Left Again -> Left Again
+  Left (Broken why) -> Left (Broken why)
+
+foreign import go ".Close()" close :: DB -> IO ()
 
 connect :: String -> IO DB
 connect url = do
@@ -200,12 +233,24 @@ select (Query q) = do
   rows <- sql ([T "select "] ++ commas cs ++ [T (" from " ++ S.intercalate ", " s.froms)] ++ conds)
   case mapM (fmap fst . r) rows of
     Just as -> pure as
-    Nothing -> Tx (\_ -> pure (Left (Broken "a row is not of the type its table says")))
+    Nothing -> broken "a row is not what its reader takes"
 
 insert :: Table t => t Expr -> Tx e ()
-insert row = () <$ sql ([T ("insert into " ++ tableName row ++ " (" ++ S.intercalate ", " [n | Assigned n _ _ <- given] ++ ") values (")] ++ commas [e | Assigned _ _ e <- given] ++ [T ")"])
+insert row = () <$ sql (inserting row)
+
+-- insert, and something of the row that is made, as its id.
+insertGet :: Table t => t Expr -> (t Expr -> Row a) -> Tx e a
+insertGet row what = do
+  let Row cs r = what (columnsOf "")
+  rows <- sql (inserting row ++ [T " returning "] ++ commas cs)
+  case mapM (fmap fst . r) rows of
+    Just [a] -> pure a
+    _ -> broken "what an insert gave back is not of its type"
+
+inserting :: Table t => t Expr -> [Piece]
+inserting row = ([T ("insert into " ++ tableName row ++ " (" ++ S.intercalate ", " [n | Assigned n _ <- row'] ++ ") values (")] ++ commas [e | Assigned _ e <- row'] ++ [T ")"])
   where
-    given = assigned row
+    row' = assigned row
 
 data Change = Change String [Piece]
 
@@ -213,16 +258,11 @@ infix 2 .=
 (.=) :: Expr a -> Expr a -> Change
 Expr c .= Expr e = Change (S.concat [t | T t <- c]) e
 
-update :: Table t => (t Expr -> [Change]) -> (t Expr -> Expr Bool) -> Tx e ()
-update changes which = () <$ sql ([T ("update " ++ tableName row ++ " set ")]
+update :: Table t => Named t -> (t Expr -> [Change]) -> (t Expr -> Expr Bool) -> Tx e ()
+update (Named row) changes which = () <$ sql ([T ("update " ++ tableName row ++ " set ")]
     ++ commas [T (c ++ " = ") : e | Change c e <- changes row] ++ [T " where "] ++ cond)
   where
-    row = columnsOf ""
     Expr cond = which row
-
-createTable :: Table t => t Expr -> Tx e ()
-createTable row = () <$ sql [T ("create table if not exists " ++ tableName row ++ " ("
-    ++ S.intercalate ", " [n ++ " " ++ t | Assigned n t _ <- assigned row] ++ ")")]
 
 -- The answer to a request that has a key, made once: who asks again gets the same one.
 once :: (FromJson a, ToJson a) => String -> Tx e a -> Tx e a

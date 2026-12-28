@@ -1,0 +1,38 @@
+module Migrations where
+
+import Lif.Migration
+
+migrations :: [Migration]
+migrations =
+  [ migration "2026_12_28_products" $
+      create "products" $ do
+        identity
+        string "name"
+        boolean "active"
+
+  , migration "2026_12_28_lots" $
+      create "lots" $ do
+        identity
+        foreignId "product_id" "products"
+        string "expiry_kind"
+        nullable (integer "expiry_days")
+        nullable (timestamp "expires_at")
+        check "expiry" "(expiry_kind, expiry_days is not null, expires_at is not null) in (('never', false, false), ('days', true, false), ('date', false, true))"
+
+  , migration "2026_12_28_codes" $ do
+      create "codes" $ do
+        identity
+        foreignId "lot_id" "lots"
+        string "value"
+        nullable (string "branch")
+        nullable (timestamp "sold_at")
+        integer "balance"
+        unique ["value"]
+        check "not_overspent" "balance >= 0"
+      create "redemptions" $ do
+        identity
+        foreignId "code_id" "codes"
+        string "ticket"
+        integer "amount"
+      statement "create index redemptions_code on redemptions (code_id)"
+  ]

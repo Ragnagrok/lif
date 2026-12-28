@@ -1,0 +1,28 @@
+-- What lif would be: hago run Lif.hgo migrate|schema|check
+module Main where
+
+import Lif.Migration
+import Lif.Schema
+import Lif.Sql
+import Migrations
+import System.Environment (getArgs, lookupEnv)
+import System.Exit
+
+main :: IO ()
+main = do
+  db <- lookupEnv "DATABASE_URL" >>= \case
+    Just url -> connect url
+    Nothing -> stop "DATABASE_URL says no database"
+  let written' = either error id . schema ["products"] <$> columns db migrations
+  getArgs >>= \case
+    ["migrate"] -> migrate db migrations >>= either stop (mapM_ putStrLn)
+    ["schema"] -> written' >>= writeFile "Schema.hgo" >>= either (stop . show) pure
+    ["check"] -> do
+       now <- written'
+       kept <- readFile "Schema.hgo"
+       if kept == Right now then putStrLn "Schema.hgo is what the migrations make"
+         else stop "Schema.hgo is not what the migrations make: run lif schema"
+    _ -> stop "migrate, schema or check"
+
+stop :: String -> IO a
+stop why = putStrLn why >> exitWith (ExitFailure 1)

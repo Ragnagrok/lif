@@ -1,0 +1,101 @@
+-- Migrations: they say what the tables are, and are a value, so they can be
+-- shown, compared with what has run, and tried without leaving a trace.
+module Lif.Migration where
+
+import Control.Monad
+import Control.Monad.Writer
+import qualified Data.String as S
+import Lif.Sql
+
+data Migration = Migration { name :: String, does :: [String] }
+
+type Steps = Writer [String]
+
+migration :: String -> Steps () -> Migration
+migration n steps = Migration n (execWriter steps)
+
+-- Tables --------------------------------------------------------------
+
+data Definition
+  = Column { name :: String, is :: String, null :: Bool, more :: String }
+  | Rule String
+
+type Columns = Writer [Definition]
+
+column :: String -> String -> String -> Columns ()
+column n t rest = tell [Column { name = n, is = t, null = False, more = rest }]
+
+identity :: Columns ()
+identity = column "id" "bigint" " generated always as identity primary key"
+
+string, integer, boolean, timestamp :: String -> Columns ()
+string n = column n "text" ""
+integer n = column n "bigint" ""
+boolean n = column n "boolean" ""
+timestamp n = column n "timestamptz" ""
+
+foreignId :: String -> String -> Columns ()
+foreignId n table = column n "bigint" (" references " ++ table ++ " (id)")
+
+nullable :: Columns () -> Columns ()
+nullable columns = tell (map loose (execWriter columns))
+  where
+    loose = \case
+      Column n t _ m -> Column n t True m
+      r -> r
+
+unique :: [String] -> Columns ()
+unique names = tell [Rule ("unique (" ++ S.intercalate ", " names ++ ")")]
+
+check :: String -> String -> Columns ()
+check n rule = tell [Rule ("constraint " ++ n ++ " check (" ++ rule ++ ")")]
+
+written :: Definition -> String
+written = \case
+  Column n t loose m -> n ++ " " ++ t ++ (if loose then "" else " not null") ++ m
+  Rule r -> r
+
+create :: String -> Columns () -> Steps ()
+create table columns = statement ("create table " ++ table ++ " (" ++ S.intercalate ", " (map written (execWriter columns)) ++ ")")
+
+add :: String -> Columns () -> Steps ()
+add table columns = forM_ (execWriter columns) $ \d -> statement ("alter table " ++ table ++ " add " ++ written d)
+
+renameColumn :: String -> String -> String -> Steps ()
+renameColumn table old new = statement ("alter table " ++ table ++ " rename " ++ old ++ " to " ++ new)
+
+dropColumn :: String -> String -> Steps ()
+dropColumn table n = statement ("alter table " ++ table ++ " drop " ++ n)
+
+-- What has no word here: an index, or moving what is in the rows.
+statement :: String -> Steps ()
+statement s = tell [s]
+
+-- Running them --------------------------------------------------------
+
+-- Those that had not run, all or none; two servers that start at once take turns.
+migrate :: DB -> [Migration] -> IO (Either String [String])
+migrate db migrations = do
+  _ <- transaction db (own :: Tx String ())
+  transaction db $ do
+    _ <- sql [T "lock table lif_migrations in exclusive mode"]
+    done <- map row <$> sql [T "select name, did from lif_migrations"]
+    fmap concat $ forM migrations $ \m -> case lookup m.name done of
+      Just did
+        | did == unlines m.does -> pure []
+        | otherwise -> refuse (m.name ++ " is not what it was when it ran: write another migration")
+      Nothing -> do
+        forM_ m.does (\s -> sql [T s])
+        _ <- sql [T "insert into lif_migrations (name, did) values (", P ("=" ++ m.name), T ", ", P ("=" ++ unlines m.does), T ")"]
+        pure [m.name]
+  where
+    row = \case
+      [n, did] -> (S.drop 1 n, S.drop 1 did)
+      _ -> ("", "")
+
+own :: Tx e ()
+own = do
+  _ <- sql [T "select pg_advisory_xact_lock(7163)"]
+  _ <- sql [T "create table if not exists lif_migrations (name text primary key, did text not null, at timestamptz not null default now())"]
+  _ <- sql [T "create table if not exists lif_once (key text primary key, answer text not null)"]
+  pure ()

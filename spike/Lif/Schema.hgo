@@ -1,0 +1,131 @@
+-- The tables that some migrations make, as a module of Hago. They run in a
+-- schema of their own and are undone, so any Postgres will do, and what is
+-- in it neither shows nor changes.
+module Lif.Schema where
+
+import Control.Monad
+import Data.Char (isAlpha, isDigit, toUpper)
+import Data.List (find, groupBy, nub)
+import Data.Function (on)
+import qualified Data.String as S
+import Lif.Migration
+import Lif.Sql
+
+data Col = Col { table :: String, name :: String, is :: String, loose :: Bool, identity :: Bool, target :: String }
+
+columns :: DB -> [Migration] -> IO [Col]
+columns db migrations = do
+  seen <- transaction db $ do
+    _ <- sql [T "create schema lif_trial"]
+    _ <- sql [T "set local search_path to lif_trial"]
+    forM_ migrations (\m -> forM_ m.does (\s -> sql [T s]))
+    rows <- sql [T catalog]
+    refuse rows :: Tx [[String]] ()
+  pure $ case seen of
+    Left rows -> [Col { table = t, name = n, is, loose = l == "t", identity = i == "t", target }
+                 | r <- rows, [t, n, is, l, i, target] <- [map (S.drop 1) r]]
+    Right () -> []
+
+-- A foreign key counts here when it is of one column, to the other table's id.
+catalog :: String
+catalog = unlines
+  [ "select c.relname, a.attname, format_type(a.atttypid, a.atttypmod), not a.attnotnull, a.attidentity <> '',"
+  , "  coalesce((select o.relname from pg_constraint k join pg_class o on o.oid = k.confrelid"
+  , "    join pg_attribute b on b.attrelid = o.oid and b.attnum = k.confkey[1]"
+  , "    where k.contype = 'f' and k.conrelid = c.oid and k.conkey = array[a.attnum] and b.attidentity <> '' limit 1), '')"
+  , "from pg_class c join pg_attribute a on a.attrelid = c.oid"
+  , "where c.relnamespace = 'lif_trial'::regnamespace and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped"
+  , "order by c.relname, a.attnum"
+  ]
+
+-- The module, or the column whose type has none in Hago. The tables of plain
+-- have a record of their own too, for a model that is just its table.
+schema :: [String] -> [Col] -> Either String String
+schema plain cols = do
+  tables <- forM (groupBy ((==) `on` (.table)) cols) $ \cs -> do
+    fields <- forM cs (\c -> (\t -> (field c.name, c.name, t)) <$> typeOf c)
+    pure (cs, fields)
+  let body = concat [define plain cs fields | (cs, fields) <- tables]
+      time = any (\(_, fs) -> any (\(_, _, t) -> S.isInfixOf "Time" t) fs) tables
+  pure (unlines (heading time ++ body))
+
+heading :: Bool -> [String]
+heading time =
+  [ "-- Written by lif schema from the migrations: change those, not this."
+  , "module Schema where"
+  , ""
+  , "import Data.Json (FromJson, ToJson)" ]
+  ++ ["import Data.Time (Time)" | time]
+  ++ ["import Lif.Sql"]
+
+typeOf :: Col -> Either String String
+typeOf c = (if c.loose then ("Maybe " ++) else id) <$> plainType
+  where
+    plainType
+      | c.identity = Right (typeName c.table ++ "Id")
+      | c.target /= "" = Right (typeName c.target ++ "Id")
+      | otherwise = case c.is of
+        "bigint" -> Right "Int"
+        "integer" -> Right "Int"
+        "text" -> Right "String"
+        "boolean" -> Right "Bool"
+        "timestamp with time zone" -> Right "Time"
+        other -> Left (c.table ++ "." ++ c.name ++ " is a " ++ other ++ ", which has no type in Hago yet")
+
+define :: [String] -> [Col] -> [(String, String, String)] -> [String]
+define plain cs fields = case cs of
+  [] -> []
+  c : _ ->
+    let t = typeName c.table
+        name = field c.table
+        ident = maybe [] (const (idType t)) (find (.identity) cs)
+     in ident
+          ++ ["", "data " ++ t ++ " f = " ++ t]
+          ++ record [f ++ " :: f " ++ (if S.elem ' ' ty then "(" ++ ty ++ ")" else ty) | (f, _, ty) <- fields]
+          ++ [ ""
+             , name ++ " :: Named " ++ t
+             , name ++ " = theTable"
+             , ""
+             , "instance Table " ++ t ++ " where"
+             , "  tableName _ = " ++ show c.table
+             , "  columnsOf p = " ++ t ++ " { " ++ S.intercalate ", " [f ++ " = named p " ++ show n | (f, n, _) <- fields] ++ " }"
+             , "  assigned r = [" ++ S.intercalate ", " ["to " ++ show n ++ " r." ++ f | (f, n, _) <- fields] ++ "]" ]
+          ++ (if c.table `elem` plain then plainRow t fields else [])
+
+idType :: String -> [String]
+idType t =
+  [ ""
+  , "newtype " ++ t ++ "Id = " ++ t ++ "Id Int"
+  , "  deriving (Eq, Ord, Show)"
+  , "  deriving newtype (FromJson, ToJson, SqlType)"
+  , ""
+  , "instance Fresh " ++ t ++ "Id where"
+  , "  fresh = given" ]
+
+plainRow :: String -> [(String, String, String)] -> [String]
+plainRow t fields =
+  ["", "data " ++ t ++ "Row = " ++ t ++ "Row"]
+  ++ record [f ++ " :: " ++ ty | (f, _, ty) <- fields]
+  ++ [ "  deriving (Eq, Show)"
+     , ""
+     , "read" ++ t ++ " :: " ++ t ++ " Expr -> Row " ++ t ++ "Row"
+     , "read" ++ t ++ " r = " ++ t ++ "Row <$> " ++ S.intercalate " <*> " ["col r." ++ f | (f, _, _) <- fields] ]
+
+record :: [String] -> [String]
+record fields = [(if i == 0 then "  { " else "  , ") ++ f | (i, f) <- zip [0 :: Int ..] fields] ++ ["  }"]
+
+typeName :: String -> String
+typeName s = S.concat (map capital (S.splitOn "_" s))
+
+capital :: String -> String
+capital s = maybe "" (\(c, rest) -> S.pack [toUpper c] ++ rest) (S.uncons s)
+
+field :: String -> String
+field s = case S.splitOn "_" s of
+  w : ws -> free (S.concat (w : map capital ws))
+  [] -> s
+  where
+    free n = if n `elem` reserved then n ++ "_" else n
+
+reserved :: [String]
+reserved = words "case class data deriving do else foreign if import in infix infixl infixr instance let module newtype of then type where"

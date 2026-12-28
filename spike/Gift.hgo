@@ -1,53 +1,36 @@
 module Gift where
 
 import Data.Json (FromJson, ToJson)
+import Data.Time (Time)
 import Lif.Sql
+import Lot (Expiry, goodUntil, readExpiry)
+import Schema
 
-data Code f = Code
-  { value :: f String
-  , branch :: f (Maybe String)
-  , expires :: f (Maybe Int)
-  , balance :: f Int
-  }
-
-data Redemption f = Redemption
-  { code :: f String
-  , ticket :: f String
-  , amount :: f Int
-  }
-
--- What deriving (Table) would write.
-instance Table Code where
-  tableName _ = "codes"
-  columnsOf p = Code (named p "value") (named p "branch") (named p "expires") (named p "balance")
-  assigned (Code a b c d) = [to "value" a, to "branch" b, to "expires" c, to "balance" d]
-
-instance Table Redemption where
-  tableName _ = "redemptions"
-  columnsOf p = Redemption (named p "code") (named p "ticket") (named p "amount")
-  assigned (Redemption a b c) = [to "code" a, to "ticket" b, to "amount" c]
-
-data Refusal = NotFound | WrongBranch | Expired | Exceeds Int
+data Refusal = NotFound | NotSold | WrongBranch | Expired | Exceeds Int
   deriving (Eq, Show, FromJson, ToJson)
 
-data Held = Held { branch :: Maybe String, expires :: Maybe Int, balance :: Int }
+-- A code as the counter sees it, out of two tables.
+data Held = Held { id :: CodesId, branch :: Maybe String, sold :: Maybe Time, balance :: Int, expiry :: Expiry }
 
--- Reads, decides and writes, with no lock anywhere.
-redeem :: Int -> String -> String -> String -> Int -> Tx Refusal Int
-redeem now ticket token at amount = do
-  found <- select $ do
-    c <- from
-    where_ (c.value .== val token)
-    pure (Held <$> col c.branch <*> col c.expires <*> col c.balance)
-  held <- case found of
-    [h] -> pure h
-    _ -> refuse NotFound
-  case held of
-    h | maybe False (/= at) h.branch -> refuse WrongBranch
-      | maybe False (< now) h.expires -> refuse Expired
-      | amount > h.balance -> refuse (Exceeds h.balance)
-      | otherwise -> do
-          insert (Redemption { code = val token, ticket = val ticket, amount = val amount })
-          let left = h.balance - amount
-          update (\c -> [c.balance .= val left]) (\c -> c.value .== val token)
-          pure left
+held :: String -> Query (Row Held)
+held token = do
+  c <- from codes
+  l <- from lots
+  where_ (c.value .== val token .&& c.lotId .== l.id)
+  pure (Held <$> col c.id <*> col c.branch <*> col c.soldAt <*> col c.balance <*> readExpiry l)
+
+-- Reads, decides and writes, with no lock anywhere. It gives what is left.
+redeem :: Time -> String -> String -> String -> Int -> Tx Refusal Int
+redeem now ticket token at amount = select (held token) >>= \case
+  [h] -> case h.sold of
+     Nothing -> refuse NotSold
+     Just sold
+       | maybe False (/= at) h.branch -> refuse WrongBranch
+       | maybe False (< now) (goodUntil h.expiry sold) -> refuse Expired
+       | amount > h.balance -> refuse (Exceeds h.balance)
+       | otherwise -> do
+         insert (Redemptions { id = fresh, codeId = val h.id, ticket = val ticket, amount = val amount })
+         let left = h.balance - amount
+         update codes (\c -> [c.balance .= val left]) (\c -> c.id .== val h.id)
+         pure left
+  _ -> refuse NotFound

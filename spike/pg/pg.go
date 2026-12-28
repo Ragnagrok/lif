@@ -14,7 +14,15 @@ import (
 type DB = *pgxpool.Pool
 type Tx = pgx.Tx
 
-func Open(ctx context.Context, url string) (DB, error) { return pgxpool.New(ctx, url) }
+func Open(ctx context.Context, url string) (DB, error) {
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	config.ConnConfig.RuntimeParams["timezone"] = "UTC"
+	config.ConnConfig.RuntimeParams["datestyle"] = "ISO"
+	return pgxpool.NewWithConfig(ctx, config)
+}
 
 func Begin(ctx context.Context, db DB) (Tx, error) {
 	return db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})

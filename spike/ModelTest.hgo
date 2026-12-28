@@ -1,0 +1,66 @@
+-- They need a database, DATABASE_URL, and leave nothing in it.
+module ModelTest (lotsComeBack, productsComeBack, halfAnExpiryIsRefused, expires) where
+
+import Control.Exception (try)
+import Data.Time (Time, addSeconds, fromUnix)
+import Gift
+import Lif.Sql
+import Lot
+import Schema
+import qualified Data.String as S
+import System.Environment (lookupEnv)
+import Test.QuickCheck
+
+instance Arbitrary Time where
+  -- to the millionth of a second, as Postgres keeps them
+  arbitrary = (\s u -> addSeconds (fromIntegral u / 1000000) (fromUnix s)) <$> choose (0, 4000000000) <*> choose (0, 999999 :: Int)
+
+instance Arbitrary Expiry where
+  arbitrary = oneof [pure Never, DaysAfterSale <$> choose (1, 3650), On <$> arbitrary]
+
+-- What a transaction would give, and then undoes.
+trying :: Tx a a -> IO a
+trying t = lookupEnv "DATABASE_URL" >>= \case
+  Nothing -> error "DATABASE_URL says no database"
+  Just url -> do
+    db <- connect url
+    result <- transaction db (t >>= refuse)
+    close db
+    pure (either id id result)
+
+aProduct :: Tx e ProductsId
+aProduct = insertGet (Products { id = fresh, name = val "card", active = val True }) (\p -> col p.id)
+
+lotsComeBack :: Expiry -> Property
+lotsComeBack e = ioProperty $ do
+  (lot, back) <- trying $ do
+     p <- aProduct
+     let lot = Lot { product = p, expiry = e }
+     l <- insertGet (writeLot lot) (\r -> col r.id)
+     back <- select (do { r <- from lots; where_ (r.id .== val l); pure (readLot r) })
+     pure (lot, back)
+  pure (back === [lot])
+
+productsComeBack :: String -> Bool -> Property
+productsComeBack name active = not (S.elem '\0' name) ==> ioProperty $ do
+  back <- trying (insertGet (Products { id = fresh, name = val name, active = val active }) readProducts)
+  pure ((back.name, back.active) === (name, active))
+
+halfAnExpiryIsRefused :: Property
+halfAnExpiryIsRefused = ioProperty $ do
+  result <- try $ trying $ do
+    p <- aProduct
+    insertGet (Lots { id = fresh, productId = val p, expiryKind = val "days", expiryDays = val Nothing, expiresAt = val Nothing }) (\l -> col l.expiryKind)
+  pure (either (S.isInfixOf "expiry") (const False) result)
+
+-- Sold at 0 for a day: good at its last second, and not a second later.
+expires :: Property
+expires = ioProperty $ do
+  results <- mapM at [86400, 86401]
+  pure (results === [Right 400, Left Expired])
+  where
+    at now = trying $ do
+      p <- aProduct
+      l <- insertGet (writeLot (Lot { product = p, expiry = DaysAfterSale 1 })) (\r -> col r.id)
+      insert (Codes { id = fresh, lotId = val l, value = val "EXPIRES", branch = val Nothing, soldAt = val (Just (fromUnix 0)), balance = val 500 })
+      attempt (redeem (fromUnix now) "t" "EXPIRES" "centro" 100)
