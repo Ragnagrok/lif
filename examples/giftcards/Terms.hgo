@@ -1,0 +1,185 @@
+-- The terms of use of a publication, which are written from what the merchant
+-- has loaded and what it answered. Pure: who asks for them brings what is there.
+module Terms where
+
+import Access
+import Account (goodPhone)
+import Api
+import Data.Json (Json)
+import Data.List (nub)
+import qualified Data.String as S
+import Data.Time (Time)
+import Domain
+import Lif.Clock (dayAt)
+import Schema (ProductsId (..))
+
+standard :: Kind -> Terms
+standard kind = Terms
+  { used = InStore, shop = "", steps = "", slots = [], holidays = True, booking = Nothing, combines = False, several = kind == GiftCard
+  , perPerson = Nothing, perBuy = Nothing, minimum = Nothing, cap = Nothing, excludes = "", refunds = "", notes = "" }
+
+-- One of its products, with what the terms say of it. working is how many of its
+-- branches are open, and chosen whether it is of some and not of all.
+data Item = Item
+  { id :: ProductsId, name :: String, offer :: Offer, currency :: String, status :: ProductStatus, everywhere :: Bool, lands :: [String], places :: [String], chosen, located :: Bool, working :: Int, lots :: [Lot'], asks :: Maybe Json }
+
+-- Of a lot that is on sale, what they need.
+data Lot' = Lot' {expiry :: Expiry, until' :: Maybe Time, shared :: Bool}
+
+-- Where the merchant sells, by its profile, and the hour it lives by.
+data Seller = Seller {zone, web :: String}
+
+-- The countries where all of them are used. Nothing is any.
+landsOf :: [Item] -> Maybe [String]
+landsOf is = together [if i.everywhere then Nothing else Just i.lands | i <- is]
+
+-- Why it cannot be used where they say, and where that is mended: a branch that
+-- works, an address.
+cannotUse :: Seller -> Terms -> [Item] -> [Lack]
+cannotUse shop t is =
+  [ Lack {what = "Para usarlo en el local, cada producto tiene que tener al menos una sucursal activa: a " ++ i.name ++ " le falta", field = "used", goes = if i.chosen then ["catalogo", show n] else ["sucursales"]}
+  | t.used /= Online, i <- is, i.working == 0, let ProductsId n = i.id ]
+    ++ [Lack {what = "Para usarlo online, cargá la dirección de tu tienda o un sitio web con https en tu perfil", field = "shop", goes = ["perfil"]} | t.used /= InStore, not (S.isPrefixOf "https://" (shopOf shop.web t))]
+
+wrongTerms :: Seller -> Terms -> Maybe Wrong
+wrongTerms shop t = case
+    [(f, "Va sin links ni los signos < y >") | (f, x) <- free, plain x]
+      ++ [("steps", "Va sin los signos < y >, y sin otro link que el de tu tienda") | plain (S.replace (shopOf shop.web t) "" t.steps)]
+      ++ [("notes", "Hasta 1.000 caracteres") | S.length t.notes > 1000]
+      ++ [("shop", "Tiene que empezar con https://") | S.strip t.shop /= "", not (S.isPrefixOf "https://" (S.strip t.shop))]
+      ++ [("slots", "Hasta tres franjas") | length t.slots > 3]
+      ++ [("slots", "A cada franja le van sus días, y desde y hasta qué hora") | any (\s -> null s.days || s.from == "" || s.to == "" || s.from == s.to) t.slots]
+      ++ [("contact", if b.by == ByWeb then "Tiene que empezar con https://" else "Escribí el celular con la característica") | Just b <- [t.booking], if b.by == ByWeb then not (S.isPrefixOf "https://" (S.strip b.contact)) else not (goodPhone b.contact)]
+      ++ [("ahead", "Va sin links ni los signos < y >") | Just b <- [t.booking], plain b.ahead]
+      ++ [(f, "Tiene que ser 1 o más") | (f, Just n) <- [("perPerson", t.perPerson), ("perBuy", t.perBuy)], n < 1]
+  of
+    (field, why) : _ -> Just (Wrong {field, why})
+    [] -> Nothing
+  where
+    free = [("excludes", t.excludes), ("refunds", t.refunds), ("notes", t.notes)]
+    plain x = S.any (`S.elem` "<>") x || S.isInfixOf "http" x
+
+-- What the merchant wrote apart and has a field of its own, which would say it twice.
+saidTwice :: Terms -> [Lack]
+saidTwice t =
+  [ Lack {what, field, goes = []}
+  | (stems, what, field) <-
+      [ (["venc", "vence", "válido hasta", "valido hasta"], "El vencimiento sale de tus lotes: no hace falta que lo aclares", "notes")
+      , (["horario", "feriado", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"], "Los días y horarios van en «Cuándo»", "slots")
+      , (["combina", "acumula", "otras promociones"], "Si se combina con otras promociones va en «Reglas»", "combines")
+      , (["reserva", "turno"], "La reserva va en «Cuándo»", "booking") ]
+  , any (`S.isInfixOf` S.toLower t.notes) stems ]
+
+clause :: String
+clause = "La disponibilidad y la vigencia dependen del comercio, que es quien presta el servicio o entrega el producto."
+
+-- What comes from the products, their lots and the branches, and is not asked.
+known :: Seller -> [Item] -> [(String, String)]
+known shop is = [(k, v) | (k, v) <-
+  [ ("Vencimiento", if null lots' then "Cuando tengas un lote a la venta" else expiry' shop lots')
+  , ("Hasta cuándo se vende", sellUntil shop lots')
+  , ("Sucursales", placesText is)
+  , ("Países", landsText (landsOf is))
+  , ("Saldo", S.intercalate " " (nub [x | i <- is, Card _ use <- [i.offer], let x = rest use]))
+  , ("Un código para todos", if any (.shared) lots' then "Es un mismo código para todos: puede agotarse." else "") ], v /= ""]
+  where lots' = concatMap (.lots) is
+
+rest :: Use -> String
+rest = \case
+  Many -> "Se puede usar en varias compras, hasta agotar el saldo."
+  Once -> "Se usa en una sola compra: si queda saldo, se pierde."
+
+expiry' :: Seller -> [Lot'] -> String
+expiry' shop ls = case nub (map (.expiry) ls) of
+  [] -> ""
+  [Never] -> "No vence."
+  [DaysAfterSale n] -> "Vence a los " ++ show n ++ " días de la compra."
+  [On d] -> "Vence el " ++ dated (dayAt shop.zone d) ++ "."
+  _ -> "La fecha de vencimiento figura junto al código."
+
+sellUntil :: Seller -> [Lot'] -> String
+sellUntil shop ls = case nub (map (.until') ls) of
+  [Just d] -> "Se vende hasta el " ++ dated (dayAt shop.zone d) ++ " o hasta agotar stock."
+  _ -> "Hasta agotar stock."
+
+placesText :: [Item] -> String
+placesText is = case nub (map (.places) is) of
+  [ps] | ps /= [] -> "Sucursales: " ++ S.intercalate ", " ps ++ "."
+  pss | all null pss -> "En todas las sucursales."
+      | otherwise -> S.intercalate ". " [i.name ++ ": " ++ (if null i.places then "todas las sucursales" else S.intercalate ", " i.places) | i <- is] ++ "."
+
+-- The whole text, as who buys reads it. A line that starts with - is of a list.
+termsText :: Seller -> Terms -> [Item] -> String
+termsText shop t is = S.intercalate "\n\n" (filter (/= "") [part "Vigencia" validity, part "Dónde se usa" wheres, part "Cómo se usa" how, part "Condiciones" rules, part "Importante" important])
+  where
+    part title ls = case filter (/= "") ls of
+      [] -> ""
+      xs -> "**" ++ title ++ "**\n" ++ S.intercalate "\n" (map ("- " ++) xs)
+    lots' = concatMap (.lots) is
+    validity = [expiry' shop lots', sellUntil shop lots']
+    wheres =
+      [ case t.used of { InStore -> "En el local."; Online -> "Online, en " ++ shopOf shop.web t ++ "."; Both -> "En el local y online, en " ++ shopOf shop.web t ++ "." }
+      , if t.used == Online then "" else placesText is
+      , "Vale en: " ++ landsText (landsOf is) ++ "." ]
+    how = case written t.steps of
+      [] -> standardSteps shop.web t
+      ls -> ls
+    rules =
+      [ if null t.slots then "Cualquier día y horario." else S.intercalate ". " (map slotText t.slots) ++ "."
+      , if null t.slots || t.holidays then "" else "No vale en feriados."
+      , maybe "" bookingText t.booking
+      , if t.combines then "Se combina con otras promociones." else "No se combina con otras promociones."
+      , case t.perBuy of
+          _ | not t.several -> "Un código por compra."
+          Just n -> "Se pueden usar hasta " ++ codes n ++ " en una misma compra."
+          Nothing -> "Se pueden usar varios códigos en una misma compra."
+      , maybe "" (\n -> "Hasta " ++ codes n ++ " por persona.") t.perPerson
+      , maybe "" (\m -> "Compra mínima: " ++ price currency m ++ ".") t.minimum
+      , if any percent' is then maybe "" (\m -> "Tope de descuento: " ++ price currency m ++ ".") t.cap else ""
+      , if S.strip t.excludes == "" then "" else "No incluye: " ++ S.intercalate " " (own t.excludes) ]
+        ++ nub (concatMap value is)
+    codes n = if n == 1 then "un código" else show n ++ " códigos"
+    currency = case is of { i : _ -> i.currency; [] -> "" }
+    percent' i = case i.offer of { Percent _ _ -> True; _ -> False }
+    value i = case i.offer of
+      Card _ Once -> ["**" ++ rest Once ++ "**"]
+      Card _ Many -> [rest Many]
+      Off m c -> ["Descuento de " ++ price i.currency m ++ " sobre el total de la compra" ++ (if c == "" then "" else ", " ++ c) ++ ". No se devuelve la diferencia si la compra es menor."]
+      Gift what with -> [capital (S.strip (if with == "" then "se entrega " ++ what else with ++ ", se entrega " ++ what)) ++ ". No se canjea por dinero."]
+      _ -> []
+    important = own t.notes
+      ++ ["Es un mismo código para todos: puede agotarse." | any (.shared) lots']
+      ++ [case own t.refunds of { [] -> if any (paid . kindOf . (.offer)) is then "Una vez comprado no tiene devolución, salvo lo que diga la ley." else ""; ls -> "Devoluciones: " ++ S.intercalate " " ls }, clause]
+    -- each line, without the clause, which goes once and at the end
+    own x = map end (filter (\l -> l /= "" && end l /= clause) (map S.strip (lines (S.replace clause "" x))))
+    end y = if S.isSuffixOf "." y then y else y ++ "."
+
+written :: String -> [String]
+written = filter (/= "") . map S.strip . lines
+
+-- Lunes a viernes, de 09:00 a 18:00.
+slotText :: Slot -> String
+slotText s = capital (daysText s.days) ++ ", de " ++ s.from ++ " a " ++ s.to
+
+daysText :: [Int] -> String
+daysText ds = case runs [d | d <- [1 .. 7], d `elem` ds] of
+  [(1, 7)] -> "todos los días"
+  rs -> joined (concatMap said rs)
+  where
+    runs = \case
+      [] -> []
+      x : xs -> case runs xs of
+        (a, b) : more | a == x + 1 -> (x, b) : more
+        more -> (x, x) : more
+    said (a, b) | b - a >= 2 = [name a ++ " a " ++ name b]
+                | otherwise = map name [a .. b]
+    name d = fromMaybe "" (lookup d (zip [1 ..] ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]))
+    joined = \case
+      [] -> ""
+      [x] -> x
+      [x, y] -> x ++ " y " ++ y
+      x : xs -> x ++ ", " ++ joined xs
+
+bookingText :: Booking -> String
+bookingText b = "Con reserva " ++ (case b.by of { ByPhone -> "por teléfono, al " ++ to; ByWhatsApp -> "por WhatsApp, al " ++ to; ByWeb -> "en " ++ to }) ++ (if S.strip b.ahead == "" then "" else ", con " ++ S.strip b.ahead ++ " de anticipación") ++ "."
+  where to = S.strip b.contact

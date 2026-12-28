@@ -677,6 +677,28 @@ instance Table PublicationProducts where
   columnsOf p = PublicationProducts { publicationId = named p "publication_id", productId = named p "product_id", position = named p "position" }
   assigned r = [to "publication_id" r.publicationId, to "product_id" r.productId, to "position" r.position]
 
+newtype PublicationTermsId = PublicationTermsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh PublicationTermsId where
+  fresh = given
+
+data PublicationTerms f = PublicationTerms
+  { id :: f PublicationTermsId
+  , publicationId :: f PublicationsId
+  , text :: f String
+  , at :: f Time
+  }
+
+publicationTerms :: Named PublicationTerms
+publicationTerms = theTable
+
+instance Table PublicationTerms where
+  tableName _ = "publication_terms"
+  columnsOf p = PublicationTerms { id = named p "id", publicationId = named p "publication_id", text = named p "text", at = named p "at" }
+  assigned r = [to "id" r.id, to "publication_id" r.publicationId, to "text" r.text, to "at" r.at]
+
 newtype PublicationsId = PublicationsId Int
   deriving (Eq, Ord, Show)
   deriving newtype (FromJson, ToJson, SqlType)
@@ -785,6 +807,7 @@ data Sales f = Sales
   , at :: f Time
   , payoutId :: f (Maybe PayoutsId)
   , recalculatedAt :: f (Maybe Time)
+  , termsId :: f (Maybe PublicationTermsId)
   }
 
 sales :: Named Sales
@@ -792,8 +815,8 @@ sales = theTable
 
 instance Table Sales where
   tableName _ = "sales"
-  columnsOf p = Sales { id = named p "id", orderId = named p "order_id", merchantId = named p "merchant_id", productId = named p "product_id", lotId = named p "lot_id", kind = named p "kind", place = named p "place", currency = named p "currency", amount = named p "amount", points = named p "points", at = named p "at", payoutId = named p "payout_id", recalculatedAt = named p "recalculated_at" }
-  assigned r = [to "id" r.id, to "order_id" r.orderId, to "merchant_id" r.merchantId, to "product_id" r.productId, to "lot_id" r.lotId, to "kind" r.kind, to "place" r.place, to "currency" r.currency, to "amount" r.amount, to "points" r.points, to "at" r.at, to "payout_id" r.payoutId, to "recalculated_at" r.recalculatedAt]
+  columnsOf p = Sales { id = named p "id", orderId = named p "order_id", merchantId = named p "merchant_id", productId = named p "product_id", lotId = named p "lot_id", kind = named p "kind", place = named p "place", currency = named p "currency", amount = named p "amount", points = named p "points", at = named p "at", payoutId = named p "payout_id", recalculatedAt = named p "recalculated_at", termsId = named p "terms_id" }
+  assigned r = [to "id" r.id, to "order_id" r.orderId, to "merchant_id" r.merchantId, to "product_id" r.productId, to "lot_id" r.lotId, to "kind" r.kind, to "place" r.place, to "currency" r.currency, to "amount" r.amount, to "points" r.points, to "at" r.at, to "payout_id" r.payoutId, to "recalculated_at" r.recalculatedAt, to "terms_id" r.termsId]
 
 data Shops f = Shops
   { merchantId :: f MerchantsId

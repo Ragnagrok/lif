@@ -1,12 +1,19 @@
-module PublicationsTest (aNameNotWrittenFollows) where
+module PublicationsTest (anAmountIsReadAsItIsWritten, aNameNotWrittenFollows, aSaleKeepsItsTerms, whatIsSoldStays, aPlaceThatClosesIsSaid, theHoursAreSaid, whatIsWrittenTwiceIsSaid, aBasketIsWholeOrNothing) where
 
 import Api
+import Catalog
+import Data.List (nub)
+import qualified Data.String as S
 import Domain
 import Lif.Money
+import Lif.Sql
 import Lif.Test
 import Merchant
 import Migrations
 import Publications
+import Sales
+import Schema
+import Terms
 import Test.QuickCheck
 
 card :: Int -> Product
@@ -25,3 +32,81 @@ aNameNotWrittenFollows = onDatabase migrations $ \db -> do
         (.name) <$> does db (mineIs s n)
   names <- sequence [save [a, b] id, save [a] id, save [b] id, save [b] (\x -> x {name = "Fin de año"}), save [a] id]
   pure (names === [s.store ++ " — gift cards", "Tarjeta de 100", "Tarjeta de 200", "Fin de año", "Fin de año"])
+
+-- The terms change by themselves when a lot does, and each sale has those it was made with.
+aSaleKeepsItsTerms :: Property
+aSaleKeepsItsTerms = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- product' db s (card 100) (Units 5 Here) Forever
+  n <- publish db s [a]
+  first <- purchase db a Nothing
+  same <- purchase db a Nothing
+  _ <- does db (createLot "seed" s (NewLot {product = a, stock = Units 5 Here, when = Days 30, sellUntil = "", coupons = ""}))
+  third <- purchase db a Nothing
+  p <- does db (mineIs s n)
+  does db (saveTerms s (n, p.terms {notes = "Pedilo en la caja"}))
+  does db (saveTerms s (n, p.terms {notes = "Pedilo en la caja"}))
+  vs <- does db (versions s n)
+  ours <- always db (boughtBy "Lucía" [])
+  pure (conjoin [property (S.isInfixOf "No vence." first.terms), same.terms === first.terms, property (S.isInfixOf "La fecha de vencimiento figura junto al código." third.terms)
+    , length vs === 3, map (.text) (drop 1 vs) === [third.terms, first.terms], map (.terms) ours === [third.terms, first.terms, first.terms]])
+
+whatIsSoldStays :: Property
+whatIsSoldStays = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- product' db s (card 100) (Units 5 Here) Forever
+  spa <- product' db s (plainProduct "Spa" (Good (units 900))) (Units 5 Here) Forever
+  usd <- product' db s (card 100) {name = "En dólares", currency = "USD"} (Units 5 Here) Forever
+  draft <- does db (savePub s (SavePub {id = 0, name = "", short = "", long = "", products = [a]}))
+  let change n products = transaction db (savePub s (SavePub {id = n, name = "", short = "x", long = "", products}))
+  changed <- change draft [spa]
+  back <- change draft [a]
+  does db (setPub s (draft, PubClosed))
+  n <- publish db s [a]
+  kind <- change n [spa]
+  currency <- change n [usd]
+  pure (conjoin [property (changed == Right draft && back == Right draft), property (S.isPrefixOf "Una publicación no cambia de tipo" (why kind)), property (S.isPrefixOf "Una publicación que está en el canal no cambia de moneda" (why currency))])
+
+-- A branch that closes does not take it out of the channel: it is said, with where to mend it.
+aPlaceThatClosesIsSaid :: Property
+aPlaceThatClosesIsSaid = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- product' db s (card 100) (Units 5 Here) Forever
+  n <- publish db s [a]
+  _ <- always db (update branches (\b -> [b.active .= val False]) (\b -> b.merchantId .== val s.merchant))
+  p <- does db (mineIs s n)
+  shown <- always db benefits
+  _ <- always db (delete photos (\x -> x.publicationId .== val (PublicationsId n)))
+  bare <- does db (mineIs s n)
+  gone <- always db benefits
+  pure (conjoin [map (.goes) p.warns === [["sucursales"]], p.lacks === [], [b.id | b <- shown, b.id == n] === [n], [b.id | b <- gone, b.id == n] === [], bare.seen === "Oculta: le falta al menos una foto"])
+
+theHoursAreSaid :: Property
+theHoursAreSaid = map daysText [[1 .. 5], [6, 7], [1, 3, 5], [1 .. 7], [1, 2, 3, 6]] === ["lunes a viernes", "sábado y domingo", "lunes, miércoles y viernes", "todos los días", "lunes a miércoles y sábado"]
+  .&&. [slotText s | s <- t.slots] === ["Lunes a viernes, de 09:00 a 18:00"] .&&. fmap (.field) (wrongTerms seller t) === Just "contact" .&&. fmap (.field) (wrongTerms seller t {booking = Nothing, steps = "Mirá https://otra.example.com"}) === Just "steps"
+  .&&. wrongTerms seller t {booking = Nothing, steps = "Entrá a https://uno.example.com"} === Nothing
+  where
+    seller = Seller {zone = "UTC", web = "https://uno.example.com"}
+    t = (standard GiftCard) {slots = [Slot {days = [1 .. 5], from = "09:00", to = "18:00"}], booking = Just (Booking {by = ByWeb, contact = "reservas.example.com", ahead = ""})}
+
+whatIsWrittenTwiceIsSaid :: Property
+whatIsWrittenTwiceIsSaid = map (.field) (saidTwice t) === ["notes", "slots"] .&&. S.count clause (termsText (Seller {zone = "UTC", web = ""}) t []) === 1
+  where t = (standard GiftCard) {notes = "Vence en marzo\nNo vale los lunes\n" ++ clause}
+
+aBasketIsWholeOrNothing :: Property
+aBasketIsWholeOrNothing = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- product' db s (card 100) (Units 5 Here) Forever
+  b <- product' db s (card 200) (Units 2 Here) Forever
+  _ <- publish db s [a, b]
+  let basket reference n m = transaction db (buy [reference ++ show i | i <- [1 .. n + m]] Nothing "Lucía" (Buy {lines = [Line {product = b, amount = Nothing, units = m}, Line {product = a, amount = Nothing, units = n}], reference, person = Nothing}))
+      count = always db (selectOne (do { x <- from sales; where_ (x.merchantId .== val s.merchant); pure ((,) <$> col countAll <*> col (countOf x.orderId)) }))
+  bad <- basket "UNO" 1 3
+  none <- count
+  good <- basket "DOS" 2 2
+  again <- basket "DOS" 2 2
+  some' <- count
+  pure (conjoin [why bad === "Se agotó: Tarjeta de 200", none === Just (0, 0), some' === Just (4, 1), either (const []) (map (.product)) good === ["Tarjeta de 100", "Tarjeta de 100", "Tarjeta de 200", "Tarjeta de 200"], property (good == again), length (nub (either (const []) (map (.code)) good)) === 4])
+
+anAmountIsReadAsItIsWritten :: Property
+anAmountIsReadAsItIsWritten = map moneyOf ["15000", "15.000", "$ 15.000,50", "15000.50", "1.234.567", "15,5", "mucho", "1.50.000", "12.0000"] === [Just (units 15000), Just (units 15000), parseAmount "15000.5", parseAmount "15000.5", Just (units 1234567), parseAmount "15.5", Nothing, Nothing, Just (units 12)]

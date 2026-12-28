@@ -84,7 +84,7 @@ publish db s ids = do
 purchase :: DB -> Int -> Maybe Money -> IO Bought
 purchase db product amount = do
   code <- token letterDigits 12
-  does db (buy code Nothing "Lucía" (Buy {product, amount, reference = code, person = Nothing}))
+  does db (buyOne code Nothing "Lucía" product amount code Nothing)
 
 -- An account that is verified, in a bank of a country.
 account :: DB -> Seat -> String -> [(String, String)] -> IO ()

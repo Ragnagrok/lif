@@ -31,6 +31,7 @@ import Lif.Sql hiding (to)
 import Migrations
 import Payouts
 import Publications
+import Terms
 import Sales
 import Schema
 import Staff (does, judgeBank, judgePub, seenPub)
@@ -141,7 +142,7 @@ main = do
         ok name (judgePub set runs (n, ""))
         ok name (seenPub set runs (n, ""))
   publish "Gift cards de Café Aurora" "Para regalar un café, o cincuenta." "Se usan de a poco, en cualquiera de los tres locales." "gift" [card, choice] (standard GiftCard)
-  publish "Meriendas y brunch" "Una mesa para dos, ya paga." "Café de especialidad y torta del día." "snack" [snack, brunch] (standard Voucher) {booking = "Reservá por teléfono si van un sábado"}
+  publish "Meriendas y brunch" "Una mesa para dos, ya paga." "Café de especialidad y torta del día." "snack" [snack, brunch] (standard Voucher) {booking = Just (Booking {by = ByPhone, contact = "2900 1234", ahead = "un día"}), slots = [Slot {days = [1 .. 5], from = "09:00", to = "20:00"}, Slot {days = [6], from = "10:00", to = "14:00"}], holidays = False}
   publish "Descuentos de Café Aurora" "Tortas enteras, y el segundo café de regalo." "" "cake" [coffee, cake, shared] (standard Discount)
   -- half a year of sales, each with its use some days later
   s' <- seatNow
@@ -161,7 +162,7 @@ main = do
         buyer = fromMaybe "Lucía" (people !! luck (i * 3) (length people))
     code <- token letterDigits 12
     closed' <- forM person (seal secret . encode)
-    transaction db (buy code closed' buyer (Buy {product = what, amount, reference = "demo-" ++ show i, person})) >>= \case
+    transaction db (buyOne code closed' buyer what amount ("demo-" ++ show i) person) >>= \case
       Left _ -> pure Nothing -- it had run out
       Right b -> do
         move db b.sale at'

@@ -58,7 +58,7 @@ main = do
       purchase i amount person ref = do
         code <- token letterDigits 12
         sealed <- forM person (seal set.secret . encode)
-        transaction db (buy code sealed "comprador" (Buy {product = i, amount, reference = mark ++ ref, person}))
+        transaction db (buyOne code sealed "comprador" i amount (mark ++ ref) person)
       pay code branch amount key = transaction db (confirm Nothing s (Confirm {code, branch, amount, key}))
   (card, cardLot) <- create (product "Gift card" (Card (Fixed (units 100)) Many)) (Units 5 Here) Forever
   (open', _) <- create (product "A elección" (Card (Between (units 50) (units 500)) Once)) (Budget (units 600)) (Days 30)

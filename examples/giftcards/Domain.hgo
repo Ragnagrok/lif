@@ -77,6 +77,18 @@ offerText currency = \case
 price :: String -> Money -> String
 price currency m = (if currency `elem` ["USD", "EUR"] then currency else "$") ++ " " ++ shown m
 
+-- An amount as anybody writes it: 15000, 15.000, 15.000,50, $ 15000.50.
+moneyOf :: String -> Maybe Money
+moneyOf t = case S.breakOn "," (S.filter (\c -> not (S.elem c "$ ")) t) of
+  (a, "") | [_, cents'] <- S.splitOn "." a, S.length cents' /= 3 -> parseAmount a
+          | otherwise -> thousands a >>= parseAmount
+  (a, b) -> thousands a >>= \n -> parseAmount (n ++ "." ++ S.drop 1 b)
+  where
+    thousands a = case S.splitOn "." a of
+      [n] -> Just n
+      n : ns | S.length n <= 3, all ((== 3) . S.length) ns -> Just (S.concat (n : ns))
+      _ -> Nothing
+
 capital :: String -> String
 capital s = S.toUpper (S.take 1 s) ++ S.drop 1 s
 
@@ -151,9 +163,31 @@ data Where = InStore | Online | Both
   deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
 
 data Terms = Terms
-  { used :: Where, shop, steps, days, booking :: String, combines, several :: Bool
-  , perPerson, minimum, cap, excludes, refunds, notes :: String }
+  { used :: Where, shop, steps :: String
+  , slots :: [Slot], holidays :: Bool -- no slot is any day, at any hour
+  , booking :: Maybe Booking, combines, several :: Bool
+  , perPerson, perBuy :: Maybe Int, minimum, cap :: Maybe Money, excludes, refunds, notes :: String }
   deriving (Eq, Show, ToJson, FromJson)
+
+-- Some days of the week, of which 1 is Monday, from an hour to another: 09:00.
+data Slot = Slot {days :: [Int], from, to :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Booking = Booking {by :: BookBy, contact, ahead :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data BookBy = ByPhone | ByWhatsApp | ByWeb
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+shopOf :: String -> Terms -> String
+shopOf web t = if S.strip t.shop == "" then web else S.strip t.shop
+
+-- How it is used where they say, unless the merchant writes its own steps.
+standardSteps :: String -> Terms -> [String]
+standardSteps web t = [store | t.used /= Online] ++ [online | t.used /= InStore]
+  where
+    store = "En el local: mostrá el código antes de pagar."
+    online = "Online: elegí tus productos en " ++ shopOf web t ++ " y escribí el código antes de pagar."
 
 -- Merchants -----------------------------------------------------------
 

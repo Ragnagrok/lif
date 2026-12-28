@@ -16,7 +16,7 @@ import Lif.Test
 import Merchant
 import Migrations
 import Payouts (closePeriod, payoutsOf)
-import Sales (buy)
+import Sales (buyOne)
 import Schema
 import qualified Staff
 import Test.QuickCheck
@@ -81,7 +81,7 @@ aClosedAccountIsShut = onDatabase migrations $ \db -> do
   ok <- staffDoes db s (Close "Lo pidió")
   who <- always db (whoIs "Portal" s.user Nothing)
   page <- there "nobody" who >>= always db . me
-  bought <- transaction db (buy "K7MQ4XR9TPWD" Nothing "Lucía" (Buy {product = card, amount = Nothing, reference = "1", person = Nothing}))
+  bought <- transaction db (buyOne "K7MQ4XR9TPWD" Nothing "Lucía" card Nothing "1" Nothing)
   again <- staffDoes db s Reopen
   back <- file db s
   pure (conjoin [mute === "Falta el motivo", ok === "", (page.closed, (.name) <$> page.merchant) === (s.store, Nothing), why bought === "Ese producto no está a la venta", again === "", (back.client.status, back.review) === (Reviewing, True)])

@@ -375,8 +375,8 @@ judgePub set w (n, why) = do
   p <- mineIs s n
   needs "" "Esa publicación no está en revisión" (p.status == InReview)
   if why == "" then do
-     case p.lacks of
-       what : _ -> refuse (wrong ("No se puede aprobar: " ++ what))
+     case p.lacks ++ p.warns of
+       l : _ -> refuse (wrong ("No se puede aprobar: " ++ l.what))
        [] -> pure ()
      _ <- update publications (\x -> [x.status .= tag PubActive, x.note .= val ""]) (\x -> x.id .== val this)
      note s ("Aprobó la publicación " ++ p.name)

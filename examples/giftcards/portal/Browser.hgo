@@ -1,5 +1,8 @@
 -- What is asked of the browser that Vef has no word for.
-module Browser (copy, download, remember, remembered, forget, holding, square) where
+module Browser (copy, download, remember, remembered, forget, holding, square, Picture (..), hold, release, cut) where
+
+import Data.Json (FromJson, ToJson)
+import Data.Vector (Vector, toList)
 
 -- Puts a text where Ctrl+V takes it from.
 foreign import go "example.com/giftcards/browser.Copy" copy :: String -> IO (Either String ())
@@ -19,3 +22,21 @@ foreign import go "example.com/giftcards/browser.Holding" holding :: Bool -> IO 
 
 -- The middle of an image, as wide as it is high, of so many pixels at most.
 foreign import go "example.com/giftcards/browser.Square" square :: String -> Int -> IO (Either String String)
+
+-- A picture that was chosen, by an address that is good while the page is open.
+data Picture = Picture {url, name :: String, width, height :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- Of its name and its data: URL. A Left is the name of what is no picture.
+hold :: String -> String -> IO (Either String Picture)
+hold name data' = goHold data' >>= \r -> pure $ case toList <$> r of
+  Right [url, w, h] | Just width <- read w, Just height <- read h -> Right (Picture {url, name, width, height})
+  _ -> Left name
+
+foreign import go "example.com/giftcards/browser.Hold" goHold :: String -> IO (Either String (Vector String))
+
+foreign import go "example.com/giftcards/browser.Release" release :: String -> IO ()
+
+-- What is seen of it in a frame of a ratio, at x and y from 0 to 1 and with a zoom of 1 or
+-- more, as the data: URL of a JPEG.
+foreign import go "example.com/giftcards/browser.Cut" cut :: String -> Double -> Double -> Double -> Double -> IO (Either String String)

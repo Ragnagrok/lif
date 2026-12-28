@@ -85,7 +85,7 @@ happens db s ids step what luck = do
     n | n < 9 -> do
        code <- token letterDigits 12
        i <- pure (fromMaybe 0 (ids !! mod n 2))
-       b <- transaction db (buy code Nothing "comprador" (Buy {product = i, amount = Nothing, reference = code, person = Nothing})) >>= must "buy"
+       b <- transaction db (buyOne code Nothing "comprador" i Nothing code Nothing) >>= must "buy"
        let parts = if mod n 2 == 0 then [Just (units (1 + mod luck 400)), parseAmount (show (mod luck 300) ++ "." ++ show (10 + mod luck 90))] else [Nothing]
        forM_ (zip [1 :: Int ..] parts) $ \(k, amount) -> transaction db (confirm Nothing s (Confirm {code = b.code, branch = Nothing, amount, key = code ++ show k}))
        pure "sold and redeemed"

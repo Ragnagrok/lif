@@ -1,0 +1,32 @@
+-- How a channel shows a benefit: in its list, and inside. The merchant sees the
+-- same, while it writes.
+module Storefront where
+
+import Api
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Look
+import Vef.Html
+
+-- It is called as the merchant is.
+cover :: Benefit -> [Html msg]
+cover b =
+  [ div [class_ "cover-photo"] [picture n "" | n : _ <- [b.photos]]
+  , whose b
+  , span [class_ "row"] [span [class_ ("slip " ++ kindClass (kindOf o.worth))] [text o.offer] | o <- take 3 b.offers] ]
+
+whose :: Benefit -> Html msg
+whose b = span [class_ "row whose"] ([span [class_ "logo tiny"] [picture n ""] | Just n <- [b.logo]] ++ [strong [] [text b.merchant]])
+
+-- What is said of each thing that it offers, and after it what may be done. The
+-- heading is another in a page and in a part of one.
+inside :: (Html msg -> Html msg) -> Benefit -> (BenefitOffer -> [Html msg]) -> Html msg
+inside heading b more = section [class_ "benefit"]
+  [ div [class_ "gallery"] ([div [class_ "benefit-photo"] [picture n ""] | n : _ <- [b.photos]] ++ [ul [class_ "thumbs"] [li [keyed (show n)] [picture n ""] | n <- drop 1 b.photos] | length b.photos > 1])
+  , div [class_ "benefit-body"]
+      ([heading (whose b)] ++ [termsOf b.long | S.strip b.long /= ""]
+        ++ [ ul [class_ "offers"] [li [keyed (show o.id), class_ (kindClass (kindOf o.worth))]
+               ([ span [class_ "price"] [worth o.offer]
+                , div [class_ "saying"] ([strong [] [text o.name]] ++ [span [class_ "hint"] [text o.description] | o.description /= ""] ++ [span [class_ "hint"] [text ("Quedan " ++ show k)] | Just k <- [o.left], k <= 10]) ] ++ more o) | o <- b.offers]
+           , details [] [summary [] [text "Condiciones de uso"], termsOf b.terms] ]) ]

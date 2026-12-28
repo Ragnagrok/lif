@@ -17,6 +17,7 @@ import Data.Json (decode)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Data.Time (Time, getCurrentTime)
+import Data.Time (fromUnix, toUnix)
 import Domain
 import qualified Exports
 import qualified Loads
@@ -34,6 +35,7 @@ import Network.HTTP.Call (callRoutes)
 import Network.HTTP.Server hiding (Handler, Settings)
 import qualified Network.HTTP.Server as Http
 import Papers
+import Publications (onSale, termsNow)
 import Payouts (assume, closePeriod, formattedPayout, payoutPage, remind, unanswered)
 import Rest
 import Schema hiding (files)
@@ -80,6 +82,7 @@ working db set smtp = do
     [ planned "close-periods" (daily 9) (\at -> Staff.everyone >>= mapM_ (\(MerchantsId n) -> enqueue closing (n, at)))
     , planned "assume-received" (daily 3) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue assuming n)) -- 00:00 in Argentina
     , planned "remind-received" (daily 12) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue reminding n))
+    , planned "keep-terms" (\t -> fromUnix ((div (toUnix t) 3600 + 1) * 3600)) (\_ -> onSale >>= mapM_ termsNow)
     , planned "forget-people" (daily 6) (\_ -> forgetPeople >> Staff.forgetLetters)
     , planned "staff-morning" (daily 12) (\_ -> Staff.morning set)
     , planned "forget-sheets" (daily 5) (\_ -> Exports.forgetOld >> Loads.forgetPreviews)

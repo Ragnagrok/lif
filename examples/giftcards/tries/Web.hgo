@@ -96,7 +96,7 @@ trial at = do
   key <- calling ana portal.createKey ("Caja " ++ mark) >>= \case { Right (Right k) -> pure k; e -> print e >> exitWith (ExitFailure 1) }
   buyer <- browser at
   _ <- ask buyer "POST" "/comprador" (encode ("Prueba " ++ mark))
-  let buying product amount person ref = calling buyer channel.buy (Buy {product, amount, reference = ref, person}) >>= \case { Right (Right x) -> pure x; e -> print e >> exitWith (ExitFailure 1) }
+  let buying product amount person ref = calling buyer channel.buy (Buy {lines = [Line {product, amount, units = 1}], reference = ref, person}) >>= \case { Right (Right [x]) -> pure x; e -> print e >> exitWith (ExitFailure 1) }
       api k method path body = do
         let q = withHeader "Authorization" ("Bearer " ++ k) (withHeader "Accept-Language" "en" (request method (at ++ "/api/v1" ++ path)))
         send (if body == [] then q else withBody "application/json" (encode (object body)) q) >>= either (\e -> putStrLn e >> exitWith (ExitFailure 1)) pure

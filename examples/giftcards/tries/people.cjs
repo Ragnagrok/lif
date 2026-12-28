@@ -34,6 +34,8 @@ module.exports = async trials => {
       write: (label, text) => page.getByLabel(label, { exact: true }).fill(text),
       pick: (label, option) => page.getByLabel(label, { exact: true }).selectOption({ label: option }),
       choose: text => page.getByText(text, { exact: true }).first().click(),
+      // the benefit of the channel that has a product
+      find: async product => { await page.goto(at + '/canal'); await page.getByLabel('Buscar', { exact: true }).fill(product); await page.locator('.covers a').first().click(); await page.locator('.offers').waitFor(); },
       see: text => page.getByText(text).first().waitFor(),
       // what is wrong is said, and then the focus goes there: until it does, nobody writes
       wronged: () => page.locator('.wrong').first().waitFor().then(() => page.waitForTimeout(200)),
@@ -59,7 +61,7 @@ module.exports = async trials => {
 
   // what one buys, of a product by its name: its code, if it is seen
   const buy = async (someone, product, fill = async () => {}) => {
-    await someone.go('/canal');
+    await someone.find(product);
     await someone.page.locator('.offers > li', { hasText: product }).getByRole('button').first().click();
     await someone.page.locator('.buying input:focus').waitFor(); // opening it takes the focus there
     await someone.write('Tu nombre', 'Pruebas');

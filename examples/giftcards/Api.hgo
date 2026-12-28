@@ -163,7 +163,21 @@ data ChangeLot = ChangeLot {lot :: Int, change :: LotChange, note :: String, rea
 data Pub = Pub
   { id :: Int, name, given, short, long :: String -- given is the name that somebody wrote, if they did
   , kind :: Kind, currency :: String, status :: PubStatus, note :: String, terms :: Terms, termsOk :: Bool
-  , products :: [PubProduct], photos :: [Photo], lacks, stops :: [String], shownIn, seen, termsText :: String }
+  , products :: [PubProduct], photos :: [Photo]
+  , lacks, stops, warns :: [Lack] -- what the channel asks for, what does not let it be sent, and what is wrong with where it is used
+  , shownIn, seen, termsText, web :: String, known :: [(String, String)], located :: Bool, logo :: Maybe Int }
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- What is missing, with the field of the page where it is written, or the page
+-- of the portal that it is mended in.
+data Lack = Lack {what, field :: String, goes :: [String]}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- The terms as they were from some day on.
+data Version = Version {id :: Int, at, text :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Preview = Preview {text :: String, warns :: [Lack]}
   deriving (Eq, Show, ToJson, FromJson)
 
 data PubProduct = PubProduct {id :: Int, name, offer :: String, status :: ProductStatus}
@@ -352,7 +366,8 @@ data Portal f = Portal
   , pubs :: f () [Pub]
   , pub :: f Int (Maybe Pub)
   , savePub :: f SavePub (Either Wrong Int)
-  , previewTerms :: f (Int, Terms) (Either Wrong String)
+  , previewTerms :: f (Int, Terms) (Either Wrong Preview)
+  , versions :: f Int (Either Wrong [Version])
   , saveTerms :: f (Int, Terms) Done
   , addPhoto :: f (Int, Upload) Done
   , movePhoto :: f (Int, Int) Done -- by so many places
@@ -461,18 +476,22 @@ data Benefit = Benefit {id :: Int, merchant, short, long, terms, currency :: Str
 data BenefitOffer = BenefitOffer {id :: Int, name, offer, description :: String, worth :: Offer, left :: Maybe Int, asks :: Maybe Asks}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Buy = Buy {product :: Int, amount :: Maybe Money, reference :: String, person :: Maybe Person}
+-- All of it or nothing. The person is who will use what asks for one.
+data Buy = Buy {lines :: [Line], reference :: String, person :: Maybe Person}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Line = Line {product :: Int, amount :: Maybe Money, units :: Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Person = Person {document, fullName :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Bought = Bought {product, merchant, code, offer, expires, whereTo, status :: String, needs :: Maybe Asks, sale :: Int} -- needs is what is asked of who has it, and not told yet
+data Bought = Bought {product, merchant, code, offer, expires, whereTo, status, terms :: String, needs :: Maybe Asks, sale :: Int} -- needs is what is asked of who has it, and not told yet
   deriving (Eq, Show, ToJson, FromJson)
 
 data Channel f = Channel
   { benefits :: f () [Benefit]
-  , buy :: f Buy (Either Wrong Bought)
+  , buy :: f Buy (Either Wrong [Bought])
   , bought :: f () [Bought]
   , fillPerson :: f (Int, Person) Done
   }

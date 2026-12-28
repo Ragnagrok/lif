@@ -251,10 +251,10 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 .cover { display: grid; gap: .25rem; justify-items: start; color: inherit; text-decoration: none; }
 .cover strong { font-size: 1.375rem; line-height: 1.15; font-weight: 750; font-stretch: 80%; }
 .cover:hover strong { color: var(--stamp); text-decoration: underline; }
-.cover-photo { width: 100%; aspect-ratio: 3 / 2; background: var(--kind); border-radius: 8px; overflow: hidden; margin-bottom: .375rem; }
+.cover-photo { width: 100%; aspect-ratio: 151 / 64; background: var(--kind, var(--ground)); border-radius: 8px; overflow: hidden; margin-bottom: .375rem; }
 .cover-photo img, .photos img, .thumbs img { width: 100%; height: 100%; object-fit: cover; }
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 1rem; }
-.photos img { height: auto; aspect-ratio: 3 / 2; border-radius: 6px; margin-bottom: .5rem; }
+.photos > li { display: grid; gap: .375rem; align-content: start; } .photos > li > img { height: auto; aspect-ratio: 151 / 64; border-radius: 6px; }
 .thumbs { display: flex; gap: .5rem; } .thumbs img { width: 7rem; height: 5rem; border-radius: 4px; }
 
 @media (min-width: 52.01rem) { .lot .facts { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); } td .code, td > a, td[data-of="Cuándo"] { white-space: nowrap; } td .row button { white-space: nowrap; } }
@@ -304,7 +304,7 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 .market-top nav { display: flex; gap: 1.5rem; } .market-top a { padding: .5rem 0; color: #e6daf5; } .market-top a[aria-current] { color: #fff; font-weight: 700; text-decoration: none; box-shadow: inset 0 -3px var(--sun); }
 .market main { max-width: 72rem; margin: 0 auto; padding: 2.5rem clamp(1rem, 5vw, 4rem) 5rem; display: grid; gap: 3rem; }
 .benefit { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2.5rem; align-items: start; }
-.benefit-photo { aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--ground); } .benefit-photo img { width: 100%; height: 100%; object-fit: cover; }
+.benefit-photo { aspect-ratio: 151 / 64; border-radius: 8px; overflow: hidden; background: var(--ground); } .benefit-photo img { width: 100%; height: 100%; object-fit: cover; }
 .benefit-body { display: grid; gap: .875rem; }
 .offers { display: grid; gap: .625rem; }
 .offers > li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; align-items: center; background: color-mix(in srgb, var(--kind) 26%, #fff); border-radius: 8px; }
@@ -336,7 +336,6 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
   .ticket .body { border-radius: 0 0 8px 8px; padding: 1.25rem; }
   .torn .stub { transform-origin: 0 100%; }
   @keyframes tear { from { transform: none; } to { transform: translateY(-.75rem) rotate(-1.5deg); } }
-  .benefit { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .big .code { font-size: 1.375rem; }
   .filters .field { flex: 1 1 9rem; }
   /* a row is a list of what it has */
@@ -369,3 +368,44 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 .sheet-name.this { box-shadow: -.75rem 0 0 var(--sheet), -1rem 0 0 var(--stamp); }
 .seen { display: grid; gap: .625rem; padding: 1.25rem 1.5rem; background: var(--ground); border-radius: 8px; }
 .unfit, .loads { display: grid; gap: .625rem; } .unfit ul { padding-left: 1rem; color: var(--muted); font-size: .9375rem; }
+
+/* a photo in its frame, which hides what is left out */
+.frame { position: relative; aspect-ratio: 151 / 64; overflow: hidden; border-radius: 6px; background: var(--ground); touch-action: none; cursor: grab; }
+.frame:active { cursor: grabbing; }
+.frame img { position: absolute; max-width: none; pointer-events: none; user-select: none; }
+.frame.small { cursor: default; }
+.framer { display: grid; gap: 1rem; max-width: 44rem; padding: 1.25rem; background: var(--ground); border-radius: 8px; }
+.framer .frame { box-shadow: 0 0 0 2px var(--stamp); }
+.zoom input { width: 100%; padding: 0; accent-color: var(--stamp); }
+.drop { display: grid; gap: 1rem; }
+.wide { max-width: 28rem; }
+
+.order { display: grid; gap: .25rem; list-style: decimal inside; } .order li { display: flex; gap: .5rem; align-items: center; } .order li > span { flex: 1; }
+.plain-list li { list-style: none; }
+.checks { list-style: disc; padding-left: 1.25rem; }
+
+/* the terms, by blocks that are closed until they are touched */
+.block { display: block; border-top: 1px solid var(--line); padding: 0; margin: 0; } form > .block + .block { margin-top: -1.25rem; }
+.block h3 { margin: 0; font-size: 1rem; }
+.fold { width: 100%; display: grid; gap: .125rem; justify-content: start; justify-items: start; text-align: left; padding: .875rem 2rem .875rem 0; border: 0; border-radius: 0; background: none; position: relative; }
+.fold::after { content: "+"; position: absolute; right: .5rem; top: .75rem; font-size: 1.375rem; color: var(--stamp); } .fold[aria-expanded=true]::after { content: "−"; }
+.folded { display: grid; gap: 1.25rem; padding: .25rem 0 1.5rem; }
+.slots { display: grid; gap: 1.25rem; } .slot { display: grid; gap: .75rem; }
+.days .ticks { display: flex; flex-wrap: wrap; gap: .25rem .875rem; }
+.client { padding: 1.25rem 1.5rem; background: var(--ground); border-radius: 8px; display: grid; gap: .75rem; }
+
+/* what the channel shows, by the room it has and not by the window */
+.stage, .market main { container-type: inline-size; }
+.stage { display: grid; gap: 1rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: 12px; } .stage.phone { max-width: 24rem; }
+.stage .cover { max-width: 20rem; }
+.shown { display: grid; gap: .875rem; align-content: start; min-width: 0; }
+.tab { padding: .25rem .75rem; min-height: 0; } .tab.on { background: var(--stamp); color: #fff; border-color: var(--stamp); }
+.whose { display: inline-flex; align-items: center; gap: .625rem; } .whose .logo { flex: none; }
+.gallery { display: grid; gap: .5rem; } .gallery .thumbs { flex-wrap: wrap; } .gallery .thumbs img { width: 5.9rem; height: 2.5rem; }
+.units { flex-wrap: nowrap; padding-right: 1rem; }
+@container (max-width: 44rem) {
+  .benefit { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .offers > li { grid-template-columns: 8rem minmax(0, 1fr); } .offers > li > button { grid-column: 1 / -1; margin: 0 1rem 1rem; }
+  .offers > li > .units { grid-column: 1 / -1; padding: 0 1rem 1rem; }
+}
+.client .terms, .benefit-body > .terms { background: none; padding: 0; }

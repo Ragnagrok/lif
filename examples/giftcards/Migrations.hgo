@@ -422,6 +422,17 @@ migrations =
       add "exports" $ do
         among "status" [InLine, Making, Ready, Gone]
         among "format" [Excel, Csv]
+  , migration "2026_12_29_terms_money" $ do
+      create "publication_terms" $ do -- each text that they had
+        identity
+        foreignId "publication_id" "publications"
+        string "text"
+        timestamp "at"
+      index "publication_terms" ["publication_id", "id"]
+      add "sales" (nullable (foreignId "terms_id" "publication_terms")) -- those that were in force
+      -- what was written in any way goes to the notes, as it was
+      statement
+        "update publications set terms = terms - '{days,booking,perPerson,minimum,cap}'::text[] || jsonb_build_object('slots', '[]'::jsonb, 'holidays', true, 'booking', null, 'perPerson', null, 'perBuy', null, 'minimum', null, 'cap', null, 'notes', concat_ws(e'\\n', nullif(terms->>'notes', ''), 'Días y horarios: ' || nullif(terms->>'days', ''), 'Con reserva: ' || nullif(terms->>'booking', ''), 'Límite por persona: ' || nullif(terms->>'perPerson', ''), 'Compra mínima: ' || nullif(terms->>'minimum', ''), 'Tope de descuento: ' || nullif(terms->>'cap', '')))"
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

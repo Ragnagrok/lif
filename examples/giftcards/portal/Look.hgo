@@ -27,7 +27,11 @@ data Loading a = Waiting | Lost String | Got a
   deriving (Eq, Show, ToJson, FromJson)
 
 ask :: (ToJson a, FromJson b) => Server -> Call a b -> a -> (Loading b -> msg) -> Cmd msg
-ask server c x to = perform (to . loaded <$> askTo server c x)
+ask server c x to = perform (to <$> asked server c x)
+
+-- The same, as a step of something longer.
+asked :: (ToJson a, FromJson b) => Server -> Call a b -> a -> IO (Loading b)
+asked server c x = loaded <$> askTo server c x
 
 -- The same after so many milliseconds, for what is being made.
 askIn :: (ToJson a, FromJson b) => Int -> Server -> Call a b -> a -> (Loading b -> msg) -> Cmd msg
@@ -65,6 +69,9 @@ infixl 9 #
 (#) :: Form -> String -> String
 f # name = fromMaybe "" (Map.lookup name f.values)
 
+keysOf :: Form -> [String]
+keysOf f = Map.keys f.values
+
 on' :: Form -> String -> Bool
 on' f name = f # name == "1"
 
@@ -94,7 +101,7 @@ toWrong :: Form -> [Cmd msg]
 toWrong f = [focus w.field | Just w <- [f.wrong], w.field `notElem` ["", "sure"]]
 
 money' :: String -> Maybe Money
-money' t = parseAmount (S.replace "," "." (S.replace "." "" (S.strip t)))
+money' = moneyOf
 
 written :: Money -> String
 written = shown
@@ -277,16 +284,20 @@ sums = \case
 withOffer :: String -> String -> String
 withOffer name' offer = if S.isInfixOf offer name' || S.isPrefixOf name' offer then name' else name' ++ ", " ++ offer
 
--- The terms as they are kept, with ** around a title and - before each thing.
+-- A text as the merchants write it: each line is one, those that begin with -
+-- are of a list, and what is between ** is bold; a whole line of that is a title.
 termsOf :: String -> Html msg
 termsOf t = div [class_ "terms"] (go (filter (/= "") (map S.strip (S.splitOn "\n" t))))
   where
     go ls = case ls of
       [] -> []
       l : rest
-        | S.isPrefixOf "- " l -> let (these, others) = L.span (S.isPrefixOf "- ") ls in ul [] [li [] [text (S.drop 2 x)] | x <- these] : go others
-        | S.isPrefixOf "**" l -> h3 [] [text (S.replace "**" "" l)] : go rest
-        | otherwise -> p [] [text l] : go rest
+        | S.isPrefixOf "- " l -> let (these, others) = L.span (S.isPrefixOf "- ") ls in ul [] [li [] (bold (S.drop 2 x)) | x <- these] : go others
+        | S.isPrefixOf "**" l, S.isSuffixOf "**" l, S.count "**" l == 2 -> h3 [] [text (S.replace "**" "" l)] : go rest
+        | otherwise -> p [] (bold l) : go rest
+    bold l = case S.splitOn "**" l of
+      a : b : c : more -> text a : strong [] [text b] : bold (S.intercalate "**" (c : more))
+      _ -> [text l]
 
 -- What a product asks of who uses its codes: "Cédula o pasaporte, de Uruguay".
 documentsText :: [String] -> String -> String

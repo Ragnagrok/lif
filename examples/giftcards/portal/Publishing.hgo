@@ -2,18 +2,25 @@
 module Publishing (Model, Msg, start, update, view) where
 
 import Api
+import Control.Concurrent (threadDelay)
 import Data.Json (FromJson, ToJson)
+import Data.List (nub, sortOn)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Look
+import qualified Photos
+import Storefront
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
 
 data Model = Model
   { which :: Maybe Int -- 0 is a new one
-  , list :: Loading [Pub], this :: Loading (Maybe Pub), products :: Loading [Product], form :: Form, terms :: Form, preview :: String, closing :: Bool, problem :: String }
+  , list :: Loading [Pub], this :: Loading (Maybe Pub), products :: Loading [Product]
+  , form, saved, terms, savedTerms :: Form -- as they are written, and as the server has them
+  , preview :: Preview, turn :: Int -- of what is written, so that only the last one is asked for
+  , photos' :: Photos.Model, opened :: [String], phone, closing :: Bool, problem :: String, old :: Loading [Version] }
   deriving (ToJson, FromJson)
 
 data Msg
@@ -25,71 +32,137 @@ data Msg
   | Again
   | Save
   | Saved (Loading (Either Wrong Int))
-  | Preview
-  | Previewed (Loading (Either Wrong String))
+  | Rested Int
+  | Previewed Int (Loading (Either Wrong Preview))
   | SaveTerms
   | TermsSaved (Loading Done)
-  | PickPhoto
-  | Photo' (Either String Upload)
-  | Move Int Int
-  | Remove Int
+  | InPhotos Photos.Msg
+  | Fold String
+  | Phone Bool
+  | Go' String
   | Closing Bool
+  | Ready
   | Set PubStatus
+  | Activate Int
   | Did String (Loading Done)
+  | Older
+  | Old' (Loading (Either Wrong [Version]))
 
 start :: Env -> Url -> (Model, [Cmd Msg])
 start env url = case url.path of
-  ["publicaciones", "nueva"] -> (base (Just 0), [ask env.server portal.products () Products'])
-  ["publicaciones", n] | Just k <- read n -> (base (Just k), [ask env.server portal.pub k Found', ask env.server portal.products () Products'])
+  ["publicaciones", "nueva"] -> let ps = param "producto" url in ((base (Just 0)) {form = formOf [("products", ps)]}, [products, ask env.server portal.pubs () Listed'])
+  ["publicaciones", n] | Just k <- read n -> (base (Just k), [ask env.server portal.pub k Found', products])
   _ -> (base Nothing, [ask env.server portal.pubs () Listed'])
+  where products = ask env.server portal.products () Products'
 
 base :: Maybe Int -> Model
-base which = Model {which, list = Waiting, this = Waiting, products = Waiting, form = blank, terms = blank, preview = "", closing = False, problem = ""}
+base which = Model
+  { which, list = Waiting, this = Waiting, products = Waiting, form = blank, saved = blank, terms = blank, savedTerms = blank, preview = Preview {text = "", warns = []}, turn = 0
+  , photos' = Photos.none, opened = [], phone = True, closing = False, problem = "", old = Got [] }
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = case msg of
-  Wrote k v -> (m {form = wrote k v m.form}, [], Quiet)
-  WroteTerms k v -> (m {terms = wrote k v m.terms, preview = ""}, [], Quiet)
+  Wrote k v -> (m {form = wrote k v m.form, problem = ""}, [], Quiet)
+  WroteTerms k v -> let turn = m.turn + 1 in (m {terms = wrote k v m.terms, turn, problem = ""}, [perform (Rested turn <$ threadDelay 400000)], Quiet)
+  Rested n | n == m.turn, Nothing <- unread m.terms -> (m, [ask env.server portal.previewTerms (n', toTerms m.terms) (Previewed n)], Quiet)
+  Previewed n (Got r) | n == m.turn -> case r of
+    Right p' -> (m {preview = p', terms = m.terms {wrong = Nothing}}, [], Quiet)
+    Left w -> (m {terms = m.terms {wrong = Just w}}, [], Quiet)
   Listed' l -> (m {list = l}, [], Quiet)
-  Products' l -> (m {products = l}, [], Quiet)
+  Products' l -> (m {products = l, form = case (n', l) of
+    (0, Got ps) | q : _ <- [q | q <- ps, q.id `elem` several f "products"] -> wrote "name" q.name f
+    _ -> f}, [], Quiet)
   Found' l -> (case l of
-    Got (Just x) -> m {this = l, form = if m.form == blank then formOf [("name", x.given), ("short", x.short), ("long", x.long), ("products", fromSeveral (map (.id) x.products))] else m.form, terms = if m.terms == blank then termsForm x.terms else m.terms}
+    Got (Just x) ->
+      let now = formOf [("name", x.given), ("short", x.short), ("long", x.long), ("products", fromSeveral (map (.id) x.products))]
+          nowTerms = termsForm x.terms
+       in m {this = l, saved = now, savedTerms = nowTerms, form = if changed m.form m.saved then m.form else now, terms = if changed m.terms m.savedTerms then m.terms else nowTerms, preview = if changed m.terms m.savedTerms then m.preview else Preview {text = x.termsText, warns = []}}
     _ -> m {this = l}, [], Quiet)
   Again -> let (m', cs) = start env (at (case m.which of { Nothing -> ["publicaciones"]; Just 0 -> ["publicaciones", "nueva"]; Just n -> ["publicaciones", show n] })) in (m', cs, Quiet)
   Save -> (m {form = sent f}, [ask env.server portal.savePub (SavePub {id = n', name = f # "name", short = f # "short", long = f # "long", products = several f "products"}) Saved], Quiet)
   Saved r -> case answered r f of
     Right n | n' == 0 -> (m, [goTo (at ["publicaciones", show n])], Say "Publicación creada")
-            | otherwise -> (m {form = f {sending = False}}, [again], Say "Guardado")
+            | otherwise -> (m {form = f {sending = False}, saved = f {sending = False}}, [again], Say "Guardado")
     Left f' -> (m {form = f'}, toWrong f', Quiet)
-  Preview -> (m, [ask env.server portal.previewTerms (n', toTerms m.terms) Previewed], Quiet)
-  Previewed r -> case answered r m.terms of
-    Right t -> (m {preview = t}, [], Quiet)
-    Left f' -> (m {terms = f'}, toWrong f', Quiet)
-  SaveTerms -> (m {terms = sent m.terms}, [ask env.server portal.saveTerms (n', toTerms m.terms) TermsSaved], Quiet)
+  SaveTerms -> case unread m.terms of
+    Just w -> wrongly m.terms {wrong = Just w}
+    Nothing -> (m {terms = sent m.terms}, [ask env.server portal.saveTerms (n', toTerms m.terms) TermsSaved], Quiet)
   TermsSaved r -> case answered r m.terms of
-    Right () -> (m {terms = m.terms {sending = False}, preview = ""}, [again], Say "Condiciones guardadas")
-    Left f' -> (m {terms = f'}, toWrong f', Quiet)
-  PickPhoto -> (m {problem = ""}, [perform (Photo' <$> chooseFile ["image/png", "image/jpeg", "image/webp"])], Quiet)
-  Photo' (Right u) -> (m, [ask env.server portal.addPhoto (n', u) (Did "Foto agregada")], Quiet)
-  Photo' (Left why) -> (m {problem = why}, [], Quiet)
-  Move n by -> (m, [ask env.server portal.movePhoto (n, by) (Did "")], Quiet)
-  Remove n -> (m, [ask env.server portal.deletePhoto n (Did "Foto borrada")], Quiet)
+    Right () -> let t = m.terms {sending = False} in (m {terms = t, savedTerms = t, opened = []}, [again], Say "Condiciones guardadas")
+    Left f' -> wrongly f'
+  InPhotos x ->
+    let (photos', cs, news, changed') = Photos.update env n' (case m.this of { Got (Just p') -> length p'.photos; _ -> 0 }) x m.photos'
+     in (m {photos'}, map (fmap InPhotos) cs ++ [again | changed'], news)
+  Fold b -> (m {opened = if b `elem` m.opened then filter (/= b) m.opened else b : m.opened}, [], Quiet)
+  Phone b -> (m {phone = b}, [], Quiet)
+  Go' field -> (m {opened = [b | b <- [blockOf field], b /= ""] ++ m.opened}, [focus field], Quiet)
   Closing c -> (m {closing = c}, [], Quiet)
-  Set to' -> (m {closing = False, problem = ""}, [ask env.server portal.setPub (n', to') (Did (case to' of { InReview -> "La estamos revisando"; PubPaused -> "Quedó en pausa"; PubActive -> "Ya se vuelve a mostrar"; PubDraft -> "Volvió a borrador"; PubClosed -> "Dada de baja" }))], Quiet)
+  -- what is written and not saved would be left behind
+  Ready -> case unsaved m of
+    (what, _) : _ -> (m {problem = "Antes de avisar que está lista, guardá " ++ what ++ "."}, [focus "problem"], Quiet)
+    [] -> set InReview
+  Set to' -> set to'
+  Activate n -> (m, [ask env.server portal.setProduct (n, Active) (Did "Producto activado")], Quiet)
   Did said r -> case answered r blank of
     Right () -> (m {problem = ""}, [again], if said == "" then Quiet else Say said)
-    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [focus "problem"], Quiet)
+  Older -> (m {old = Waiting}, [ask env.server portal.versions n' Old'], Quiet)
+  Old' r -> (m {old = case r of { Got (Right vs) -> Got vs; Got (Left w) -> Lost w.why; Lost why -> Lost why; Waiting -> Waiting }}, [], Quiet)
+  _ -> (m, [], Quiet)
   where
     f = m.form
     n' = fromMaybe 0 m.which
     again = ask env.server portal.pub n' Found'
+    wrongly t = (m {terms = t, opened = [blockOf w.field | Just w <- [t.wrong]] ++ m.opened}, toWrong t, Quiet)
+    set to' = (m {closing = False, problem = ""}, [ask env.server portal.setPub (n', to') (Did (case to' of { InReview -> "La estamos revisando"; PubPaused -> "Quedó en pausa"; PubActive -> "Ya se vuelve a mostrar"; PubDraft -> "Volvió a borrador"; PubClosed -> "Dada de baja" }))], Quiet)
+
+changed :: Form -> Form -> Bool
+changed a b = or [S.strip (a # k) /= S.strip (b # k) | k <- nub (keysOf a ++ keysOf b)]
+
+-- What is written and the server does not have, and where.
+unsaved :: Model -> [(String, String)]
+unsaved m = [("la ficha", "short") | changed m.form m.saved] ++ [("las condiciones de uso", "terms") | changed m.terms m.savedTerms]
+
+-- The terms as a form ------------------------------------------------------------
 
 termsForm :: Terms -> Form
-termsForm t = formOf [("used", show t.used), ("shop", t.shop), ("steps", t.steps), ("days", t.days), ("booking", t.booking), ("combines", flag t.combines), ("several", flag t.several), ("perPerson", t.perPerson), ("minimum", t.minimum), ("cap", t.cap), ("excludes", t.excludes), ("refunds", t.refunds), ("notes", t.notes)]
+termsForm t = formOf
+  ([ ("used", show t.used), ("shop", t.shop), ("steps", t.steps), ("when", if null t.slots then "any" else "some"), ("slots", show (max 1 (length t.slots))), ("holidays", flag t.holidays)
+   , ("booking", maybe "" (show . (.by)) t.booking), ("contact", maybe "" (.contact) t.booking), ("ahead", maybe "" (.ahead) t.booking), ("combines", flag t.combines), ("several", flag t.several)
+   , ("perPerson", maybe "" show t.perPerson), ("perBuy", maybe "" show t.perBuy), ("minimum", maybe "" written t.minimum), ("cap", maybe "" written t.cap), ("excludes", t.excludes), ("refunds", t.refunds), ("notes", t.notes) ]
+    ++ concat [[(slot i "days", fromSeveral s.days), (slot i "from", s.from), (slot i "to", s.to)] | (i, s) <- zip [1 ..] t.slots])
   where flag b = if b then "1" else ""
 
+slot :: Int -> String -> String
+slot i what = "slot" ++ show i ++ what
+
+slotsOf :: Form -> Int
+slotsOf f = fromMaybe 1 (read (f # "slots"))
+
 toTerms :: Form -> Terms
-toTerms f = Terms {used = fromMaybe InStore (read (f # "used")), shop = f # "shop", steps = f # "steps", days = f # "days", booking = f # "booking", combines = on' f "combines", several = on' f "several", perPerson = f # "perPerson", minimum = f # "minimum", cap = f # "cap", excludes = f # "excludes", refunds = f # "refunds", notes = f # "notes"}
+toTerms f = Terms
+  { used = fromMaybe InStore (read (f # "used")), shop = f # "shop", steps = f # "steps"
+  , slots = if f # "when" /= "some" then [] else [Slot {days = several f (slot i "days"), from = f # slot i "from", to = f # slot i "to"} | i <- [1 .. slotsOf f]], holidays = on' f "holidays"
+  , booking = (\by -> Booking {by, contact = f # "contact", ahead = f # "ahead"}) <$> read (f # "booking"), combines = on' f "combines", several = on' f "several"
+  , perPerson = read (S.strip (f # "perPerson")), perBuy = read (S.strip (f # "perBuy")), minimum = money' (f # "minimum"), cap = money' (f # "cap"), excludes = f # "excludes", refunds = f # "refunds", notes = f # "notes" }
+
+-- What was written as a number and is not one.
+unread :: Form -> Maybe Wrong
+unread f = case [(k, "No entendemos ese monto: escribilo como 15000 o 15.000,50") | k <- ["minimum", "cap"], there k, isNothing (money' (f # k))] ++ [(k, "Va un número, sin nada más") | k <- ["perPerson", "perBuy"], there k, isNothing (read (S.strip (f # k)) :: Maybe Int)] of
+  (field, why) : _ -> Just (Wrong {field, why})
+  [] -> Nothing
+  where there k = S.strip (f # k) /= ""
+
+blockOf :: String -> String
+blockOf field
+  | field `elem` ["used", "shop", "steps"] = "where"
+  | field `elem` ["when", "slots", "holidays", "booking", "contact", "ahead"] || S.isPrefixOf "slot" field = "when"
+  | field `elem` ["combines", "several", "perPerson", "perBuy", "minimum", "cap", "excludes"] = "rules"
+  | field == "refunds" = "refunds"
+  | field == "notes" = "notes"
+  | otherwise = ""
+
+-- What is seen ------------------------------------------------------------------
 
 pubMark :: PubStatus -> Html msg
 pubMark = \case
@@ -104,8 +177,8 @@ view env m = case m.which of
   Nothing -> screen "Publicaciones" [goesMain ["publicaciones", "nueva"] "Nueva publicación" | edits] (once' m.list Again (\ps ->
     if null ps then [empty' "Una publicación es lo que se ve en el canal: junta tus productos de un mismo tipo, con fotos y condiciones de uso." [goesMain ["publicaciones", "nueva"] "Crear la primera" | edits]] else
       [ul [class_ "covers"] [li [keyed (show x.id)] [link (at ["publicaciones", show x.id]) [class_ ("cover " ++ kindClass x.kind)]
-        [div [class_ "cover-photo"] [picture ph.file "" | ph : _ <- [x.photos]], strong [] [text x.name], span [] [text (plural (length x.products) "producto" "productos" ++ " en " ++ x.currency)], pubMark x.status]] | x <- ps]]))
-  Just 0 -> screen "Nueva publicación" [] (once' m.products Again (\ps -> [productsForm ps Nothing "Crear la publicación"]))
+        [div [class_ "cover-photo"] [picture ph.file "" | ph : _ <- [x.photos]], strong [] [text x.name], span [] [text (plural (length x.products) "producto" "productos" ++ " en " ++ x.currency)], pubMark x.status, if x.seen == "" then nothing else span [class_ "hint"] [text x.seen]]] | x <- ps]]))
+  Just 0 -> screen "Nueva publicación" [] (once' m.products Again (\ps -> [productsForm ps Nothing "Crear publicación"]))
   Just _ -> div [] (case m.this of
     Got (Just x) -> [one x]
     _ -> [screen "Publicación" [] (once' m.this Again (const [empty' "Esa publicación no está." [goesAct ["publicaciones"] "Ver las publicaciones"]]))])
@@ -113,45 +186,115 @@ view env m = case m.which of
     edits = may env Publish
     f = m.form
     one x = screen x.name []
-      ([p [class_ "row"] [slip x.kind, pubMark x.status, span [class_ "hint"] [text (S.intercalate ". " [t | t <- [x.shownIn, x.seen], t /= ""])]]]
-        ++ [notice "warn" [strong [] [text "Hay que corregir algo: "], text x.note] | x.note /= ""]
-        ++ [div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
-        ++ [notice "" [p [] [text "Antes de que salga, falta:"], ul [] [li [] [text t] | t <- nub' (x.stops ++ x.lacks)]] | x.status == PubDraft, x.stops ++ x.lacks /= []]
+      ([p [class_ "row"] [slip x.kind, pubMark x.status, span [class_ "hint"] [text (S.intercalate ". " [t | t <- [if x.shownIn == "" then "" else "Se muestra en: " ++ x.shownIn, x.seen], t /= ""])]]]
+        ++ [notice "warn" [strong [] [text "Devolvimos esta publicación: "], text x.note] | x.note /= "", x.status == PubDraft]
+        ++ [div [role "alert", id_ "problem", tabindex (-1)] [notice "bad" ([p [] [text m.problem]] ++ [act (Go' field) "Ver qué falta guardar" | (_, field) : _ <- [unsaved m], S.isPrefixOf "Antes" m.problem]) | m.problem /= ""]]
+        ++ [notice "warn" [strong [] [text (if length drafts == 1 then "Esta publicación tiene un producto en borrador" else "Esta publicación tiene " ++ show (length drafts) ++ " productos en borrador")], ul [class_ "plain-list"] [li [class_ "row"] [span [] [text q.name], small' (Activate q.id) "Activar"] | q <- drafts]] | let { drafts = [q | q <- x.products, q.status == Draft] }, drafts /= [], edits, x.status /= PubClosed]
+        ++ [notice "warn" [p [] [text "Hay algo para corregir. No la saca del canal:"], ul [] (map (\l -> li [] [lack l]) (nub (x.warns ++ x.lacks)))] | x.status `elem` [PubActive, PubPaused, InReview], x.warns ++ x.lacks /= []]
+        ++ [notice "" [text "Sin sucursales ubicadas, no aparece en «Cerca de mí». ", goes ["sucursales"] "Ubicar tus locales"] | not x.located, x.terms.used /= Online, x.products /= [], x.status /= PubClosed]
         ++ [steps x | edits, x.status /= PubClosed]
         ++ (if x.status == PubClosed then [] else
-             [ section [] (h2 [] [text "Fotos"] : p [class_ "hint"] [text "La primera es la portada. JPG, PNG o WebP, hasta 10."] : photos x)
-             , section [] (h2 [] [text "Qué ofrece"] : once' m.products Again (\ps -> if edits then [productsForm ps (Just x) "Guardar"] else [ul [] [li [] [text (withOffer q.name q.offer)] | q <- x.products]]))
-             , section [] (h2 [] [text "Condiciones de uso"] : (if edits then [termsView x] else [termsOf x.termsText])) ]))
-    nub' xs = case xs of { [] -> []; y : ys -> y : nub' (filter (/= y) ys) }
+             [ section [id_ "photos", tabindex (-1)] [h2 [] [text "Imágenes"], p [class_ "hint"] [text "La primera es la portada. Hasta 10, apaisadas: dejá lo principal en el centro."], InPhotos <$> Photos.view edits x.name x.photos m.photos']
+             , section [] (h2 [] [text "Ficha"] : once' m.products Again (\ps -> [div [class_ "split"] [if edits then productsForm ps (Just x) "Guardar la ficha" else ul [] [li [] [text (withOffer q.name q.offer)] | q <- x.products], channel' ps x]]))
+             , section [id_ "terms", tabindex (-1)] (h2 [] [text "Condiciones de uso"] : (if edits then termsView x else [termsOf x.termsText]) ++ older) ]
+             ++ [ section [] ([h2 [] [text "¿Ya está todo?"]] ++ (if null missing then [p [] [text "La ficha está completa."]] else [p [] [text "Falta esto:"], ul [class_ "checks"] (map (\l -> li [] [lack l]) missing)])
+                    ++ [div [class_ "row"] [readyButton x]]) | x.status == PubDraft, edits, let { missing = nub (x.stops ++ x.lacks) } ]))
+    lack l = case l.goes of
+      [] | l.field /= "" -> button [type_ "button", class_ "plain", onClick (Go' l.field)] [text l.what]
+         | otherwise -> text l.what
+      to -> goes to l.what
+    readyButton x = button [type_ "button", class_ "main", disabled (x.stops /= []), onClick Ready] [text "Avisar que está lista"]
     steps x
       | m.closing = notice "warn" [p [] [text "Dar de baja no tiene vuelta: deja de verse, y sus productos quedan libres para otra."], div [class_ "row"] [danger (Set PubClosed) "Darla de baja", act (Closing False) "Cancelar"]]
       | otherwise = div [class_ "row"] ((case x.status of
-        PubDraft -> [main' (Set InReview) "Avisar que está lista" | null x.stops]
+        PubDraft -> [readyButton x] ++ [span [class_ "hint"] [text "Antes: ", lack l] | l : _ <- [x.stops]]
         InReview -> [act (Set PubDraft) "Volver a borrador"]
-        PubActive -> [act (Set PubPaused) "Poner en pausa"]
-        PubPaused -> [main' (Set PubActive) "Volver a mostrarla"]
+        PubActive -> [act (Set PubPaused) "Pausar"]
+        PubPaused -> [button [type_ "button", class_ "main", disabled (env.seat.status /= Approved), onClick (Set PubActive)] [text "Reanudar"], if env.seat.status /= Approved then span [class_ "hint"] [text "Para reanudarla, tu cuenta tiene que estar aprobada"] else nothing]
         PubClosed -> []) ++ [act (Closing True) "Dar de baja"])
-    photos x =
-      [ ul [class_ "photos"] [li [keyed (show ph.id)] (picture ph.file ("Foto " ++ show i ++ " de " ++ x.name) : [p [class_ "hint"] [text ("Mide " ++ grouped ph.width ++ " px de ancho: conviene de 1.200 o más")] | ph.width > 0, ph.width < 1200] ++ [div [class_ "row"]
-          ([small' (Move ph.id (-1)) "Antes" | i > 1] ++ [small' (Move ph.id 1) "Después" | i < length x.photos] ++ [small' (Remove ph.id) "Borrar"]) | edits]) | (i, ph) <- zip [1 :: Int ..] x.photos] | not (null x.photos) ]
-        ++ [act PickPhoto "Agregar una foto" | edits, length x.photos < 10]
+
+    -- its texts and its products
     productsForm ps x label' =
       let mine = maybe [] (map (.id) . (.products)) x
-          kinds = case [kindOf q.offer | q <- ps, q.id `elem` several f "products"] of { k : _ -> [k]; [] -> [] }
-          free' = [q | q <- ps, q.status /= Ended, isNothing q.publication || q.id `elem` mine, null kinds || kindOf q.offer `elem` kinds]
+          picked = [q | n <- several f "products", q <- ps, q.id == n]
+          like q = case picked of { k : _ -> kindOf q.offer == kindOf k.offer && q.currency == k.currency; [] -> True }
+          free' = [q | q <- ps, q.status /= Ended, isNothing q.publication || q.id `elem` mine, like q]
+          lands' qs = together [if q.everywhere then Nothing else Just q.countries | q <- qs]
+          narrows = case (reverse picked, lands' picked) of
+            (_ : before@(_ : _), Just now) | now == [] -> [notice "warn" [text "No comparten ningún país: armá una publicación para cada uno."]]
+                                           | lands' before /= Just now -> [notice "" [text ("Con este, la publicación se muestra sólo en " ++ landsText (Just now) ++ ".")]]
+            _ -> []
+          other = case (picked, m.list) of
+            (k : _, Got pubs) | isNothing x -> take 1 [p' | p' <- pubs, p'.kind == kindOf k.offer, p'.currency == k.currency, p'.status /= PubClosed]
+            _ -> []
        in form [onSubmit Save, novalidate True]
-            [ ticks Wrote f "products" "Productos" (if null free' then "No tenés productos libres: cada uno va en una sola publicación" else "Del mismo tipo y la misma moneda") [(q.id, withOffer q.name (offerText q.currency q.offer)) | q <- free']
-            , typed Wrote f "name" "Título" "Vacío, lleva el nombre del producto" [placeholder q.name | Just q <- [x], q.given == ""], typed Wrote f "short" "En pocas palabras" "Hasta 200 caracteres" [], area Wrote f "long" "Más detalle" "" 4
-            , ending f label' [] ]
-    termsView x = div [class_ "split"]
-      [ form [onSubmit SaveTerms, novalidate True]
-          ([picks WroteTerms t "used" "Dónde se usa" [("InStore", "En el local", ""), ("Online", "En la tienda online", ""), ("Both", "En los dos", "")]]
-            ++ [typed WroteTerms t "shop" "Dirección de la tienda" "Con https. Vacío es la de tu perfil" [type_ "url"] | t # "used" /= "InStore"]
-            ++ [ area WroteTerms t "steps" "Cómo se usa, paso a paso" "Vacío, ponemos los pasos de siempre" 3
-               , div [class_ "pair"] [typed WroteTerms t "days" "Días y horarios" "" [], typed WroteTerms t "booking" "Reserva" "" []]
-               , ticked WroteTerms t "combines" "Se combina con otras promociones", ticked WroteTerms t "several" "Se pueden usar varios juntos"
-               , div [class_ "pair"] [typed WroteTerms t "perPerson" "Límite por persona" "" [], typed WroteTerms t "minimum" "Compra mínima" "" []]
-               , typed WroteTerms t "excludes" "Qué no incluye" "" [], typed WroteTerms t "refunds" "Cambios y devoluciones" "" [], area WroteTerms t "notes" "Algo más" "" 2
-               , ending t (if x.termsOk then "Guardar las condiciones" else "Están bien: guardar") [act Preview "Ver cómo quedan"] ])
-      , div [role "status"] [termsOf (if m.preview == "" then x.termsText else m.preview)] ]
+            ([ticks Wrote f "products" "Productos" (if null free' then "No tenés productos libres: cada uno va en una sola publicación" else "Del mismo tipo y la misma moneda") [(q.id, withOffer q.name (offerText q.currency q.offer) ++ (if q.status == Draft then ", en borrador" else "")) | q <- free']]
+              ++ [div [class_ "field"] [span [class_ "label"] [text "En este orden"], ol [class_ "order"] [li [keyed (show q.id)] ([span [] [text q.name]] ++ [arrow (swapped i (-1)) "↑" ("Subir " ++ q.name) | i > 0] ++ [arrow (swapped i 1) "↓" ("Bajar " ++ q.name) | i < length picked - 1]) | (i, q) <- zip [0 ..] picked]] | length picked > 1]
+              ++ narrows
+              ++ (case other of
+                   p' : _ -> [notice "warn" [p [] [text ("Ya tenés una publicación de " ++ S.toLower (snd (kindNames p'.kind)) ++ " en " ++ p'.currency ++ ": los productos van ahí.")], goesMain ["publicaciones", show p'.id] ("Ir a «" ++ p'.name ++ "»")]]
+                   [] ->
+                     [ typed Wrote f "name" "Nombre interno" "Para reconocerla en tus listados: en el canal no se ve. Vacío, sigue a tus productos" [placeholder q.name | Just q <- [x], q.given == ""]
+                     , area Wrote f "short" "Descripción corta" "Una o dos líneas, hasta 200 caracteres. El canal la usa para buscar" 2, area Wrote f "long" "Descripción larga" "El detalle. Con **negrita** y listas con -" 5
+                     , ending f label' [span [class_ "hint"] [text "Hay cambios sin guardar"] | isJust x, changed f m.saved] ]))
+    arrow v sign what = button [type_ "button", class_ "plain", aria "label" what, onClick (Wrote "products" v)] [text sign]
+    swapped i by = let ns = several f "products" in fromSeveral (map snd (sortOn fst [(if k == i then 2 * (k + by) + signum by else 2 * k, n) | (k, n) <- zip [0 ..] ns]))
+
+    -- as the channel would show it with what is written now
+    channel' ps x =
+      let b = Benefit
+            { id = x.id, merchant = env.seat.name, short = f # "short", long = f # "long", terms = m.preview.text, currency = x.currency, logo = x.logo, photos = map (.file) x.photos
+            , offers = [BenefitOffer {id = q.id, name = q.name, offer = offerText q.currency q.offer, description = q.description, worth = q.offer, left = Nothing, asks = q.asks} | n <- several f "products", q <- ps, q.id == n] }
+       in section [class_ "shown", aria "label" "Vista previa"]
+            [ div [class_ "row"] [h3 [] [text "Vista previa en el canal"], tab (Phone True) "Celular" m.phone, tab (Phone False) "Computadora" (not m.phone)]
+            , div [class_ (if m.phone then "stage phone" else "stage")] [p [class_ "hint"] [text "En el listado"], div [class_ "cover"] (cover b), p [class_ "hint"] [text "Al entrar"], inside (\h -> h) b (const [])]
+            , p [class_ "hint"] [text "En el canal se llama como tu comercio. La descripción corta no se ve: es para la búsqueda."] ]
+    tab msg t on'' = button [type_ "button", class_ (if on'' then "tab on" else "tab"), aria "pressed" (if on'' then "true" else "false"), onClick msg] [text t]
+
+    -- its terms, by blocks that say in a line what they have
+    termsView x =
+      [notice "warn" [text "Revisá y guardá tus condiciones antes de activar. Alcanza con guardar, aunque no cambies nada."] | not x.termsOk] ++
+      [ div [class_ "split"]
+          [ div [] [ details [] [summary [] [text "Lo completamos con tus datos"], facts [(k, text v) | (k, v) <- x.known], p [class_ "hint"] [text "Si algo no está bien, cambialo en el producto, el lote o la sucursal, y el texto se actualiza solo."]]
+                   , form [onSubmit SaveTerms, novalidate True]
+                      [ block "where" "Dónde y cómo se usa" (case now.used of { InStore -> "En el local"; Online -> "Online"; Both -> "En el local y online" })
+                          ([picks WroteTerms t "used" "¿Dónde se usa?" [("InStore", "En el local", ""), ("Online", "Online", ""), ("Both", "En el local y online", "")]]
+                            ++ [typed WroteTerms t "shop" "Dirección de la tienda online" (if x.web == "" then "Con https://" else "Vacía, va la de tu perfil: " ++ x.web) [type_ "url"] | now.used /= InStore]
+                            ++ (if S.strip (t # "steps") == "" then [div [class_ "field"] [span [class_ "label"] [text "Pasos para usarlo"], ul [] [li [] [text s] | s <- standardSteps x.web now], small' (WroteTerms "steps" (S.intercalate "\n" (standardSteps x.web now))) "Cambiar los pasos"]]
+                                 else [area WroteTerms t "steps" "Pasos para usarlo" "Uno por renglón" 4, small' (WroteTerms "steps" "") "Volver a los estándar"]
+                                   ++ [notice "warn" [text "Cambiaste dónde se usa: revisá los pasos, que no cambian solos."] | now.used /= x.terms.used]))
+                      , block "when" "Cuándo" ((if null now.slots then "Cualquier día y horario" else plural (length now.slots) "franja" "franjas") ++ (if isJust now.booking then ", con reserva" else ""))
+                          ([picks WroteTerms t "when" "¿Cuándo se puede usar?" [("any", "Cualquier día y horario", ""), ("some", "Algunos días y horarios", "")]]
+                            ++ (if t # "when" /= "some" then [] else
+                                 [fieldset [class_ "field slots", id_ "slots", tabindex (-1)] (concat [slotFields i | i <- [1 .. slotsOf t]] ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [t.wrong], w.field == "slots"])
+                                 , div [class_ "row"] ([act (WroteTerms "slots" (show (slotsOf t + 1))) "Sumar otra franja" | slotsOf t < 3] ++ [small' (WroteTerms "slots" (show (slotsOf t - 1))) "Sacar la última" | slotsOf t > 1])
+                                 , ticked WroteTerms t "holidays" "Vale también en feriados"])
+                            ++ [chosen WroteTerms t "booking" "¿Hace falta reservar?" "" [("", "No"), ("ByPhone", "Sí, por teléfono"), ("ByWhatsApp", "Sí, por WhatsApp"), ("ByWeb", "Sí, en una página")]]
+                            ++ (if isNothing now.booking then [] else [div [class_ "pair"] [typed WroteTerms t "contact" (if t # "booking" == "ByWeb" then "Dirección para reservar" else "Celular") (if t # "booking" == "ByWeb" then "Con https://" else "Con la característica") [], typed WroteTerms t "ahead" "Con cuánta anticipación" "Por ejemplo, 24 horas" []]]))
+                      , block "rules" "Reglas" ((if now.combines then "Se combina con otras promociones" else "No se combina") ++ (if now.several then ", varios códigos por compra" else ", un código por compra"))
+                          ([ticked WroteTerms t "combines" "Se combina con otras promociones", ticked WroteTerms t "several" "Se pueden usar varios códigos en una misma compra"]
+                            ++ [div [class_ "pair"] ([numeric "perPerson" "Códigos por persona"] ++ [numeric "perBuy" "Códigos por compra" | now.several])]
+                            ++ [div [class_ "pair"] ([typed WroteTerms t "minimum" ("Compra mínima, en " ++ x.currency) "Vacía, no hay" [attribute "inputmode" "decimal"]] ++ [typed WroteTerms t "cap" ("Tope de descuento, en " ++ x.currency) "Vacío, no hay" [attribute "inputmode" "decimal"] | percents x])]
+                            ++ [area WroteTerms t "excludes" "Qué no incluye" "" 2])
+                      , block "refunds" "Saldo y devoluciones" (if S.strip now.refunds == "" then "Devoluciones: el texto estándar" else "Devoluciones: tu texto")
+                          ([p [] [text v] | Just v <- [lookup "Saldo" x.known]] ++ [area WroteTerms t "refunds" "Devoluciones" "Vacío, va el texto estándar" 2])
+                      , block "notes" "Aclaraciones" (case length (filter (/= "") (map S.strip (lines now.notes))) of { 0 -> "Ninguna"; n -> plural n "aclaración" "aclaraciones" })
+                          [area WroteTerms t "notes" "Aclaraciones" "Una por renglón, hasta 1.000 caracteres, sin links. La cláusula legal la sumamos nosotros" 4]
+                      , ending t "Guardar condiciones" [span [class_ "hint"] [text "Hay cambios sin guardar"] | changed t m.savedTerms] ] ]
+          , section [class_ "client", aria "label" "Así lo ve tu cliente"]
+              ([h3 [] [text "Así lo ve tu cliente"], div [role "status"] [notice "warn" [ul [] [li [] [lack' w] | w <- m.preview.warns]] | m.preview.warns /= []], termsOf (if m.preview.text == "" then x.termsText else m.preview.text), p [class_ "hint"] [text "Por ahora, el texto sale siempre en español."]]) ] ]
+    lack' w = if w.goes /= [] then span [] [text (w.what ++ ". "), goes w.goes "Corregirlo ahí"] else button [type_ "button", class_ "plain", onClick (Go' w.field)] [text w.what]
+    numeric k t' = typed WroteTerms t k t' "Vacío, no hay límite" [attribute "inputmode" "numeric"]
+    percents x = or [case q.offer of { Percent _ _ -> True; _ -> False } | Got ps <- [m.products], q <- ps, q.id `elem` map (.id) x.products]
+    slotFields i =
+      [ div [class_ "slot"]
+          [ div [class_ "days"] [ticks WroteTerms t (slot i "days") (if slotsOf t > 1 then "Franja " ++ show i else "Días") "" (zip [1 ..] ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"])]
+          , div [class_ "pair"] [typed WroteTerms t (slot i "from") "Desde las" "" [type_ "time"], typed WroteTerms t (slot i "to") "Hasta las" "" [type_ "time"]] ] ]
+    block b title' about body = section [class_ "block"]
+      ([h3 [] [button [type_ "button", class_ "fold", aria "expanded" (if open' then "true" else "false"), onClick (Fold b)] [strong [] [text title'], span [class_ "hint"] [text about]]]] ++ [div [class_ "folded"] body | open'])
+      where open' = b `elem` m.opened
+    older = case m.old of
+      Got [] -> [small' Older "Ver las versiones anteriores"]
+      _ -> once' m.old Older (\vs -> [h3 [] [text "Versiones"], p [class_ "hint"] [text "Cada venta queda con la que estaba vigente ese día."]] ++ [details [keyed (show v.id)] [summary [] [text ("Desde el " ++ dated v.at)], termsOf v.text] | v <- vs])
     t = m.terms
+    now = toTerms t

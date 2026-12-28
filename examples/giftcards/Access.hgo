@@ -102,9 +102,17 @@ widthOf :: Upload -> Int
 widthOf u = case base64DecodeBytes u.content of
   Right b | u.type_ == "image/png" -> two b 18
           | u.type_ == "image/jpeg" -> part b 2
+          | u.type_ == "image/webp" -> webp b
   _ -> 0
   where
     two b i = maybe 0 id ((\x y -> fromIntegral x * 256 + fromIntegral y) <$> (b B.!? i) <*> (b B.!? (i + 1)))
+    -- a WebP says how it is kept, and each way has its own place for the size
+    webp b = case b B.!? 15 of
+      Just 0x58 -> 1 + small b 24 + 65536 * maybe 0 fromIntegral (b B.!? 26)
+      Just 0x4C -> 1 + mod (small b 21) 16384
+      Just 0x20 -> mod (small b 26) 16384
+      _ -> 0
+    small b i = maybe 0 id ((\x y -> fromIntegral x + 256 * fromIntegral y) <$> (b B.!? i) <*> (b B.!? (i + 1)))
     -- a JPEG is parts, each with its length; those of C0 to CF say the size, but for three
     part b i = case (b B.!? i, b B.!? (i + 1)) of
       (Just 0xFF, Just m) | m >= 0xC0, m <= 0xCF, m `notElem` [0xC4, 0xC8, 0xCC] -> two b (i + 7)

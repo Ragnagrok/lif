@@ -183,6 +183,7 @@ onePage env m x = screen p'.name
                ++ [("Publicación", maybe (text "Todavía en ninguna: así no se vende") (\n -> goes ["publicaciones", show n.id] n.name) p'.publication)]
                ++ [("Descripción", text p'.description) | p'.description /= ""]) ] ]
    , div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""] ]
+   ++ [notice "warn" [p [] [text "Todavía no está en ningún canal: así no se vende."], link (withParam "producto" (show p'.id) (at ["publicaciones", "nueva"])) [class_ "button"] [text "Crear publicación"]] | p'.status == Active, isNothing p'.publication, may env Publish]
    ++ next
    ++ map (fmap InLots) (Lots.notDone x)
    ++ [ h2 [] [text "Códigos"]

@@ -17,7 +17,7 @@ require('./people.cjs')(({ trial, buy }) => [
     const buyer = await person(), bruno = await person('bruno@example.com');
     // the server does it, and the network loses what it says, once
     const lose = async (who, call) => { let lost = false; await who.page.route('**/calls/' + call, async route => { if (lost) return route.continue(); lost = true; await route.fetch(); await route.abort(); }); };
-    await lose(buyer, 'buy'); await buyer.go('/canal'); const li = buyer.page.locator('.offers > li', { hasText: 'Gift card a elección' }); await li.getByRole('button').first().click();
+    await lose(buyer, 'buy'); await buyer.find('Gift card a elección'); const li = buyer.page.locator('.offers > li', { hasText: 'Gift card a elección' }); await li.getByRole('button').first().click();
     await buyer.page.locator('.buying input:focus').waitFor(); await buyer.write('Tu nombre', 'Red cortada ' + Date.now()); await buyer.write('De cuánto', '2.000'); await buyer.page.locator('.buying button[type=submit]').click(); await buyer.page.locator('.buying .wrong').waitFor(); await buyer.page.locator('.buying button[type=submit]').click(); await buyer.see('Listo, es tuyo.');
     const code = await buyer.page.locator('.buying .code').innerText(); await buyer.follow('Ver mis compras'); await buyer.see(code); if (await buyer.page.locator('.ticket').count() !== 1) throw new Error('it was bought twice');
     await lose(bruno, 'confirm'); await bruno.go('/canjear'); await bruno.pick('Estás en', 'Centro'); await bruno.write('Código', code); await bruno.click('Buscar'); await bruno.write('Cuánto usa ahora', '500');
@@ -48,9 +48,9 @@ require('./people.cjs')(({ trial, buy }) => [
     await eva.go('/catalogo'); await eva.follow('Crear el primero'); await eva.write('Nombre', 'Para leer'); await eva.write('Monto', '1.500'); await eva.click('Crear el producto');
     await eva.page.getByRole('heading', { name: 'Para leer' }).waitFor(); await eva.follow('Crear lote'); await eva.choose('Se canjean en el portal'); await eva.write('¿Cuántos códigos?', '25'); await eva.choose('Sin vencimiento'); await eva.click('Cargar los códigos'); await eva.see('25 códigos'); await eva.click('Activar'); await eva.see('Activo');
     await eva.go('/sucursales'); await eva.click('Nueva sucursal'); await eva.write('Nombre', 'La única'); await eva.write('Dirección', 'Colonia 10'); await eva.write('Ciudad', 'Montevideo'); await eva.click('Guardar la sucursal'); await eva.page.locator('td', { hasText: 'La única' }).waitFor();
-    await eva.go('/publicaciones'); await eva.follow('Crear la primera'); await eva.page.locator('#products').getByText(/Para leer/).click(); await eva.write('En pocas palabras', 'Un libro, el que elija.'); await eva.click('Crear la publicación'); await eva.see('Antes de que salga, falta:');
-    const [c] = await Promise.all([eva.page.waitForEvent('filechooser'), eva.click('Agregar una foto')]); await c.setFiles(__dirname + '/../demo/snack.png'); await eva.page.locator('.photos img').waitFor();
-    await eva.write('Reserva', 'Con un día'); await eva.click('Ver cómo quedan'); await eva.see(/Reserva: Con un día|Con un día/); await eva.click('Están bien: guardar'); await eva.see('Condiciones guardadas'); await eva.picture('publication');
+    await eva.go('/publicaciones'); await eva.follow('Crear la primera'); await eva.page.locator('#products').getByText(/Para leer/).click(); await eva.write('Descripción corta', 'Un libro, el que elija.'); await eva.click('Crear publicación'); await eva.see('¿Ya está todo?');
+    const [c] = await Promise.all([eva.page.waitForEvent('filechooser'), eva.click('Subir imágenes')]); await c.setFiles(__dirname + '/../demo/snack.png'); await eva.click('Recortar y subir'); await eva.page.locator('.photos > li > img').waitFor();
+    await eva.click('Guardar condiciones'); await eva.see('Condiciones guardadas'); await eva.see('Tu cuenta todavía está en revisión'); await eva.picture('publication');
     await staff.go('/plataforma/comercios'); await staff.see('Librería ' + n);
   }),
   trial('a lot is changed after seeing what that does', async person => {

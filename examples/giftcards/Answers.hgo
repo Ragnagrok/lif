@@ -82,6 +82,7 @@ portalOf db set = Portal
   , pub = reading SeeCatalog (\s n -> firstOf <$> pubsOf s (Just n))
   , savePub = writing Publish savePub
   , previewTerms = writing Publish previewTerms
+  , versions = writing SeeCatalog versions
   , saveTerms = writing Publish saveTerms
   , addPhoto = writing Publish addPhoto
   , movePhoto = writing Publish movePhoto
@@ -193,10 +194,10 @@ channelOf :: DB -> Settings -> Channel (Answer String)
 channelOf db set = Channel
   { benefits = Anyone (\() -> always db benefits)
   , buy = Signed (\buyer b -> do
-      code <- token letterDigits 12
+      new <- replicateM (max 0 (min Sales.most (Sales.unitsOf b))) (token letterDigits 12)
       sealed <- forM b.person (seal set.secret . encode)
-      transaction db (Sales.buy code sealed buyer b))
-  , bought = Signed (\buyer () -> always db (Sales.boughtBy buyer Nothing))
+      transaction db (Sales.buy new sealed buyer b))
+  , bought = Signed (\buyer () -> always db (Sales.boughtBy buyer []))
   , fillPerson = Signed (\buyer (n, person) -> do
       sealed <- seal set.secret (encode person)
       transaction db (Sales.fillPerson buyer sealed (n, person)))

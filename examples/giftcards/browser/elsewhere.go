@@ -4,6 +4,8 @@
 // there is none, as in a test, nothing happens.
 package browser
 
+import "errors"
+
 func Copy(string) error                           { return nil }
 func Download(string)                             {}
 func Remember(string, string)                     {}
@@ -11,3 +13,8 @@ func Remembered(string) string                    { return "" }
 func Forget()                                     {}
 func Holding(bool)                                {}
 func Square(url string, size int) (string, error) { return url, nil }
+func Release(string)                              {}
+
+func Hold(string) ([]string, error) { return nil, errors.New("this needs a browser") }
+
+func Cut(url string, _, _, _, _ float64) (string, error) { return url, nil }
