@@ -15,7 +15,7 @@ require('./people.cjs')(({ trial, buy }) => [
     await choose('Subir factura', pdf('factura.pdf', '%PDF-1.4\n' + Date.now() + '\n%%EOF')); await diego.see('Factura en revisión'); await diego.picture('payout-invoice');
     const name = await diego.page.locator('h1').innerText(), of = () => staff.page.locator('article', { hasText: name });
     await staff.go('/plataforma/liquidaciones'); await of().getByRole('button', { name: 'Aprobar la factura' }).click(); await of().getByRole('button', { name: 'Marcar como pagada' }).click();
-    await staff.write('Referencia de la transferencia', 'TRF-9'); await staff.click('Confirmar el pago'); await of().getByText('Pagada').waitFor();
+    await staff.write('Referencia de la transferencia', 'TRF-9'); await staff.click('Confirmar el pago'); await of().locator('.mark', { hasText: 'Pagada' }).waitFor();
     // the mail comes straight to what there is to say
     await diego.page.goto(diego.page.url() + '?recepcion=avisar'); await diego.write('¿Qué no cuadra?', 'Poco'); await diego.click('Avisar'); await diego.wronged();
     await diego.write('¿Qué no cuadra?', 'Faltan $ 10 en la cuenta'); await diego.click('Avisar'); await diego.see('Estamos revisando lo que nos contaste'); await diego.picture('payout-complaint');

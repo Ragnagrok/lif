@@ -1,7 +1,8 @@
-module PublicationsTest (anAmountIsReadAsItIsWritten, aNameNotWrittenFollows, aSaleKeepsItsTerms, whatIsSoldStays, aPlaceThatClosesIsSaid, theHoursAreSaid, whatIsWrittenTwiceIsSaid, aBasketIsWholeOrNothing) where
+module PublicationsTest (aCrowdKeepsTheTermsOnce, anAmountIsReadAsItIsWritten, aNameNotWrittenFollows, aSaleKeepsItsTerms, whatIsSoldStays, aPlaceThatClosesIsSaid, theHoursAreSaid, whatIsWrittenTwiceIsSaid, aBasketIsWholeOrNothing) where
 
 import Api
 import Catalog
+import Control.Concurrent.Async (mapConcurrently)
 import Data.List (nub)
 import qualified Data.String as S
 import Domain
@@ -110,3 +111,13 @@ aBasketIsWholeOrNothing = onDatabase migrations $ \db -> do
 
 anAmountIsReadAsItIsWritten :: Property
 anAmountIsReadAsItIsWritten = map moneyOf ["15000", "15.000", "$ 15.000,50", "15000.50", "1.234.567", "15,5", "mucho", "1.50.000", "12.0000"] === [Just (units 15000), Just (units 15000), parseAmount "15000.5", parseAmount "15000.5", Just (units 1234567), parseAmount "15.5", Nothing, Nothing, Just (units 12)]
+
+aCrowdKeepsTheTermsOnce :: Property
+aCrowdKeepsTheTermsOnce = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- product' db s (card 100) (Units 50 Here) Forever
+  n <- publish db s [a]
+  _ <- does db (createLot "seed" s (NewLot {product = a, stock = Units 5 Here, when = Days 30, sellUntil = "", coupons = ""}))
+  bought <- mapConcurrently (\_ -> purchase db a Nothing) [1 .. 12 :: Int]
+  vs <- does db (versions s n)
+  pure (length vs === 2 .&&. nub (map (.terms) bought) === map (.text) (take 1 vs))

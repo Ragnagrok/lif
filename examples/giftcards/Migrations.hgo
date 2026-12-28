@@ -426,9 +426,10 @@ migrations =
       create "publication_terms" $ do -- each text that they had
         identity
         foreignId "publication_id" "publications"
+        integer "number" -- from 1, with no gap: the largest is the last
         string "text"
         timestamp "at"
-      index "publication_terms" ["publication_id", "id"]
+        unique ["publication_id", "number"]
       add "sales" (nullable (foreignId "terms_id" "publication_terms")) -- those that were in force
       -- what was written in any way goes to the notes, as it was
       statement

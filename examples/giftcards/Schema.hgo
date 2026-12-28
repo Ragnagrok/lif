@@ -687,6 +687,7 @@ instance Fresh PublicationTermsId where
 data PublicationTerms f = PublicationTerms
   { id :: f PublicationTermsId
   , publicationId :: f PublicationsId
+  , number :: f Int
   , text :: f String
   , at :: f Time
   }
@@ -696,8 +697,8 @@ publicationTerms = theTable
 
 instance Table PublicationTerms where
   tableName _ = "publication_terms"
-  columnsOf p = PublicationTerms { id = named p "id", publicationId = named p "publication_id", text = named p "text", at = named p "at" }
-  assigned r = [to "id" r.id, to "publication_id" r.publicationId, to "text" r.text, to "at" r.at]
+  columnsOf p = PublicationTerms { id = named p "id", publicationId = named p "publication_id", number = named p "number", text = named p "text", at = named p "at" }
+  assigned r = [to "id" r.id, to "publication_id" r.publicationId, to "number" r.number, to "text" r.text, to "at" r.at]
 
 newtype PublicationsId = PublicationsId Int
   deriving (Eq, Ord, Show)

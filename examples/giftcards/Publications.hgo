@@ -20,17 +20,19 @@ import Schema
 import Terms
 
 itemsOf :: MerchantsId -> [ProductsId] -> Tx e [Item]
-itemsOf merchant ids = fmap catMaybes $ forM ids $ \p -> do
-  found <- selectOne (do { x <- from products; where_ (x.id .== val p .&& x.merchantId .== val merchant); pure ((,,,,,) <$> col x.name <*> readOffer x <*> col x.currency <*> tagged x.status <*> col x.everywhere <*> col x.asks) })
-  forM found $ \(name, offer, currency, status, everywhere, asks) -> do
-    lands <- select (do { c <- from productCountries; where_ (c.productId .== val p); ascending c.country; pure (col c.country) })
-    chosen <- select (do { x <- from productBranches; b <- from branches; where_ (x.productId .== val p .&& b.id .== x.branchId .&& isNull b.deletedAt); ascending b.id; pure ((,,) <$> col b.name <*> col b.active <*> col (b.spot ./= val "")) })
-    all' <- select (do { b <- from branches; where_ (b.merchantId .== val merchant .&& isNull b.deletedAt .&& b.active); unless everywhere (where_ (oneOf b.country lands)); pure (col (b.spot ./= val "")) })
-    now <- moment
-    lots <- filter (\b -> statusAt now b == Selling) <$> batches p
-    let open = [(n, spot) | (n, True, spot) <- chosen]
-    pure (Item {id = p, name, offer, currency, status, everywhere, lands, places = map fst open, chosen = not (null chosen), located = if null chosen then or all' else any snd open, working = if null chosen then length all' else length open
-      , lots = [Lot' {expiry = l.expiry, until' = l.sellUntil, shared = l.kind == ByAll} | l <- lots], asks})
+itemsOf merchant ids = (\now -> catMaybes . map (itemAt now)) <$> moment <*> traverse asked ids
+  where
+    -- nothing here waits for another, so that all the products take one trip
+    asked p = (,,,,) p
+      <$> selectOne (do { x <- from products; where_ (x.id .== val p .&& x.merchantId .== val merchant); pure ((,,,,,) <$> col x.name <*> readOffer x <*> col x.currency <*> tagged x.status <*> col x.everywhere <*> col x.asks) })
+      <*> select (do { c <- from productCountries; where_ (c.productId .== val p); ascending c.country; pure (col c.country) })
+      <*> select (do { b <- from branches; x <- leftJoin productBranches (\x -> x.branchId .== b.id .&& x.productId .== val p); where_ (b.merchantId .== val merchant .&& isNull b.deletedAt); ascending b.id; pure ((,,,,) <$> col b.name <*> col b.country <*> col b.active <*> col (b.spot ./= val "") <*> joined x (\y -> col y.productId)) })
+      <*> batches p
+    itemAt now (p, found, lands, bs, ls) = found >>= \(name, offer, currency, status, everywhere, asks) ->
+      let chosen = [(name', spot, active) | (name', _, active, spot, Just _) <- bs]
+          open = if null chosen then [spot | (_, land, True, spot, _) <- bs, everywhere || land `elem` lands] else [spot | (_, spot, True) <- chosen]
+       in Just (Item {id = p, name, offer, currency, status, everywhere, lands, places = [n | (n, _, True) <- chosen], chosen = not (null chosen), located = or open, working = length open
+            , lots = [Lot' {expiry = l.expiry, until' = l.sellUntil, shared = l.kind == ByAll} | l <- ls, statusAt now l == Selling], asks})
 
 shopFor :: MerchantsId -> Tx e Seller
 shopFor merchant = fromMaybe (Seller {zone = "UTC", web = ""}) <$> selectOne (do { m <- from merchants; where_ (m.id .== val merchant); pure ((\zone web -> Seller {zone, web}) <$> col m.zone <*> col m.web) })
@@ -156,25 +158,20 @@ saveTerms s (n, t0) = do
 -- one: they change by themselves when a lot or a branch does. A sale says its own.
 termsNow :: PublicationsId -> Tx e (Maybe PublicationTermsId)
 termsNow p = do
-  found <- selectOne (do { b <- from publications; where_ (b.id .== val p .&& b.termsOk); pure ((,) <$> col b.merchantId <*> kept b.terms) })
+  (found, ids, last') <- (,,) <$> selectOne (do { b <- from publications; where_ (b.id .== val p .&& b.termsOk); pure ((,) <$> col b.merchantId <*> kept b.terms) })
+    <*> productsOfPub p
+    <*> selectOne (do { v <- from publicationTerms; where_ (v.publicationId .== val p); descending v.number; page 1 0; pure ((,,) <$> col v.id <*> col v.number <*> col v.text) })
   forM found $ \(merchant, t) -> do
-    is <- productsOfPub p >>= itemsOf merchant
-    text <- (\shop -> termsText shop t is) <$> shopFor merchant
-    let last' = selectOne (do { v <- from publicationTerms; where_ (v.publicationId .== val p); descending v.id; page 1 0; pure ((,) <$> col v.id <*> col v.text) })
-    same <$> last' >>= \asked -> case asked text of
-      Just i -> pure i
-      -- two that find it changed write it once: the second waits here for the first
-      Nothing -> do
-        _ <- update publications (\b -> [b.termsOk .= val True]) (\b -> b.id .== val p)
-        again <- last'
-        now <- moment
-        maybe (insertGet (PublicationTerms {id = fresh, publicationId = val p, text = val text, at = val now}) (\v -> col v.id)) pure (same again text)
-  where same v text = case v of { Just (i, t) | t == text -> Just i; _ -> Nothing }
+    text <- (\is shop -> termsText shop t is) <$> itemsOf merchant ids <*> shopFor merchant
+    now <- moment
+    case last' of
+      Just (i, _, was) | was == text -> pure i
+      _ -> insertGet (PublicationTerms {id = fresh, publicationId = val p, number = val (maybe 1 (\(_, k, _) -> k + 1) last'), text = val text, at = val now}) (\v -> col v.id)
 
 versions :: Seat -> Int -> Tx Wrong [Version]
 versions s n = do
   _ <- mineIs s n
-  select (do { v <- from publicationTerms; where_ (v.publicationId .== val (PublicationsId n)); descending v.id; page 50 0; pure ((\(PublicationTermsId i) at text -> Version {id = i, at = when_ s.zone at, text}) <$> col v.id <*> col v.at <*> col v.text) })
+  select (do { v <- from publicationTerms; where_ (v.publicationId .== val (PublicationsId n)); descending v.number; page 50 0; pure ((\(PublicationTermsId i) at text -> Version {id = i, at = when_ s.zone at, text}) <$> col v.id <*> col v.at <*> col v.text) })
 
 -- Those that are on sale, each to be looked at once an hour.
 onSale :: Tx e [PublicationsId]
