@@ -1,0 +1,313 @@
+-- The queue and what is commanded of it: hago test -i . tries/QueueTest.hgo
+module QueueTest
+  ( beginsAtOnce, beginsAtItsTime, isWrittenOnce, seesWhatWasWritten, oneForAKey, aKeySurvives, noMoreAtOnce, noMoreInATime, takesTurns, waitsWhilePaused
+  , triesAgainWhatFailed, forgetsAndCancels, saysWhatItDid, keepsNoSecret, isThereWhileItWorks, passesWhenItStops, olderDatabase
+  ) where
+
+import Control.Concurrent
+import Control.Concurrent.Async (async, cancel, concurrently_, mapConcurrently_, withAsync)
+import Control.Monad
+import Data.IORef
+import Data.List (nub, sort)
+import Data.Time (Time, addSeconds, diffSeconds, getCurrentTime)
+import Lif.Flow
+import Lif.Migration
+import Lif.Queue
+import Lif.Sql
+import Lif.Test
+import Test.QuickCheck
+
+migrations :: [Migration]
+migrations = [migration "log" (statement "create table log (id bigint generated always as identity primary key, what text not null)")]
+
+wrote :: String -> Tx e ()
+wrote what = () <$ sql [T "insert into log (what) values (", P (put what), T ")"]
+
+written :: DB -> IO [String]
+written db = always db (sql [T "select what from log order by id"]) >>= \rows -> pure [w | [w'] <- rows, Just w <- [get w']]
+
+rows :: DB -> String -> IO [[String]]
+rows db q = always db (sql [T q])
+
+numbers :: Queue Int
+numbers = queue "number"
+
+-- Until it is so, or some seconds.
+until' :: IO Bool -> IO Bool
+until' is = go (200 :: Int)
+  where go n = is >>= \case
+          True -> pure True
+          False | n == 0 -> pure False
+                | otherwise -> threadDelay 20000 >> go (n - 1)
+
+-- Two that wait for jobs, and one that is written: it begins long before anybody looks again.
+beginsAtOnce :: Property
+beginsAtOnce = onDatabase migrations $ \db -> do
+  begun <- newIORef []
+  let handlers = [telling numbers (\_ _ -> getCurrentTime >>= \t -> modifyIORef' begun (t :) >> pure (Right ()))]
+  withAsync (concurrently_ (work db 4 handlers) (work db 4 handlers)) $ \_ -> do
+    threadDelay 1200000
+    late <- forM [1 .. 5] $ \n -> do
+      threadDelay 330000
+      always db (enqueue numbers n)
+      t <- getCurrentTime
+      _ <- until' ((== n) . length <$> readIORef begun)
+      maybe 9 (\b -> diffSeconds b t) . head <$> readIORef begun
+    -- by the middle one, since the machine may be doing something else
+    pure (counterexample (show late) (maybe False (< 0.1) (sort late !! 2)))
+
+beginsAtItsTime :: Property
+beginsAtItsTime = onDatabase migrations $ \db -> do
+  begun <- newEmptyMVar
+  withAsync (work db 2 [telling numbers (\_ _ -> getCurrentTime >>= putMVar begun >> pure (Right ()))]) $ \_ -> do
+    threadDelay 1300000
+    at <- addSeconds 0.6 <$> getCurrentTime
+    always db (enqueueAt at numbers 1)
+    t <- takeMVar begun
+    pure (counterexample (show (diffSeconds t at)) (diffSeconds t at > -0.05 && diffSeconds t at < 0.25))
+
+isWrittenOnce :: Property
+isWrittenOnce = onDatabase migrations $ \db -> do
+  first <- always db (enqueueOnce "a" numbers 1)
+  again <- always db (enqueueOnce "a" numbers 2)
+  other <- always db (enqueueOnce "b" numbers 3)
+  elsewhere <- always db (enqueueOnce "a" (queue "other" :: Queue Int) 4)
+  drain db [doing numbers (wrote . show)]
+  after <- always db (enqueueOnce "a" numbers 5)
+  drain db [doing numbers (wrote . show)]
+  w <- written db
+  pure ((first, again, other, elsewhere, after, w) === (True, False, True, True, True, ["1", "3", "5"]))
+
+-- Many at once ask for the same, each after writing something: one is written, or a few if it began in
+-- the middle, and the last one to be done saw all that was written.
+seesWhatWasWritten :: Property
+seesWhatWasWritten = onDatabase migrations $ \db -> do
+  let counts = [doing numbers (\_ -> sql [T "select count(*)::text from log where what = 'more'"] >>= \r -> wrote (show r))]
+  withAsync (work db 4 counts) $ \_ -> do
+    mapConcurrently_ (\_ -> replicateM_ 5 (always db (wrote "more" >> enqueueOnce "count" numbers 0))) [1 .. 12 :: Int]
+    ok <- until' ((== [["=t"]]) <$> rows db "select (select count(*) from lif_jobs) = 0 and exists (select from log where what like '%=60%')")
+    pure ok
+
+-- One fails, and meanwhile another with its key was written: that one does for both.
+oneForAKey :: Property
+oneForAKey = onDatabase migrations $ \db -> do
+  times <- newIORef (0 :: Int)
+  let handlers = [trying (Just 5) 1 (telling numbers (\_ n -> do
+        k <- atomicModifyIORef' times (\t -> (t + 1, t))
+        if k == 0 then Left "not yet" <$ always db (enqueueOnce "a" numbers 2) else Right <$> always db (wrote (show n))))]
+  _ <- always db (enqueueOnce "a" numbers 1)
+  drain db handlers
+  pass db 5
+  drain db handlers
+  left <- rows db "select count(*)::text from lif_jobs"
+  w <- written db
+  pure ((w, left) === (["2"], [["=0"]]))
+
+-- One that failed goes on being the one that waits for its key, whoever dies.
+aKeySurvives :: Property
+aKeySurvives = survives migrations $ \db work' -> do
+  times <- newIORef (0 :: Int)
+  let handlers = [trying (Just 9) 1 (telling numbers (\_ n -> do
+        k <- atomicModifyIORef' times (\t -> (t + 1, t))
+        if k == 0 then pure (Left "not yet") else Right <$> always db (sql [T "select 1 from log where what = 'done'"] >>= \r -> when (null r) (wrote "done"))))]
+  _ <- always db (enqueueOnce "a" numbers 1)
+  work' handlers
+  _ <- always db (enqueueOnce "a" numbers 2)
+  pass db 5
+  work' handlers
+  work' handlers
+  left <- rows db "select count(*)::text from lif_jobs"
+  w <- written db
+  pure ((w, left) === (["done"], [["=0"]]))
+
+-- Three processes with room for ten each, and a service that takes four at a time.
+noMoreAtOnce :: Property
+noMoreAtOnce = onDatabase migrations $ \db -> do
+  now <- newIORef (0 :: Int)
+  most <- newIORef 0
+  done <- newIORef (0 :: Int)
+  let handlers = [atOnce 4 (telling numbers (\_ _ -> do
+        k <- atomicModifyIORef' now (\n -> (n + 1, n + 1))
+        atomicModifyIORef' most (\m -> (max m k, ()))
+        threadDelay 30000
+        atomicModifyIORef' now (\n -> (n - 1, ()))
+        atomicModifyIORef' done (\n -> (n + 1, ()))
+        pure (Right ())))]
+  always db (forM_ [1 .. 60] (enqueue numbers))
+  t <- getCurrentTime
+  workers <- async (mapConcurrently_ (\_ -> work db 10 handlers) [1 .. 3 :: Int])
+  ok <- until' ((== 60) <$> readIORef done)
+  t' <- getCurrentTime
+  cancel workers
+  m <- readIORef most
+  -- fifteen rounds of thirty milliseconds, if the place of one that ends is taken at once
+  pure (counterexample (show (m, diffSeconds t' t)) (ok && m == 4 && diffSeconds t' t < 3))
+
+-- Ten in each second, in two processes: in no second there are more, and the ten first do not wait.
+noMoreInATime :: Property
+noMoreInATime = onDatabase migrations $ \db -> do
+  begun <- newIORef []
+  let handlers = [paced 10 1 (telling numbers (\_ _ -> getCurrentTime >>= \t -> atomicModifyIORef' begun (\ts -> (t : ts, ())) >> pure (Right ())))]
+  always db (forM_ [1 .. 35] (enqueue numbers))
+  workers <- async (mapConcurrently_ (\_ -> work db 20 handlers) [1, 2 :: Int])
+  ok <- until' ((== 35) . length <$> readIORef begun)
+  cancel workers
+  ts <- sort <$> readIORef begun
+  let gaps = zipWith (\a b -> diffSeconds b a) ts (drop 10 ts)
+      whole = maybe 0 id (diffSeconds <$> last ts <*> head ts)
+  -- what a clock of threads may be off by
+  pure (counterexample (show (ok, whole, gaps)) (ok && all (> 0.9) gaps && whole < 4.2))
+
+-- The next one of a pace goes when the time has passed, with the tries counted too.
+takesTurns :: Property
+takesTurns = onDatabase migrations $ \db -> do
+  let handlers = [paced 2 60 (doing numbers (wrote . show))]
+  always db (forM_ [1 .. 5] (enqueue numbers))
+  drain db handlers
+  first <- length <$> written db
+  pass db 30
+  drain db handlers
+  half <- length <$> written db
+  pass db 31
+  drain db handlers
+  second <- length <$> written db
+  pure ((first, half, second) === (2, 2, 4))
+
+waitsWhilePaused :: Property
+waitsWhilePaused = onDatabase migrations $ \db -> do
+  let other = queue "other" :: Queue Int
+      handlers = [doing numbers (wrote . show), doing other (wrote . show)]
+  always db (pauseQueue numbers >> enqueue numbers 1 >> enqueue other 2)
+  drain db handlers
+  before <- written db
+  withAsync (work db 2 handlers) $ \_ -> do
+    threadDelay 1200000
+    t <- getCurrentTime
+    always db (resumeQueue numbers)
+    ok <- until' ((== 2) . length <$> written db)
+    t' <- getCurrentTime
+    pure (before === ["2"] .&&. counterexample (show (diffSeconds t' t)) (ok && diffSeconds t' t < 0.7))
+
+triesAgainWhatFailed :: Property
+triesAgainWhatFailed = onDatabase migrations $ \db -> do
+  broken' <- newIORef True
+  let handlers = [trying (Just 1) 1 (telling numbers (\_ n -> readIORef broken' >>= \b -> if b then pure (Left ("no " ++ show n)) else Right <$> always db (wrote (show n))))]
+  always db (forM_ [1 .. 4] (enqueue numbers))
+  drain db handlers
+  failed <- always db (failedJobs numbers)
+  writeIORef broken' False
+  one <- maybe (pure False) (always db . retryJob . fst) (last failed)
+  drain db handlers
+  first <- written db
+  n <- always db (retryFailed numbers)
+  none <- maybe (pure True) (always db . retryJob . fst) (last failed)
+  drain db handlers
+  w <- written db
+  left <- length <$> always db (failedJobs numbers)
+  pure ((map snd (reverse failed), one, first, n, none, sort w, left) === (["no 1", "no 2", "no 3", "no 4"], True, ["1"], 3, False, ["1", "2", "3", "4"], 0))
+
+forgetsAndCancels :: Property
+forgetsAndCancels = onDatabase migrations $ \db -> do
+  let handlers = [trying (Just 1) 1 (telling numbers (\_ _ -> pure (Left "no")))]
+      flow = flows "f" :: Flows Int
+  always db (forM_ [1 .. 3] (enqueue numbers))
+  drain db handlers
+  failed <- map fst <$> always db (failedJobs numbers)
+  notWaiting <- forM (take 1 failed) (always db . cancelJob)
+  one <- forM (take 1 failed) (always db . forgetJob)
+  others <- always db (forgetFailed numbers)
+  always db (enqueue numbers 9)
+  _ <- always db (start flow 1)
+  waiting <- rows db "select id::text from lif_jobs order by id"
+  cancelled <- forM [n | [w] <- waiting, Just n <- [get w]] (always db . cancelJob)
+  left <- rows db "select queue from lif_jobs"
+  pure ((notWaiting, one, others, cancelled, left) === ([False], [True], 2, [True, False], [["=flow f"]]))
+
+-- What was done, how many times and why it was tried again.
+saysWhatItDid :: Property
+saysWhatItDid = onDatabase migrations $ \db -> do
+  times <- newIORef (0 :: Int)
+  let named' = labelled (\n -> "order " ++ show n) numbers
+      handlers = [trying (Just 2) 1 (telling named' (\_ n -> do
+        k <- atomicModifyIORef' times (\t -> (t + 1, t))
+        pure (if n == 2 || k == 0 then Left "not yet" else Right ())))]
+  always db (enqueue named' 1)
+  drain db handlers
+  waits <- rows db "select label, why from lif_jobs"
+  pass db 2
+  drain db handlers
+  always db (enqueue named' 2)
+  replicateM_ 2 (drain db handlers >> pass db 2)
+  done <- rows db "select queue, label, payload, tries::text, why, (place like '% %')::text from lif_done"
+  counts <- rows db "select sum(done)::text, sum(failed)::text, sum(again)::text from lif_counts where queue = 'number'"
+  pure ((waits, done, counts) === ([["=order 1", "=not yet"]], [["=number", "=order 1", "=1", "=2", "=not yet", "=true"]], [["=1", "=1", "=2"]]))
+
+keepsNoSecret :: Property
+keepsNoSecret = onDatabase migrations $ \db -> do
+  let hush = secret (queue "hush") :: Queue String
+  always db (enqueue hush "the password")
+  waiting <- rows db "select hidden::text from lif_jobs"
+  drain db [telling hush (\_ _ -> pure (Right ()))]
+  done <- rows db "select queue, payload, hidden::text from lif_done"
+  pure ((waiting, done) === ([["=true"]], [["=hush", "", "=true"]]))
+
+-- Each work says it is there, with what it has in hand, and one that ended does not.
+isThereWhileItWorks :: Property
+isThereWhileItWorks = onDatabase migrations $ \db -> do
+  go <- newEmptyMVar
+  let handlers = [telling numbers (\_ _ -> Right <$> takeMVar go)]
+      there = rows db ("select many::text, (select count(*) from lif_jobs where worker = number)::text, queues from lif_workers where " ++ isAlive "number" ++ " order by many")
+  always db (enqueue numbers 1)
+  one <- async (work db 3 handlers)
+  _ <- until' ((== [["=3", "=1", "=[\"number\"]"]]) <$> there)
+  first <- there
+  two <- async (work db 5 [])
+  _ <- until' ((== 2) . length <$> there)
+  second <- there
+  putMVar go ()
+  _ <- until' ((== [["=0"]]) <$> rows db "select count(*)::text from lif_jobs")
+  cancel two
+  cancel one
+  after <- there
+  pure ((first, second, after) === ([["=3", "=1", "=[\"number\"]"]], [["=3", "=1", "=[\"number\"]"], ["=5", "=0", "=[]"]], []))
+
+-- One that is told to stop gives what it had to another that is waiting, at once.
+passesWhenItStops :: Property
+passesWhenItStops = onDatabase migrations $ \db -> do
+  begun <- newEmptyMVar
+  done <- newEmptyMVar
+  first <- async (work db 1 [telling numbers (\_ _ -> putMVar begun () >> threadDelay 60000000 >> pure (Right ()))])
+  always db (enqueue numbers 1)
+  takeMVar begun
+  withAsync (work db 1 [telling numbers (\_ _ -> getCurrentTime >>= putMVar done >> pure (Right ()))]) $ \_ -> do
+    threadDelay 1300000
+    t <- getCurrentTime
+    cancel first
+    t' <- takeMVar done
+    why <- rows db "select why, tries::text from lif_done"
+    pure (counterexample (show (diffSeconds t' t, why)) (diffSeconds t' t < 0.8))
+
+-- The tables as they were before Lif.Watch, with work in them: it is done, and new ones too.
+olderDatabase :: Property
+olderDatabase = onDatabase [] $ \db -> do
+  forM_
+    [ "drop table lif_jobs, lif_flows, lif_queues, lif_workers, lif_done, lif_counts, lif_schedule, lif_mail cascade"
+    , "create table lif_jobs (id bigint generated always as identity primary key, queue text not null, payload text not null, run_at timestamptz not null default now(), tries bigint not null default 0, failed_at timestamptz, why text)"
+    , "alter table lif_jobs add column worker bigint"
+    , "create index lif_jobs_due on lif_jobs (run_at) where failed_at is null"
+    , "create table lif_flows (id bigint generated always as identity primary key, name text not null, input text not null, job bigint not null, failures bigint not null default 0, why text, started_at timestamptz not null default now(), done_at timestamptz, unique (name, input), unique (job))"
+    , "create table lif_schedule (name text primary key, next_at timestamptz not null)"
+    , "create table lif_mail (id bigint generated always as identity primary key, address text not null, subject text not null, body text not null, at timestamptz not null default now())"
+    , "insert into lif_jobs (queue, payload, worker) values ('number', '1', null), ('number', '2', 12345)"
+    , "insert into lif_jobs (queue, payload, failed_at, why) values ('number', '3', now(), 'no')"
+    , "with new as (insert into lif_flows (name, input, job) values ('f', '4', nextval(pg_get_serial_sequence('lif_jobs', 'id'))) returning job, input) insert into lif_jobs (id, queue, payload) overriding system value select job, 'flow f', input from new"
+    ] (\s -> always db (sql [T s]))
+  ran <- migrate db migrations
+  again' <- migrate db migrations
+  always db (enqueue numbers 5)
+  let handlers = [doing numbers (wrote . show), flowing (flows "f" :: Flows Int) (step "four" . wrote . show)]
+  drain db handlers
+  n <- always db (retryFailed numbers)
+  drain db handlers
+  w <- written db
+  pure ((ran, again', n, sort (nub w)) === (Right ["log"], Right [], 1, ["1", "2", "3", "4", "5"]))

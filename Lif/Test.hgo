@@ -60,5 +60,7 @@ survives migrations test = ioProperty (from 0)
 
 -- So many seconds go by for what is written for later: jobs, flows and what is planned.
 pass :: DB -> Int -> IO ()
-pass db seconds = always db $ forM_ [("lif_jobs", "run_at"), ("lif_flow_steps", "until"), ("lif_flow_steps", "at"), ("lif_flows", "started_at"), ("lif_schedule", "next_at")] $ \(table, at) ->
-  sql [T ("update " ++ table ++ " set " ++ at ++ " = " ++ at ++ " - make_interval(secs => "), P (put seconds), T "::int)"]
+pass db seconds = always db $ do
+  forM_ [("lif_jobs", "run_at"), ("lif_flow_steps", "until"), ("lif_flow_steps", "at"), ("lif_flows", "started_at"), ("lif_schedule", "next_at")] $ \(table, at) ->
+    sql [T ("update " ++ table ++ " set " ++ at ++ " = " ++ at ++ " - make_interval(secs => "), P (put seconds), T "::int)"]
+  () <$ sql [T "update lif_queues set starts = array(select s - make_interval(secs => ", P (put seconds), T "::int) from unnest(starts) s)"]

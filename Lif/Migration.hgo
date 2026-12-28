@@ -114,8 +114,15 @@ migrate db migrations = do
 -- What Líf itself keeps.
 own :: Tx e ()
 own = do
-  _ <- sql [T "select pg_advisory_xact_lock(7163)"]
-  forM_ ownTables (\s -> sql [T s])
+  -- to change a table, or to look if there is something to change, stops those who use it: a server that starts while
+  -- others work does not do it if these are as they were left
+  there <- sql [T "select to_regclass('lif_migrations') is not null"]
+  left <- if there == [["=t"]] then sql [T "select did from lif_migrations where name = ", P ("=" ++ lifs)] else pure []
+  unless (left == [["=" ++ unlines ownTables]]) $ do
+    _ <- sql [T "select pg_advisory_xact_lock(7163)"]
+    forM_ ownTables (\s -> sql [T s])
+    () <$ sql [T "insert into lif_migrations (name, did) values (", P ("=" ++ lifs), T ", ", P ("=" ++ unlines ownTables), T ") on conflict (name) do update set did = excluded.did, at = now()"]
+  where lifs = "the tables of Lif"
 
 ownTables :: [String]
 ownTables =
@@ -123,8 +130,19 @@ ownTables =
   , "create table if not exists lif_once (key text primary key, asked text not null, answer text not null, at timestamptz not null default now())"
   , "create table if not exists lif_jobs (id bigint generated always as identity primary key, queue text not null, payload text not null, run_at timestamptz not null default now(), tries bigint not null default 0, failed_at timestamptz, why text)"
   , "alter table lif_jobs add column if not exists worker bigint"
-  , "create index if not exists lif_jobs_due on lif_jobs (run_at) where failed_at is null"
+  , "alter table lif_jobs add column if not exists label text, add column if not exists hidden boolean not null default false, add column if not exists key text, add column if not exists waiting text, add column if not exists made_at timestamptz, alter column made_at set default now(), add column if not exists began_at timestamptz, add column if not exists step text"
+  , "create index if not exists lif_jobs_ready on lif_jobs (queue, run_at, id) where failed_at is null"
+  , "create index if not exists lif_jobs_in_hand on lif_jobs (queue, worker) where worker is not null"
+  , "create index if not exists lif_jobs_failed on lif_jobs (queue, failed_at) where failed_at is not null"
+  , "create unique index if not exists lif_jobs_waiting on lif_jobs (queue, waiting) where waiting is not null"
+  , "create table if not exists lif_queues (name text primary key, paused_at timestamptz, starts timestamptz[] not null default '{}')"
+  , "create table if not exists lif_workers (number bigint primary key, machine text not null, process bigint not null, since timestamptz not null, many bigint not null, queues text not null)"
+  , "create table if not exists lif_done (id bigint primary key, queue text not null, label text, payload text, hidden boolean not null, tries bigint not null, waited bigint not null, took bigint not null, why text, ended_at timestamptz not null, place text not null)"
+  , "create index if not exists lif_done_ended on lif_done (ended_at)"
+  , "create table if not exists lif_counts (minute timestamptz not null, queue text not null, done bigint not null, failed bigint not null, again bigint not null, took bigint not null, longest bigint not null, waited bigint not null, primary key (minute, queue))"
   , "create table if not exists lif_flows (id bigint generated always as identity primary key, name text not null, input text not null, job bigint not null, failures bigint not null default 0, why text, started_at timestamptz not null default now(), done_at timestamptz, unique (name, input), unique (job))"
+  , "alter table lif_flows add column if not exists hidden boolean not null default false"
+  , "create index if not exists lif_flows_going on lif_flows (id) where done_at is null"
   , "create table if not exists lif_flow_steps (flow bigint not null, n bigint not null, name text not null, result text, until timestamptz, late bigint, at timestamptz not null default now(), primary key (flow, n))"
   , "create table if not exists lif_flow_signals (id bigint generated always as identity primary key, flow bigint not null, name text not null, value text not null)"
   , "create index if not exists lif_flow_signals_flow on lif_flow_signals (flow, name, id)"
