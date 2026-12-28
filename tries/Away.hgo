@@ -31,7 +31,7 @@ main = do
   worker <- async (concurrently_ (work db 10 handlers) (work db 10 handlers))
   rs <- concat <$> forConcurrently [1 .. 20 :: Int] (\who -> forM [1 .. 50 :: Int] (\i -> do
     threadDelay 100000
-    when (who == 1) (forM_ [1 .. 10] (\k -> try (always db (enqueue (queue "j") (i * 10 + k :: Int))) >>= either putStrLn pure))
+    when (who == 1) (forM_ [1 .. 10] (\k -> try (always db (once () ("j" ++ show (i * 10 + k)) () (enqueue (queue "j") (i * 10 + k :: Int)))) >>= either putStrLn pure))
     try (always db (sql [T "insert into away values (", P (put (who * 1000 + i)), T ")"]))))
   let why = [w | Left w <- rs]
   there <- S.concat . concat <$> always db (sql [T "select count(*)::text from away"])

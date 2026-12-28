@@ -1,0 +1,259 @@
+-- The talk of a transaction with Postgres: what is sent, and when it is waited for. What
+-- is of who writes an application is in Lif.Sql.
+module Lif.Talk where
+
+import Control.Concurrent.Context (Context, currentContext)
+import Control.Exception (onException)
+import qualified Data.String as S
+import qualified Data.Vector as V
+import Data.Vector (Vector)
+
+-- What a statement is made of: text, a value, a value and its type, and those put together.
+-- One of many rows, as a sum, is marked for only.
+data Piece = T String | P String | Typed String String | Beside Piece Piece | OfRows Piece | NoText
+
+instance Semigroup Piece where
+  NoText <> b = b
+  a <> NoText = a
+  a <> b = Beside a b
+instance Monoid Piece where
+  mempty = NoText
+
+commas :: [Piece] -> Piece
+commas = \case
+  [] -> NoText
+  p : ps -> foldl (\before q -> before <> T ", " <> q) p ps
+
+foreign import go type "github.com/Ragnagrok/lif/pg.DB" DB
+foreign import go type "github.com/Ragnagrok/lif/pg.Tx" Conn
+foreign import go type "*github.com/Ragnagrok/lif/pg.Answer" Answer
+foreign import go "github.com/Ragnagrok/lif/pg.Open" goOpen :: Context -> String -> IO (Either String DB)
+foreign import go "github.com/Ragnagrok/lif/pg.First" goFirst :: IO Conn
+foreign import go "github.com/Ragnagrok/lif/pg.Begin" goBegin :: Context -> DB -> Bool -> Conn -> IO (Either String Conn)
+foreign import go "github.com/Ragnagrok/lif/pg.Tries" goTries :: Conn -> Int
+foreign import go "github.com/Ragnagrok/lif/pg.Again" goAgain :: Conn -> IO Bool
+foreign import go "github.com/Ragnagrok/lif/pg.Done" goDone :: Conn -> IO ()
+foreign import go type "*github.com/Ragnagrok/lif/pg.Text" Text
+foreign import go "github.com/Ragnagrok/lif/pg.NewText" goNewText :: IO Text
+foreign import go ".Write" goText :: Text -> String -> IO ()
+foreign import go ".Value" goValue :: Text -> String -> String -> IO ()
+foreign import go "github.com/Ragnagrok/lif/pg.Send" goSend :: Conn -> Bool -> Text -> IO Answer
+foreign import go "github.com/Ragnagrok/lif/pg.SendMust" goSendMust :: Conn -> Text -> IO Answer
+foreign import go "github.com/Ragnagrok/lif/pg.SendOnce" goSendOnce :: Conn -> Text -> IO Answer
+foreign import go "github.com/Ragnagrok/lif/pg.Moment" goMoment :: Conn -> IO Answer
+foreign import go "github.com/Ragnagrok/lif/pg.Await" goAwait :: Conn -> Answer -> IO (Either String (Vector (Vector String)))
+foreign import go "github.com/Ragnagrok/lif/pg.Careful" goCareful :: Conn -> Bool -> IO Bool
+foreign import go "github.com/Ragnagrok/lif/pg.IsCareful" goIsCareful :: Conn -> IO Bool
+foreign import go "github.com/Ragnagrok/lif/pg.Commit" goCommit :: Conn -> IO (Either String ())
+foreign import go "github.com/Ragnagrok/lif/pg.Refuse" goRefuse :: Conn -> IO (Either String ())
+foreign import go "github.com/Ragnagrok/lif/pg.End" goEnd :: Conn -> IO ()
+foreign import go "github.com/Ragnagrok/lif/pg.Pause" goPause :: Conn -> IO ()
+
+-- Why it does not go on: what it says, that it met another, that what it must have is not
+-- there, or an error.
+data Stop e = Refused e | Again | Without | Broken String
+
+-- A transaction is a talk with Postgres, and each trip to it takes longer than what it does
+-- there. So a statement is not sent when it is said, but with the next one whose answer is
+-- needed, or with the end. An insert, an update whose count nobody reads, and what <*> and
+-- traverse put together, which do not depend on each other, go in one trip.
+newtype Tx e a = Tx (Conn -> IO (Step e a))
+
+data Step e a
+  = Done a
+  | Stopped (Stop e)
+  | Sent Doubt (IO (Either (Stop e) a))
+
+-- What may be wrong with an answer that has not come, besides what Postgres says: nothing,
+-- that it is not what its reader takes, or that it makes the transaction refuse.
+data Doubt = Sure | MayBreak | MayRefuse
+  deriving (Eq, Ord)
+
+instance Functor (Tx e) where
+  fmap f (Tx t) = Tx (fmap (mapped MayBreak f) . t)
+  a <$ Tx t = Tx (fmap (mapped Sure (\_ -> a)) . t)
+instance Applicative (Tx e) where
+  pure a = Tx (\_ -> pure (Done a))
+  Tx f <*> Tx t = Tx $ \c -> f c >>= \case
+    Done g -> mapped MayBreak g <$> t c
+    Stopped s -> pure (Stopped s)
+    Sent doubt ask -> do
+      careful <- goIsCareful c
+      if careful && doubt == MayRefuse then ask >>= either (pure . Stopped) (\g -> mapped MayBreak g <$> t c) else
+        t c >>= pure . \case
+          Done a -> Sent (max doubt MayBreak) (fmap (\g -> g a) <$> ask)
+          Stopped s -> Sent MayRefuse (either Left (\_ -> Left s) <$> ask)
+          Sent doubt' ask' -> Sent (max MayBreak (max doubt doubt')) (ask >>= either (pure . Left) (\g -> fmap g <$> ask'))
+  t *> u = t >> u
+instance Monad (Tx e) where
+  Tx t >>= f = Tx $ \c -> t c >>= waited >>= \case
+    Left s -> pure (Stopped s)
+    Right a -> let Tx u = f a in u c
+  -- What only Postgres can say is wrong is known at the end, or before.
+  Tx t >> k = Tx $ \c -> t c >>= \case
+    Done _ -> let Tx u = k in u c
+    Stopped s -> pure (Stopped s)
+    Sent Sure _ -> let Tx u = k in u c
+    Sent _ ask -> ask >>= either (pure . Stopped) (\_ -> let Tx u = k in u c)
+
+mapped :: Doubt -> (a -> b) -> Step e a -> Step e b
+mapped least f = \case
+  Done a -> Done (f a)
+  Stopped s -> Stopped s
+  Sent doubt ask -> Sent (max least doubt) (fmap f <$> ask)
+
+waited :: Step e a -> IO (Either (Stop e) a)
+waited = \case
+  Done a -> pure (Right a)
+  Stopped s -> pure (Left s)
+  Sent _ ask -> ask
+
+broken :: String -> Tx e a
+broken why = Tx (\_ -> pure (Stopped (Broken why)))
+
+-- Stops and undoes it all.
+refuse :: e -> Tx e a
+refuse e = Tx (\_ -> pure (Stopped (Refused e)))
+
+refuseWhen :: Bool -> e -> Tx e ()
+refuseWhen c e = if c then refuse e else pure ()
+
+-- What a part gives or refuses. What it wrote before refusing stays.
+attempt :: Tx e a -> Tx f (Either e a)
+attempt (Tx t) = Tx $ \c -> do
+  before <- goCareful c True
+  step <- t c
+  _ <- goCareful c before
+  pure $ case step of
+    Done a -> Done (Right a)
+    Stopped (Refused e) -> Done (Left e)
+    Stopped s -> Stopped (other s)
+    Sent doubt ask -> Sent (min doubt MayBreak) $ ask >>= pure . \case
+      Right a -> Right (Right a)
+      Left (Refused e) -> Right (Left e)
+      Left s -> Left (other s)
+  where
+    other = \case { Broken why -> Broken why; Without -> Without; _ -> Again }
+
+-- What it refuses with, as another thing.
+refusing :: (e -> f) -> Tx e a -> Tx f a
+refusing f (Tx t) = Tx $ \c -> t c >>= pure . \case
+  Done a -> Done a
+  Stopped s -> Stopped (as s)
+  Sent doubt ask -> Sent doubt (either (Left . as) Right <$> ask)
+  where
+    as = \case { Refused e -> Refused (f e); Again -> Again; Without -> Without; Broken why -> Broken why }
+
+foreign import go ".Close()" close :: DB -> IO ()
+
+connect :: String -> IO DB
+connect url = do
+  context <- currentContext
+  goOpen context url >>= either error pure
+
+transaction :: DB -> Tx e a -> IO (Either e a)
+transaction db t = goFirst >>= running False Nothing db t
+
+-- One that is not serializable, for a statement that is right alone: the
+-- taking of a job, or a count that many change at once.
+loosely :: DB -> Tx e a -> IO (Either e a)
+loosely db t = goFirst >>= running True Nothing db t
+
+-- The same two, for one with must, and what it says if that is not there.
+transactionWith, looselyWith :: e -> DB -> Tx e a -> IO (Either e a)
+transactionWith e db t = goFirst >>= running False (Just e) db t
+looselyWith e db t = goFirst >>= running True (Just e) db t
+
+-- One that refuses nothing.
+always :: DB -> Tx () a -> IO a
+always db t = transaction db t >>= either (\_ -> error "it refused, and it could not") pure
+
+running :: Bool -> Maybe e -> DB -> Tx e a -> Conn -> IO (Either e a)
+running loose without db (Tx t) before = do
+  context <- currentContext
+  conn <- goBegin context db loose before >>= either error pure
+  ended <- finished conn t `onException` goEnd conn
+  case ended of
+    Right a -> pure (Right a)
+    Left (Refused e) -> pure (Left e)
+    Left Again | goTries conn < 200 -> goPause conn >> running loose without db (Tx t) conn
+               | otherwise -> goEnd conn >> error "a transaction met others two hundred times"
+    Left Without | Just e <- without -> Left e <$ goEnd conn
+                 | otherwise -> goEnd conn >> error "a transaction without what it must have"
+    Left (Broken why) -> goEnd conn >> error why
+
+finished :: Conn -> (Conn -> IO (Step e a)) -> IO (Either (Stop e) a)
+finished conn t = t conn >>= \case
+  -- the last answer comes with the end
+  Sent Sure ask -> goCommit conn >>= either (pure . Left . failure) (\_ -> ask)
+  step -> waited step >>= \case
+    Right a -> either (Left . failure) (\_ -> Right a) <$> goCommit conn
+    Left (Refused e) -> either (Left . failure) (\_ -> Left (Refused e)) <$> goRefuse conn
+    Left s -> pure (Left s)
+
+failure :: String -> Stop e
+failure why
+  | S.isPrefixOf "!" why = Again
+  | S.isPrefixOf "?" why = Without
+  | otherwise = Broken why
+
+-- The text, and its values. A value that is there twice, with the same type, has one
+-- number: an expression of group by has to be the one that is selected.
+write :: Text -> Piece -> IO ()
+write to' = \case
+  T t -> goText to' t
+  P v -> goValue to' v ""
+  Typed v t -> goValue to' v t
+  Beside a b -> write to' a >> write to' b
+  OfRows p -> write to' p
+  NoText -> pure ()
+
+-- What has no word here. Each value is "=" and its text, or "" for NULL.
+sql :: [Piece] -> Tx e [[String]]
+sql ps = Tx (sent Sure (map V.toList . V.toList) (saying False (mconcat ps)))
+
+saying :: Bool -> Piece -> Conn -> IO Answer
+saying reads' p conn = do
+  text <- goNewText
+  write text p
+  goSend conn reads' text
+
+-- sql, of a statement that only reads.
+look :: [Piece] -> Tx e [[String]]
+look ps = Tx (sent Sure (map V.toList . V.toList) (saying True (mconcat ps)))
+
+-- Goes on only if this select gives a row, and locks it. Nobody waits for it: it is Postgres
+-- who does nothing after it if there is none.
+must :: [Piece] -> Tx e ()
+must ps = Tx (sent Sure (const ()) say)
+  where
+    say conn = do
+      text <- goNewText
+      write text (T "with it as (" <> mconcat ps <> T " for update) select 1 / (select count(*) from it)")
+      goSendMust conn text
+
+-- For one whose answer is always what its reader takes: then it may come with the end.
+surely :: Tx e a -> Tx e a
+surely (Tx t) = Tx $ \conn -> t conn >>= pure . \case
+  Sent MayBreak ask -> Sent Sure ask
+  step -> step
+
+sent :: Doubt -> (Vector (Vector String) -> a) -> (Conn -> IO Answer) -> Conn -> IO (Step e a)
+sent doubt f say conn = do
+  answer <- say conn
+  pure (Sent doubt (either (Left . failure) (Right . f) <$> goAwait conn answer))
+
+-- The rows of an answer, each by its reader.
+reading :: ([String] -> Maybe (a, [String])) -> (Conn -> IO Answer) -> Tx e [a]
+reading r say = Tx $ \conn -> sent MayBreak rowsOf say conn >>= pure . further MayBreak (maybe (Left (Broken "a row is not what its reader takes")) Right)
+  where rowsOf rows = mapM (fmap fst . r . V.toList) (V.toList rows)
+
+-- An answer that something else has to be right with.
+further :: Doubt -> (a -> Either (Stop e) b) -> Step e a -> Step e b
+further least f = \case
+  Done a -> either Stopped Done (f a)
+  Stopped s -> Stopped s
+  Sent doubt ask -> Sent (max least doubt) ((>>= f) <$> ask)
+
+counting :: Piece -> Tx e Int
+counting ps = Tx (sent Sure V.length (saying False ps))

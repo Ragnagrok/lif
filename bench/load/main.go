@@ -46,10 +46,10 @@ var loads = []load{
 }
 
 type result struct {
-	rate     float64
+	rate      float64
 	half, p99 time.Duration
-	cpu      time.Duration // of the server, for each answer
-	bad      int64
+	cpu       time.Duration // of the server, for each answer
+	bad       int64
 }
 
 func main() {

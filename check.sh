@@ -3,7 +3,7 @@
 # makes databases of its own and drops them, and hago: from $HAGO, or built from a clone of
 # Ragnagrok/hago next to this repository, or the one on the PATH. With a clone of
 # Ragnagrok/vef next to it too, the example's portal is built, and driven if Playwright is
-# there (node_modules, or PLAYWRIGHT).
+# there (node_modules, or PLAYWRIGHT). PARTS=flows is only that part.
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${DATABASE_URL:?is the address of a Postgres}"
@@ -108,7 +108,7 @@ portal() {
 }
 failed=
 running=()
-for part in flows applications jobs_ counter portal; do
+for part in ${PARTS:-flows applications jobs_ counter portal}; do
   # not in an if or an ||, where a command that fails would not end it
   (set -euo pipefail; $part) >"$tmp/$part.out" 2>&1 &
   running+=("$part $!")

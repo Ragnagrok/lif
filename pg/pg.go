@@ -7,16 +7,23 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type DB = *pgxpool.Pool
-type Tx = pgx.Tx
+// DB is a database: its connections, and who waits for what in it.
+type DB = *Base
+
+type Base struct {
+	*pgxpool.Pool
+	turns   turns
+	moments atomic.Bool // whether the time of a transaction is asked for
+}
 
 func Open(ctx context.Context, url string) (DB, error) {
 	config, err := pgxpool.ParseConfig(url)
@@ -25,27 +32,462 @@ func Open(ctx context.Context, url string) (DB, error) {
 	}
 	config.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	config.ConnConfig.RuntimeParams["datestyle"] = "ISO"
-	return pgxpool.NewWithConfig(context.Background(), config)
+	config.ConnConfig.RuntimeParams["default_transaction_isolation"] = "read committed"
+	config.ConnConfig.RuntimeParams["jit"] = "off" // it is for reports of minutes
+	pool, err := pgxpool.NewWithConfig(context.Background(), config)
+	if err != nil {
+		return nil, err
+	}
+	return &Base{Pool: pool}, nil
 }
 
-// Begin starts a transaction. If there is no way to the database (it is starting
-// again, or has no connections left) it tries for some seconds: nothing is done yet.
-func Begin(ctx context.Context, db DB, loose bool, try int) (Tx, error) {
+// Tx is a transaction, as a talk with Postgres. What is sent is kept until an answer is
+// needed, and goes then all at once: many statements take one trip. It has no
+// connection before its first trip, so one that refuses first takes none.
+type Tx = *Talk
+
+type Talk struct {
+	base  *Base
+	ctx   context.Context
+	loose bool // each statement sees what there is then, and not all what there was at first
+	try   int
+
+	conn   *pgxpool.Conn
+	known  *known
+	pipe   *pgconn.Pipeline
+	begun  bool      // there is a begin, which a loose one that only reads does not need
+	todo   []*Answer // not sent yet
+	sent   []*Answer // sent, and not read
+	moment *Answer
+	failed error // the first error: Postgres does nothing after it
+	unsure bool  // the last error was not of Postgres, but of the way to it
+
+	keys    []string // what it has the turn for, in order
+	want    string   // and what it would need it for
+	about   []string // the rows its statements are about
+	first   string   // its first statement, by which one of its kind is known
+	passed  string   // a row with a line that it read without a turn
+	wrote   bool
+	once    bool // it has a key, by which it is seen if it was done
+	all     bool // it has the turn of all, in the database
+	again   bool // something was done already, it seems: once has to look first
+	careful bool
+}
+
+// Answer is what a statement gives, when it is waited for.
+type Answer struct {
+	sql  string
+	args []string
+	pure bool // it only reads, and has no other effect
+	once bool // if its row was there, what it is for was done before
+	must bool // it divides by zero if the transaction is not to go on
+	new  bool // it is prepared on the way
+	name string
+	rows [][]string
+	done bool
+}
+
+// known is what a connection has seen: the statements it has prepared.
+type known struct {
+	names map[string]string
+	made  int
+	index int // whether indexes are preferred: 1 yes, 0 no, -1 not known
+}
+
+const (
+	mostKnown = 1000
+	mostArgs  = 60 // one with more, as an insert of many rows, is not kept
+)
+
+const (
+	patience  = 4 * time.Second
+	turnClass = 7165
+	turnFrom  = 6
+)
+
+// Begin says that there will be a transaction. One that is tried again says which
+// was the one before, whose turns it keeps.
+func Begin(ctx context.Context, db DB, loose bool, before Tx) (Tx, error) {
+	t := &Talk{base: db, ctx: ctx, loose: loose, try: 1}
+	if before == nil {
+		return t, nil
+	}
+	t.try, t.again = before.try+1, before.again
+	t.keys, before.keys = before.keys, nil
+	if before.want == "" || slices.Contains(t.keys, before.want) {
+		return t, nil
+	}
+	keys := append(slices.Clone(t.keys), before.want)
+	slices.Sort(keys) // all in the same order, so that no two wait for each other
+	t.giveTurns()
+	if err := db.turns.take(ctx, keys); err != nil {
+		return nil, err
+	}
+	t.keys = keys
+	return t, nil
+}
+
+// First is no transaction: the one before of a first try.
+func First() Tx { return nil }
+
+func Tries(t Tx) int { return t.try }
+
+// Again says if something that is done once was found done.
+func Again(t Tx) bool { return t.again }
+
+// Done says that it was, so the next try has to look first.
+func Done(t Tx) { t.again = true; t.fail(errors.New("!it was done before")) }
+
+func (t *Talk) giveTurns() {
+	t.base.turns.give(t.keys)
+	t.keys = nil
+}
+
+// Send leaves a statement to be sent, whose answer may never be asked for.
+func Send(t Tx, pure bool, text *Text) *Answer {
+	a := &Answer{sql: string(text.sql), args: text.args, pure: pure}
+	if t.failed == nil && !t.loose {
+		t.line(a)
+	}
+	t.wrote = t.wrote || !pure
+	if t.failed == nil {
+		t.todo = append(t.todo, a)
+	}
+	return a
+}
+
+// SendOnce is Send of an insert that nobody did before: if its row is there, the
+// transaction is undone, and tried again by one that knows it.
+func SendOnce(t Tx, text *Text) *Answer {
+	a := Send(t, false, text)
+	a.once, t.once = true, true
+	return a
+}
+
+// SendMust is Send of one that divides by zero if there is no use in going on. It is
+// Postgres who sees it, so nobody waits for it.
+func SendMust(t Tx, text *Text) *Answer {
+	a := Send(t, false, text)
+	a.must = true
+	return a
+}
+
+// Text is a statement that is being written, with its values.
+type Text struct {
+	sql   []byte
+	args  []string
+	types []string
+	at    map[[2]string]int // where each is, if they are many
+}
+
+func NewText() *Text { return &Text{sql: make([]byte, 0, 256)} }
+
+func (t *Text) Write(s string) { t.sql = append(t.sql, s...) }
+
+// Value writes the number of a value, and its type: "" if it is not said, and then the
+// number is of it alone.
+func (t *Text) Value(v, kind string) {
+	n := 0
+	switch {
+	case kind == "":
+	case t.at != nil:
+		n = t.at[[2]string{v, kind}]
+	default:
+		for i, w := range t.args {
+			if w == v && t.types[i] == kind {
+				n = i + 1
+				break
+			}
+		}
+	}
+	if n == 0 {
+		t.args, t.types = append(t.args, v), append(t.types, kind)
+		n = len(t.args)
+		if t.at != nil {
+			t.at[[2]string{v, kind}] = n
+		} else if n == 20 {
+			t.at = map[[2]string]int{}
+			for i, w := range t.args {
+				t.at[[2]string{w, t.types[i]}] = i + 1
+			}
+		}
+	}
+	t.sql = append(strconv.AppendInt(append(t.sql, '$'), int64(n), 10), kind...)
+}
+
+// Looks if the statement is about a row that has a line, and if so there is no more to do
+// here but go to it. One that only reads needs no turn; so a kind of transaction that has
+// not been seen to write goes on, until it writes.
+func (t *Talk) line(a *Answer) {
+	turns := &t.base.turns
+	if t.first == "" {
+		t.first = a.sql
+	}
+	if !a.pure && !t.wrote {
+		if _, there := turns.writers.Load(t.first); !there {
+			turns.writers.Store(t.first, true)
+		}
+		if t.passed != "" {
+			t.goTo(t.passed)
+			return
+		}
+	}
+	key := rowOf(a.sql, a.args)
+	if key == "" {
+		return
+	}
+	if len(t.about) < 50 {
+		t.about = append(t.about, key)
+	}
+	if turns.some.Load() == 0 || slices.Contains(t.keys, key) || !turns.hot(key) {
+		return
+	}
+	if !t.wrote {
+		if _, writes := turns.writers.Load(t.first); !writes {
+			t.passed = key
+			return
+		}
+	}
+	t.goTo(key)
+}
+
+func (t *Talk) goTo(key string) {
+	t.want, t.failed = key, errors.New("!there is a line for "+key)
+}
+
+// Await gives the rows, each value "=" and its text, or "" for NULL.
+func Await(t Tx, a *Answer) ([][]string, error) {
+	if !a.done && t.failed == nil {
+		t.flush(false)
+		for !a.done && t.failed == nil {
+			t.read()
+		}
+	}
+	if a.done {
+		return a.rows, nil
+	}
+	return nil, t.failed
+}
+
+// Moment is the time of the transaction. Where it is asked for once, those that come
+// after bring it with their first trip.
+func Moment(t Tx) *Answer {
+	if t.moment == nil {
+		t.base.moments.Store(true)
+		t.moment = &Answer{sql: moment}
+		if t.failed == nil {
+			t.todo = append(t.todo, t.moment)
+		}
+	}
+	return t.moment
+}
+
+const moment = "select transaction_timestamp()"
+
+// Careful says if what comes after a part that may refuse has to wait for it, and
+// gives what it said before: inside attempt, what was not to be done is not undone.
+func Careful(t Tx, now bool) bool {
+	before := t.careful
+	t.careful = now
+	return before
+}
+
+func IsCareful(t Tx) bool { return t.careful }
+
+func (t *Talk) fail(err error) {
+	if t.failed == nil {
+		t.failed = err
+	}
+}
+
+// Sends what was left, and asks for all the answers, or for all until the end.
+func (t *Talk) flush(end bool) {
+	if t.conn == nil {
+		if err := t.connect(); err != nil {
+			t.fail(err)
+			return
+		}
+	}
+	if len(t.todo) == 0 && !end {
+		return
+	}
+	reads := t.onlyReads()
+	if !t.begun && !reads && !(end && t.loose) {
+		t.begin()
+	}
+	for _, a := range t.todo {
+		t.say(a)
+	}
+	t.todo = nil
+	if end || reads {
+		t.pipe.SendPipelineSync()
+	} else {
+		t.pipe.SendFlushRequest()
+	}
+	if err := t.pipe.Flush(); err != nil {
+		t.fail(t.told(err, nil))
+	}
+}
+
+func (t *Talk) index() int {
+	if t.loose {
+		return 0
+	}
+	return 1
+}
+
+func (t *Talk) begin() {
+	t.begun = true
+	if index := t.index(); t.known.index != index {
+		// Postgres keeps apart who writes where another read. If it reads the whole of a
+		// small table for one row, that is anywhere in it, and all are in each other's way:
+		// so an index costs next to nothing where that matters.
+		t.known.index = -1
+		t.say(&Answer{sql: []string{"set random_page_cost = 1.1", "set random_page_cost = 0.1"}[index]})
+	}
+	if t.loose {
+		t.say(&Answer{sql: "begin isolation level read committed"})
+	} else {
+		t.say(&Answer{sql: "begin isolation level serializable"})
+	}
+	if t.moment == nil && !t.loose && t.base.moments.Load() {
+		t.moment = &Answer{sql: moment}
+		t.say(t.moment)
+	}
+}
+
+func (t *Talk) say(a *Answer) {
+	name, there := t.known.names[a.sql]
+	if len(a.args) <= mostArgs && !there {
+		t.known.made++
+		name = fmt.Sprintf("lif%d", t.known.made)
+		t.known.names[a.sql] = name
+		a.new = true
+		t.pipe.SendPrepare(name, a.sql, nil)
+	}
+	a.name = name
+	values := make([][]byte, len(a.args))
+	for i, v := range a.args {
+		if strings.HasPrefix(v, "=") {
+			values[i] = []byte(v[1:])
+		}
+	}
+	if len(a.args) > mostArgs {
+		t.pipe.SendQueryParams(a.sql, values, nil, nil, nil)
+	} else {
+		t.pipe.SendQueryPrepared(name, values, nil, nil)
+	}
+	t.sent = append(t.sent, a)
+}
+
+// Reads the next answer.
+func (t *Talk) read() {
+	if len(t.sent) == 0 {
+		t.fail(errors.New("the answer of a statement that was not sent"))
+		return
+	}
+	a := t.sent[0]
+	t.sent = t.sent[1:]
+	err := t.answer(a)
+	if err == nil {
+		a.done = true
+		return
+	}
+	// what was to be prepared after this was not
+	for _, b := range append([]*Answer{a}, t.sent...) {
+		if b.new {
+			delete(t.known.names, b.sql)
+		}
+	}
+	t.sent = nil
+	t.fail(t.told(err, a))
+}
+
+func (t *Talk) answer(a *Answer) error {
+	if a.new {
+		if _, err := t.results(); err != nil {
+			return err
+		}
+		a.new = false
+	}
+	r, err := t.results()
+	if err != nil {
+		return err
+	}
+	reader, ok := r.(*pgconn.ResultReader)
+	if !ok {
+		return fmt.Errorf("an answer that was not expected: %T", r)
+	}
+	a.rows = [][]string{}
+	for reader.NextRow() {
+		values := reader.Values()
+		row := make([]string, len(values))
+		for i, v := range values {
+			if v != nil {
+				row[i] = "=" + string(v)
+			}
+		}
+		a.rows = append(a.rows, row)
+	}
+	_, err = reader.Close()
+	return err
+}
+
+func (t *Talk) results() (any, error) {
+	for {
+		r, err := t.pipe.GetResults()
+		if _, sync := r.(*pgconn.PipelineSync); sync && err == nil {
+			continue
+		}
+		return r, err
+	}
+}
+
+// A connection. If there is no way to the database (it is starting again, or has no room
+// for one more) it tries for some seconds: nothing is done yet.
+func (t *Talk) connect() error {
 	until := time.Now().Add(patience)
 	for pause := 20 * time.Millisecond; ; pause = min(2*pause, 500*time.Millisecond) {
-		tx, err := begin(ctx, db, loose, try)
-		if err == nil || ctx.Err() != nil || !away(err) || time.Now().Add(pause).After(until) {
-			return tx, err
+		conn, err := t.base.Acquire(t.ctx)
+		if err == nil && !t.loose && t.try >= turnFrom {
+			// before the transaction, which sees the database as it is when it begins
+			if _, err = conn.Exec(t.ctx, "select pg_advisory_lock($1::int, 0)", turnClass); err != nil {
+				_ = conn.Conn().Close(t.ctx)
+				conn.Release()
+			}
+			t.all = err == nil
+		}
+		if err == nil {
+			t.conn = conn
+			data := conn.Conn().PgConn().CustomData()
+			k, ok := data["lif"].(*known)
+			if !ok {
+				k = &known{names: map[string]string{}}
+				data["lif"] = k
+			}
+			if len(k.names) > mostKnown {
+				if err := conn.Conn().DeallocateAll(t.ctx); err != nil {
+					t.conn = nil
+					_ = conn.Conn().Close(t.ctx)
+					conn.Release()
+					return t.told(err, nil)
+				}
+				k.names = map[string]string{}
+			}
+			t.known = k
+			t.pipe = conn.Conn().PgConn().StartPipeline(t.ctx)
+			return nil
+		}
+		if t.ctx.Err() != nil || !away(err) || time.Now().Add(pause).After(until) {
+			return err
 		}
 		select {
-		case <-ctx.Done():
-			return nil, err
+		case <-t.ctx.Done():
+			return err
 		case <-time.After(pause):
 		}
 	}
 }
-
-const patience = 4 * time.Second
 
 func away(err error) bool {
 	var pe *pgconn.PgError
@@ -56,136 +498,182 @@ func away(err error) bool {
 	return true // the connection was lost
 }
 
-// A transaction is serializable unless it is a loose one. One that has already met
-// others waits for its turn first: those that have go one by one, and so they do not
-// meet each other again.
-func begin(ctx context.Context, db DB, loose bool, try int) (Tx, error) {
-	if loose {
-		return db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+// What went wrong, with the statement where it did. An error that is worth another try
+// starts with "!": none of the transaction was done.
+func (t *Talk) told(err error, at *Answer) error {
+	if t.ctx.Err() != nil {
+		return err
 	}
-	serializable := pgx.TxOptions{IsoLevel: pgx.Serializable}
-	if try < turnFrom {
-		return db.BeginTx(ctx, serializable)
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) {
+		t.unsure = true
+		return errors.New("!" + err.Error())
 	}
-	conn, err := db.Acquire(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// before the transaction, which sees the database as it is when it begins
-	if _, err = conn.Exec(ctx, "select pg_advisory_lock($1::int, 0)", turnClass); err == nil {
-		var tx pgx.Tx
-		if tx, err = conn.BeginTx(ctx, serializable); err == nil {
-			return &turn{tx, conn}, nil
+	switch pe.Code {
+	case "40001", "40P01":
+		if !t.loose {
+			t.met(pe, at)
+		}
+		return errors.New("!" + pe.Message)
+	case "23505", "23P01":
+		// It may be of one that ended after this began, whose row this one could not see when
+		// it looked. The next try sees it; and if there it is as well, it is an error.
+		if !t.again && (!t.loose || at != nil && at.once) {
+			t.again = true
+			return errors.New("!" + pe.Message)
+		}
+	case "22012":
+		if at != nil && at.must {
+			return errors.New("?" + pe.Message)
+		}
+	case "0A000":
+		// a table changed after the statement was prepared
+		if at != nil && strings.HasPrefix(pe.Message, "cached plan") {
+			delete(t.known.names, at.sql)
+			return errors.New("!" + pe.Message)
 		}
 	}
-	leave(conn)
-	return nil, err
+	if away(err) {
+		return errors.New("!" + pe.Message)
+	}
+	what := pe.Message
+	if pe.ConstraintName != "" {
+		what += " (" + pe.ConstraintName + ")"
+	}
+	if at != nil {
+		what += "\nin: " + at.sql[:min(len(at.sql), 600)]
+	}
+	return errors.New(what)
 }
 
-const (
-	turnClass = 7165
-	turnFrom  = 3
-)
-
-// The transaction of one that has the turn, which it gives when it ends.
-type turn struct {
-	pgx.Tx
-	conn *pgxpool.Conn
+// It met another: at a row that both wrote, or in what one read and the other wrote. If
+// it is known at which row, there is a line for it from now on.
+func (t *Talk) met(pe *pgconn.PgError, at *Answer) {
+	if at != nil && strings.Contains(pe.Message, "concurrent") {
+		if key := rowOf(at.sql, at.args); key != "" {
+			t.want = key
+			t.base.turns.heat(key)
+			return
+		}
+	}
+	if key := t.base.turns.common(t.about); key != "" && !slices.Contains(t.keys, key) {
+		t.want = key
+		t.base.turns.heat(key)
+	}
 }
 
-func (t *turn) Commit(ctx context.Context) error {
-	defer leave(t.conn)
-	return t.Tx.Commit(ctx)
+// Whether all it has done is to read, with no transaction for it.
+func (t *Talk) onlyReads() bool {
+	return t.loose && !t.begun && !slices.ContainsFunc(t.todo, func(a *Answer) bool { return !a.pure })
 }
 
-func (t *turn) Rollback(ctx context.Context) error {
-	defer leave(t.conn)
-	return t.Tx.Rollback(ctx)
+// Commit sends what is left with the end, waits for all, and says what went wrong with
+// any of them. After an error it has to be told to End, or to Begin again.
+func Commit(t Tx) error {
+	switch {
+	case t.failed != nil:
+	case t.conn == nil && len(t.todo) == 0: // it did nothing
+	case t.onlyReads() && len(t.todo) == 0:
+	case t.loose && !t.begun:
+		// what goes at once needs no begin nor commit
+		t.flush(true)
+		for len(t.sent) > 0 && t.failed == nil {
+			t.read()
+		}
+		if t.failed == nil {
+			if _, err := t.pipe.GetResults(); err != nil {
+				t.fail(t.told(err, nil))
+			}
+		}
+		t.lost()
+	default:
+		t.todo = append(t.todo, &Answer{sql: "commit"})
+		t.flush(true)
+		for len(t.sent) > 0 && t.failed == nil {
+			t.read()
+		}
+		if t.failed == nil {
+			t.known.index = t.index()
+			t.begun = false
+		}
+		t.lost()
+	}
+	if t.failed != nil {
+		return t.failed
+	}
+	End(t)
+	return nil
 }
 
-// Postgres takes the turn from who loses the connection, so if it cannot be given
-// the connection is closed.
-func leave(conn *pgxpool.Conn) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if _, err := conn.Exec(ctx, "select pg_advisory_unlock_all()"); err != nil {
-		_ = conn.Conn().Close(ctx)
+// What was sent with the end and had no answer may have been done. One that only read is
+// tried again, and one with a key too: it looks first.
+func (t *Talk) lost() {
+	t.again = t.again || t.unsure && t.once
+	if t.failed != nil && t.conn != nil && t.unsure && t.wrote && !t.once {
+		t.failed = fmt.Errorf("the connection was lost while the transaction ended, and it may have been done or not: %s", strings.TrimPrefix(t.failed.Error(), "!"))
+	}
+}
+
+// Refuse ends one that refuses. If it wrote it is undone. If it only read, it ends as the
+// others: what it read is only sure if Postgres says so.
+func Refuse(t Tx) error {
+	if !t.loose && !t.wrote && t.conn != nil && t.failed == nil {
+		t.todo = nil
+		return Commit(t)
+	}
+	End(t)
+	return nil
+}
+
+// End leaves the transaction: what was not committed is undone. Its turns are given.
+func End(t Tx) {
+	t.undo()
+	t.giveTurns()
+}
+
+// Pause undoes it, and waits a little before it is tried again: longer each time, and never
+// the same for two that met. One that goes to a line waits there. It keeps its turns.
+func Pause(t Tx) {
+	t.undo()
+	if t.want == "" && !t.again {
+		time.Sleep(time.Duration(rand.Int64N(int64(min(t.try, 10)) * int64(2*time.Millisecond))))
+	}
+}
+
+func (t *Talk) undo() {
+	t.todo = nil
+	if t.conn == nil {
+		return
+	}
+	for len(t.sent) > 0 && t.failed == nil { // to know what is prepared
+		t.read()
+	}
+	if t.begun {
+		t.pipe.SendPipelineSync()
+		t.pipe.SendQueryParams("rollback", nil, nil, nil, nil)
+	}
+	if t.begun || t.failed != nil {
+		t.pipe.SendPipelineSync()
+		_ = t.pipe.Flush()
+	}
+	conn := t.conn
+	t.conn = nil
+	if err := t.pipe.Close(); err != nil && !isPg(err) {
+		_ = conn.Conn().Close(context.Background())
+	}
+	if t.all {
+		// Postgres takes the turn from who loses the connection, so if it cannot be given
+		// the connection is closed
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(ctx, "select pg_advisory_unlock_all()"); err != nil {
+			_ = conn.Conn().Close(ctx)
+		}
 	}
 	conn.Release()
 }
 
-// An error that is worth another try starts with "!".
-func told(err error) error {
+func isPg(err error) bool {
 	var pe *pgconn.PgError
-	if errors.As(err, &pe) {
-		switch pe.Code {
-		case "40001", "40P01":
-			return errors.New("!" + pe.Message)
-		case "0A000":
-			// a table changed after the statement was prepared; pgx has forgotten it by now
-			if strings.HasPrefix(pe.Message, "cached plan") {
-				return errors.New("!" + pe.Message)
-			}
-		}
-		if pe.ConstraintName != "" {
-			return errors.New(pe.Message + " (" + pe.ConstraintName + ")")
-		}
-	}
-	return err
-}
-
-func Commit(ctx context.Context, tx Tx) error {
-	conn := tx.Conn()
-	err := tx.Commit(ctx)
-	if lost(ctx, conn, err) {
-		return fmt.Errorf("the connection was lost while the transaction ended, and it may have been done or not: %w", err)
-	}
-	return told(err)
-}
-
-// The connection was lost, with nothing said by Postgres.
-func lost(ctx context.Context, conn *pgx.Conn, err error) bool {
-	var pe *pgconn.PgError
-	return err != nil && ctx.Err() == nil && !errors.As(err, &pe) && conn.IsClosed()
-}
-
-func Rollback(tx Tx) { _ = tx.Rollback(context.Background()) }
-
-// Wait is a little longer each time, and never the same for two that collide.
-func Wait(try int) {
-	time.Sleep(time.Duration(rand.Int64N(int64(min(try, 10)) * int64(4*time.Millisecond))))
-}
-
-// Run gives the rows, each value "=" and its text, or "" for NULL. A statement is
-// prepared the first time that a connection has it, so Postgres reads it once.
-func Run(ctx context.Context, tx Tx, sql string, args []string) ([][]string, error) {
-	params := make([]any, len(args)+1)
-	params[0] = pgx.QueryResultFormats{pgx.TextFormatCode}
-	for i, a := range args {
-		if strings.HasPrefix(a, "=") {
-			params[i+1] = a[1:]
-		}
-	}
-	res, err := tx.Query(ctx, sql, params...)
-	rows := [][]string{}
-	if err == nil {
-		for res.Next() {
-			values := res.RawValues()
-			row := make([]string, len(values))
-			for j, v := range values {
-				if v != nil {
-					row[j] = "=" + string(v)
-				}
-			}
-			rows = append(rows, row)
-		}
-		err = res.Err()
-	}
-	if lost(ctx, tx.Conn(), err) {
-		return nil, errors.New("!" + err.Error()) // none of the transaction was done
-	}
-	if err != nil {
-		return nil, told(err)
-	}
-	return rows, nil
+	return errors.As(err, &pe)
 }

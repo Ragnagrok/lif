@@ -1,16 +1,30 @@
 -- Queries and transactions with types, over Postgres. The tables come of the
 -- migrations (Lif.Migration), by the module that Lif.Schema writes.
-module Lif.Sql where
+module Lif.Sql
+  ( DB, connect, close
+    -- transactions
+  , Tx, transaction, loosely, always, refuse, refuseWhen, attempt, refusing, broken, moment, once
+    -- what there is in the tables
+  , Query, Named, from, Joined, leftJoin, joined, missing, where_, whenJust_, groupBy_, ascending, descending, page, exists, sub
+  , Row, col, refine, tagged, kept, select, selectOne, selectOr
+    -- and changing it
+  , insert, insertAll, insertGet, Change, (.=), update, delete
+    -- expressions
+  , Expr, val, tag, given, (.==), (./=), (.>=), (.>), (.<=), (.<), (.&&), (.||), (.-), (.+)
+  , not_, isNull, isThere, some, orElse, oneOf, contains, lower, dayIn, secondsBetween
+  , countAll, countOf, sumOf, totalOf, latest, earliest, only
+    -- what has no word here
+  , sql, Piece (T, P)
+    -- for the values of an application, and for what Lif.Schema writes
+  , SqlType (..), Cast (..), Table (..), Fresh (..), theTable, named, to, Assigned
+  ) where
 
-import Control.Concurrent.Context (Context, currentContext)
-import Data.Char (isAlphaNum)
 import Data.Json (FromJson, Json, ToJson, decode, encode)
-import qualified Data.Map as Map
 import qualified Data.String as S
 import Data.Time (Time, format, parse, utc)
 import qualified Data.Vector as V
-import Data.Vector (Vector)
 import Lif.Money (Money, amount, parseAmount)
+import Lif.Talk
 
 -- Values --------------------------------------------------------------
 
@@ -74,22 +88,20 @@ instance SqlType a => SqlType (Maybe a) where
 
 -- Expressions ---------------------------------------------------------
 
-data Piece = T String | P String
-
-newtype Expr a = Expr [Piece]
+newtype Expr a = Expr Piece
 
 val :: SqlType a => a -> Expr a
-val x = Expr [P (put x), T (castOf x)]
+val x = Expr (Typed (put x) (castOf x))
 
 -- A constructor with no fields, kept as its name in a text.
 tag :: Show a => a -> Expr String
 tag = val . show
 
 binary :: String -> Expr a -> Expr b -> Expr c
-binary o (Expr a) (Expr b) = Expr ([T "("] ++ a ++ [T o] ++ b ++ [T ")"])
+binary o (Expr a) (Expr b) = Expr (T "(" <> a <> T o <> b <> T ")")
 
 function :: String -> Expr a -> Expr b
-function f (Expr a) = Expr ([T (f ++ "(")] ++ a ++ [T ")"])
+function f (Expr a) = Expr (T (f ++ "(") <> a <> T ")")
 
 infix 4 .==, ./=, .>=, .>, .<=, .<
 infixr 3 .&&
@@ -116,58 +128,59 @@ not_ :: Expr Bool -> Expr Bool
 not_ = function "not "
 
 isNull, isThere :: Expr (Maybe a) -> Expr Bool
-isNull (Expr e) = Expr ([T "("] ++ e ++ [T " is null)"])
-isThere (Expr e) = Expr ([T "("] ++ e ++ [T " is not null)"])
+isNull (Expr e) = Expr (T "(" <> e <> T " is null)")
+isThere (Expr e) = Expr (T "(" <> e <> T " is not null)")
 
 -- One that may not be there, compared with one that is: no NULL is equal.
 some :: Expr a -> Expr (Maybe a)
 some (Expr e) = Expr e
 
 orElse :: Expr (Maybe a) -> Expr a -> Expr a
-orElse (Expr a) (Expr b) = Expr ([T "coalesce("] ++ a ++ [T ", "] ++ b ++ [T ")"])
+orElse (Expr a) (Expr b) = Expr (T "coalesce(" <> a <> T ", " <> b <> T ")")
 
 oneOf :: SqlType a => Expr a -> [a] -> Expr Bool
-oneOf _ [] = Expr [T "false"]
-oneOf (Expr e) xs = Expr ([T "("] ++ e ++ [T " in ("] ++ commas [p | x <- xs, let Expr p = val x] ++ [T "))"])
+oneOf _ [] = Expr (T "false")
+oneOf (Expr e) xs = Expr (T "(" <> e <> T " in (" <> commas [p | x <- xs, let Expr p = val x] <> T "))")
 
 -- A text that has another inside, whatever its capitals.
 contains :: Expr String -> String -> Expr Bool
-contains (Expr e) s = Expr ([T "(position(lower("] ++ [P ("=" ++ s)] ++ [T "::text) in lower("] ++ e ++ [T ")) > 0)"])
+contains (Expr e) s = Expr (T "(position(lower(" <> Typed ("=" ++ s) "::text" <> T ") in lower(" <> e <> T ")) > 0)")
 
 lower :: Expr String -> Expr String
 lower = function "lower"
 
 -- 2026-12-28, where it was that day.
 dayIn :: String -> Expr Time -> Expr String
-dayIn zone (Expr t) = Expr ([T "to_char("] ++ t ++ [T " at time zone ", P ("=" ++ zone), T "::text, 'YYYY-MM-DD')"])
+dayIn zone (Expr t) = Expr (T "to_char(" <> t <> T " at time zone " <> Typed ("=" ++ zone) "::text" <> T ", 'YYYY-MM-DD')")
 
 secondsBetween :: Expr Time -> Expr Time -> Expr Int
-secondsBetween (Expr a) (Expr b) = Expr ([T "extract(epoch from "] ++ b ++ [T " - "] ++ a ++ [T ")::bigint"])
+secondsBetween (Expr a) (Expr b) = Expr (T "extract(epoch from " <> b <> T " - " <> a <> T ")::bigint")
 
 -- Of many rows, for a query that groups them or is of them all.
 countAll :: Expr Int
-countAll = Expr [T "count(*)"]
+countAll = Expr (OfRows (T "count(*)"))
 
 countOf :: Expr a -> Expr Int
-countOf (Expr e) = Expr ([T "count(distinct "] ++ e ++ [T ")"])
+countOf (Expr e) = Expr (OfRows (T "count(distinct " <> e <> T ")"))
 
 sumOf :: Expr Int -> Expr Int
-sumOf (Expr e) = Expr ([T "coalesce(sum("] ++ e ++ [T "), 0)::bigint"])
+sumOf (Expr e) = Expr (T "coalesce(" <> OfRows (T "sum(" <> e <> T ")") <> T ", 0)::bigint")
 
 totalOf :: Expr Money -> Expr Money
-totalOf (Expr e) = Expr ([T "coalesce(sum("] ++ e ++ [T "), 0)::numeric(20,4)"])
+totalOf (Expr e) = Expr (T "coalesce(" <> OfRows (T "sum(" <> e <> T ")") <> T ", 0)::numeric(20,4)")
 
 latest, earliest :: Expr a -> Expr (Maybe a)
-latest = function "max"
-earliest = function "min"
+latest (Expr e) = Expr (OfRows (T "max(" <> e <> T ")"))
+earliest (Expr e) = Expr (OfRows (T "min(" <> e <> T ")"))
 
--- One of those above, only of the rows for which something holds.
+-- What is made of those above, only of the rows for which something holds.
 only :: Expr a -> Expr Bool -> Expr a
-only (Expr e) (Expr c) = Expr $ case e of
-  T "coalesce(sum(" : more -> [T "coalesce(sum("] ++ takeWhile (not . isEnd) more ++ [T ") filter (where "] ++ c ++ [T ")"] ++ [T (S.drop 1 end) | T end <- dropWhile (not . isEnd) more]
-  _ -> e ++ [T " filter (where "] ++ c ++ [T ")"]
+only (Expr e) (Expr c) = Expr (go e)
   where
-    isEnd = \case { T t -> S.isPrefixOf "), 0)::" t; _ -> False }
+    go = \case
+      OfRows p -> OfRows (p <> T " filter (where " <> c <> T ")")
+      Beside a b -> Beside (go a) (go b)
+      p -> p
 
 -- Tables: Lif.Schema writes the instances, from the database -----------
 
@@ -183,10 +196,10 @@ theTable :: Table t => Named t
 theTable = Named (columnsOf "")
 
 -- A column and what it is given.
-data Assigned = Assigned String [Piece]
+data Assigned = Assigned String Piece
 
 named :: String -> String -> Expr a
-named prefix name = Expr [T (prefix ++ name)]
+named prefix name = Expr (T (prefix ++ name))
 
 to :: String -> Expr a -> Assigned
 to name (Expr ps) = Assigned name ps
@@ -196,12 +209,12 @@ class Fresh a where
   fresh :: Expr a
 
 given :: Expr a
-given = Expr [T "default"]
+given = Expr (T "default")
 
 -- Queries -------------------------------------------------------------
 
 data Parts = Parts
-  { froms :: [[Piece]], wheres :: [[Piece]], groups :: [[Piece]], orders :: [[Piece]], lasts :: [Piece], tables :: Int }
+  { froms :: Piece, wheres :: Piece, groups :: Piece, orders :: Piece, lasts :: Piece, tables :: Int }
 
 newtype Query a = Query (Parts -> (a, Parts))
 
@@ -214,12 +227,17 @@ instance Monad Query where
   Query q >>= f = Query (\s -> let { (a, s') = q s; Query r = f a } in r s')
 
 noParts :: Int -> Parts
-noParts n = Parts {froms = [], wheres = [], groups = [], orders = [], lasts = [], tables = n}
+noParts n = Parts {froms = NoText, wheres = NoText, groups = NoText, orders = NoText, lasts = NoText, tables = n}
 
 from :: Table t => Named t -> Query (t Expr)
 from (Named t) = Query $ \s ->
   let (row, alias) = aliased s
-   in (row, s {froms = s.froms ++ [T (if null s.froms then " from " else " cross join ") : [T (tableName t ++ " " ++ alias)]], tables = s.tables + 1})
+   in (row, s {froms = more s.froms " from " " cross join " (T (tableName t ++ " " ++ alias)), tables = s.tables + 1})
+
+-- One more part, after what goes before the first or between two.
+more :: Piece -> String -> String -> Piece -> Piece
+more NoText start _ p = T start <> p
+more ps _ between p = ps <> T between <> p
 
 aliased :: Table t => Parts -> (t Expr, String)
 aliased s = let alias = "t" ++ show s.tables in (columnsOf (alias ++ "."), alias)
@@ -231,57 +249,54 @@ leftJoin :: Table t => Named t -> (t Expr -> Expr Bool) -> Query (Joined t)
 leftJoin (Named t) on = Query $ \s ->
   let (row, alias) = aliased s
       Expr c = on row
-   in (Joined row alias, s {froms = s.froms ++ [[T (" left join " ++ tableName t ++ " " ++ alias ++ " on ")] ++ c], tables = s.tables + 1})
+   in (Joined row alias, s {froms = s.froms <> T (" left join " ++ tableName t ++ " " ++ alias ++ " on ") <> c, tables = s.tables + 1})
 
 joined :: Joined t -> (t Expr -> Row a) -> Row (Maybe a)
-joined (Joined t alias) reader = Row ([T ("(" ++ alias ++ " is distinct from null)")] : cs) $ \case
+joined (Joined t alias) reader = Row (T ("(" ++ alias ++ " is distinct from null)") : cs) $ \case
   "=t" : vs -> (\(a, rest) -> (Just a, rest)) <$> r vs
   _ : vs -> Just (Nothing, drop (length cs) vs)
   [] -> Nothing
   where Row cs r = reader t
 
 missing :: Joined t -> Expr Bool
-missing (Joined _ alias) = Expr [T ("(" ++ alias ++ " is not distinct from null)")]
+missing (Joined _ alias) = Expr (T ("(" ++ alias ++ " is not distinct from null)"))
 
 where_ :: Expr Bool -> Query ()
-where_ (Expr e) = Query (\s -> ((), s {wheres = s.wheres ++ [e]}))
+where_ (Expr e) = Query (\s -> ((), s {wheres = more s.wheres " where " " and " e}))
 
 -- A condition only when there is something to look for.
 whenJust_ :: Maybe a -> (a -> Expr Bool) -> Query ()
 whenJust_ m f = maybe (pure ()) (where_ . f) m
 
 groupBy_ :: Expr a -> Query ()
-groupBy_ (Expr e) = Query (\s -> ((), s {groups = s.groups ++ [e]}))
+groupBy_ (Expr e) = Query (\s -> ((), s {groups = more s.groups " group by " ", " e}))
 
 ascending, descending :: Expr a -> Query ()
-ascending (Expr e) = Query (\s -> ((), s {orders = s.orders ++ [e]}))
-descending (Expr e) = Query (\s -> ((), s {orders = s.orders ++ [e ++ [T " desc"]]}))
+ascending (Expr e) = Query (\s -> ((), s {orders = more s.orders " order by " ", " e}))
+descending (Expr e) = Query (\s -> ((), s {orders = more s.orders " order by " ", " (e <> T " desc")}))
 
 -- So many, after the first ones.
 page :: Int -> Int -> Query ()
-page size skip = Query (\s -> ((), s {lasts = [T (" limit " ++ show size ++ " offset " ++ show skip)]}))
+page size skip = Query (\s -> ((), s {lasts = T (" limit " ++ show size ++ " offset " ++ show skip)}))
 
 -- A query inside another, which may speak of its rows.
-wrapped :: ([Piece] -> [Piece]) -> Query (Expr a) -> Query (Expr b)
+wrapped :: (Piece -> Piece) -> Query (Expr a) -> Query (Expr b)
 wrapped wrap (Query q) = Query $ \s ->
   let (Expr e, inner) = q (noParts s.tables)
-   in (Expr (wrap ([T "select "] ++ e ++ tailOf inner)), s {tables = inner.tables})
+   in (Expr (wrap (T "select " <> e <> tailOf inner)), s {tables = inner.tables})
 
 exists :: Query () -> Query (Expr Bool)
-exists q = wrapped (\ps -> [T "exists ("] ++ ps ++ [T ")"]) (Expr [T "1"] <$ q)
+exists q = wrapped (\ps -> T "exists (" <> ps <> T ")") (Expr (T "1") <$ q)
 
 -- One value of it, as countAll or totalOf.
 sub :: Query (Expr a) -> Query (Expr a)
-sub = wrapped (\ps -> [T "("] ++ ps ++ [T ")"])
+sub = wrapped (\ps -> T "(" <> ps <> T ")")
 
-tailOf :: Parts -> [Piece]
-tailOf s = concat s.froms ++ clause " where " " and " s.wheres ++ clause " group by " ", " s.groups ++ clause " order by " ", " s.orders ++ s.lasts
-  where
-    clause _ _ [] = []
-    clause start between es = T start : separated [T between] es
+tailOf :: Parts -> Piece
+tailOf s = s.froms <> s.wheres <> s.groups <> s.orders <> s.lasts
 
 -- What is read of a row: its columns are known before anything runs.
-data Row a = Row [[Piece]] ([String] -> Maybe (a, [String]))
+data Row a = Row [Piece] ([String] -> Maybe (a, [String]))
 
 instance Functor Row where
   fmap f (Row cs r) = Row cs (\vs -> fmap (\(a, rest) -> (f a, rest)) (r vs))
@@ -314,128 +329,11 @@ kept e = refine (either (const Nothing) Just . decode . encode) (col e)
 
 -- Transactions: no IO gets in, so one can always be run again ---------
 
-foreign import go type "github.com/Ragnagrok/lif/pg.DB" DB
-foreign import go type "github.com/Ragnagrok/lif/pg.Tx" Conn
-foreign import go "github.com/Ragnagrok/lif/pg.Open" goOpen :: Context -> String -> IO (Either String DB)
-foreign import go "github.com/Ragnagrok/lif/pg.Begin" goBegin :: Context -> DB -> Bool -> Int -> IO (Either String Conn)
-foreign import go "github.com/Ragnagrok/lif/pg.Commit" goCommit :: Context -> Conn -> IO (Either String ())
-foreign import go "github.com/Ragnagrok/lif/pg.Rollback" goRollback :: Conn -> IO ()
-foreign import go "github.com/Ragnagrok/lif/pg.Wait" goWait :: Int -> IO ()
-foreign import go "github.com/Ragnagrok/lif/pg.Run" goRun :: Context -> Conn -> String -> Vector String -> IO (Either String (Vector (Vector String)))
-
-data Stop e = Refused e | Again | Broken String
-
-newtype Tx e a = Tx (Conn -> IO (Either (Stop e) a))
-
-instance Functor (Tx e) where
-  fmap f (Tx t) = Tx (\c -> fmap (fmap f) (t c))
-instance Applicative (Tx e) where
-  pure a = Tx (\_ -> pure (Right a))
-  Tx f <*> Tx t = Tx (\c -> f c >>= either (pure . Left) (\g -> fmap (fmap g) (t c)))
-instance Monad (Tx e) where
-  Tx t >>= f = Tx $ \c -> t c >>= \case
-    Left s -> pure (Left s)
-    Right a -> let Tx u = f a in u c
-
-broken :: String -> Tx e a
-broken why = Tx (\_ -> pure (Left (Broken why)))
-
--- Stops and undoes it all.
-refuse :: e -> Tx e a
-refuse e = Tx (\_ -> pure (Left (Refused e)))
-
-refuseWhen :: Bool -> e -> Tx e ()
-refuseWhen c e = if c then refuse e else pure ()
-
--- What a part gives or refuses. What it wrote before refusing stays.
-attempt :: Tx e a -> Tx f (Either e a)
-attempt (Tx t) = Tx $ \c -> t c >>= pure . \case
-  Right a -> Right (Right a)
-  Left (Refused e) -> Right (Left e)
-  Left Again -> Left Again
-  Left (Broken why) -> Left (Broken why)
-
--- What it refuses with, as another thing.
-refusing :: (e -> f) -> Tx e a -> Tx f a
-refusing f t = attempt t >>= either (refuse . f) pure
-
-foreign import go ".Close()" close :: DB -> IO ()
-
-connect :: String -> IO DB
-connect url = do
-  context <- currentContext
-  goOpen context url >>= either error pure
-
-transaction :: DB -> Tx e a -> IO (Either e a)
-transaction = running False 1
-
--- One that is not serializable, for a statement that is right alone: the
--- taking of a job, or a count that many change at once.
-loosely :: DB -> Tx e a -> IO (Either e a)
-loosely = running True 1
-
--- One that refuses nothing.
-always :: DB -> Tx () a -> IO a
-always db t = transaction db t >>= either (\_ -> error "it refused, and it could not") pure
-
-running :: Bool -> Int -> DB -> Tx e a -> IO (Either e a)
-running loose try db (Tx t) = do
-  context <- currentContext
-  conn <- goBegin context db loose try >>= either error pure
-  result <- t conn
-  ended <- case result of
-    Right a -> fmap (either (Left . failure) (\_ -> Right a)) (goCommit context conn)
-    Left s -> goRollback conn >> pure (Left s)
-  case ended of
-    Right a -> pure (Right a)
-    Left (Refused e) -> pure (Left e)
-    Left Again | try < 200 -> goWait try >> running loose (try + 1) db (Tx t)
-               | otherwise -> error "a transaction met others two hundred times"
-    Left (Broken why) -> error why
-
-failure :: String -> Stop e
-failure why = if S.isPrefixOf "!" why then Again else Broken why
-
--- The text, and its parameters. One that is there twice, with the same type, has
--- one number: an expression of group by has to be the one that is selected.
-render :: [Piece] -> (String, [String])
-render ps = (S.concat (reverse texts), reverse params)
-  where
-    (texts, params, _, _) = foldl step ([], [], 1 :: Int, Map.empty) (zip ps (drop 1 (map typeOf ps) ++ [""]))
-    step (ts, vs, n, seen) = \case
-      (T t, _) -> (t : ts, vs, n, seen)
-      (P v, "") -> (("$" ++ show n) : ts, v : vs, n + 1, seen)
-      (P v, t)  -> case Map.lookup (v, t) seen of
-         Just k -> (("$" ++ show k) : ts, vs, n, seen)
-         Nothing -> (("$" ++ show n) : ts, v : vs, n + 1, Map.insert (v, t) n seen)
-    typeOf = \case
-      T t | S.isPrefixOf "::" t -> S.takeWhile (\c -> isAlphaNum c || c == ':' || c == '_' || c == '[' || c == ']') t
-      _ -> ""
-
--- What has no word here. Each value is "=" and its text, or "" for NULL.
-sql :: [Piece] -> Tx e [[String]]
-sql ps = Tx $ \conn -> do
-  context <- currentContext
-  let (text, params) = render ps
-  either (Left . failure . why text) (Right . map V.toList . V.toList) <$> goRun context conn text (V.fromList params)
-  where why text e = if S.isPrefixOf "!" e then e else e ++ "\nin: " ++ S.take 600 text
-
-commas :: [[Piece]] -> [Piece]
-commas = separated [T ", "]
-
-separated :: [a] -> [[a]] -> [a]
-separated _ [] = []
-separated _ [x] = x
-separated s (x : xs) = x ++ s ++ separated s xs
-
 select :: Query (Row a) -> Tx e [a]
-select (Query q) = sql ([T "select "] ++ columns ++ tailOf s) >>= readRows r
+select (Query q) = reading r (saying True (T "select " <> columns <> tailOf s))
   where
     (Row cs r, s) = q (noParts 0)
-    columns = if null cs then [T "1"] else commas cs
-
-readRows :: ([String] -> Maybe (a, [String])) -> [[String]] -> Tx e [a]
-readRows r rows = maybe (broken "a row is not what its reader takes") pure (mapM (fmap fst . r) rows)
+    columns = if null cs then T "1" else commas cs
 
 -- The first, if there is one.
 selectOne :: Query (Row a) -> Tx e (Maybe a)
@@ -443,63 +341,85 @@ selectOne q = (\case { a : _ -> Just a; [] -> Nothing }) <$> select q
 
 -- The first, or a refusal.
 selectOr :: e -> Query (Row a) -> Tx e a
-selectOr e q = selectOne q >>= maybe (refuse e) pure
+selectOr e q = Tx (\conn -> further MayRefuse (maybe (Left (Refused e)) Right) <$> t conn)
+  where Tx t = selectOne q
 
 insert :: Table t => t Expr -> Tx e ()
-insert row = () <$ sql (inserting [row])
+insert row = () <$ sql [inserting [row]]
 
--- Many at once, a thousand in each statement.
+-- OfRows at once, a thousand in each statement.
 insertAll :: Table t => [t Expr] -> Tx e ()
 insertAll [] = pure ()
-insertAll rows = sql (inserting (take 1000 rows)) >> insertAll (drop 1000 rows)
+insertAll rows = sql [inserting (take 1000 rows)] >> insertAll (drop 1000 rows)
 
 -- insert, and something of the row that is made, as its id.
 insertGet :: Table t => t Expr -> (t Expr -> Row a) -> Tx e a
-insertGet row what = do
-  let Row cs r = what (columnsOf "")
-  sql (inserting [row] ++ [T " returning "] ++ commas cs) >>= readRows r >>= \case
-    [a] -> pure a
-    _ -> broken "an insert gave back no row"
+insertGet row what = Tx (\conn -> further MayBreak (\case { [a] -> Right a; _ -> Left (Broken "an insert gave back no row") }) <$> t conn)
+  where
+    Row cs r = what (columnsOf "")
+    Tx t = reading r (saying False (inserting [row] <> T " returning " <> commas cs))
 
-inserting :: Table t => [t Expr] -> [Piece]
+inserting :: Table t => [t Expr] -> Piece
 inserting rows = case rows of
-  [] -> []
-  row : _ -> [T ("insert into " ++ tableName row ++ " (" ++ S.intercalate ", " [n | Assigned n _ <- assigned row] ++ ") values ")]
-    ++ commas [[T "("] ++ commas [e | Assigned _ e <- assigned r] ++ [T ")"] | r <- rows]
+  [] -> NoText
+  row : _ -> T ("insert into " ++ tableName row ++ " (" ++ S.intercalate ", " [n | Assigned n _ <- assigned row] ++ ") values ")
+    <> commas [T "(" <> commas [e | Assigned _ e <- assigned r] <> T ")" | r <- rows]
 
-data Change = Change String [Piece]
+data Change = Change String Piece
 
 infix 2 .=
 (.=) :: Expr a -> Expr a -> Change
-Expr c .= Expr e = Change (S.concat [t | T t <- c]) e
+Expr c .= Expr e = Change (case c of { T t -> t; _ -> "" }) e
 
 -- How many rows it changed.
 update :: Table t => Named t -> (t Expr -> [Change]) -> (t Expr -> Expr Bool) -> Tx e Int
-update (Named row) changes which = length <$> sql ([T ("update " ++ tableName row ++ " set ")]
-    ++ commas [T (c ++ " = ") : e | Change c e <- changes row] ++ [T " where "] ++ cond ++ [T " returning 1"])
+update (Named row) changes which = counting (T ("update " ++ tableName row ++ " set ")
+    <> commas [T (c ++ " = ") <> e | Change c e <- changes row] <> T " where " <> cond <> T " returning 1")
   where Expr cond = which row
 
 delete :: Table t => Named t -> (t Expr -> Expr Bool) -> Tx e Int
-delete (Named row) which = length <$> sql ([T ("delete from " ++ tableName row ++ " where ")] ++ cond ++ [T " returning 1"])
+delete (Named row) which = counting (T ("delete from " ++ tableName row ++ " where ") <> cond <> T " returning 1")
   where Expr cond = which row
 
 -- The time of the transaction, the same all through it.
 moment :: Tx e Time
-moment = sql [T "select transaction_timestamp()"] >>= \case
-  [[t]] | Just time <- get t -> pure time
-  _ -> broken "Postgres did not say the time"
+moment = Tx $ \conn -> further MayBreak said <$> sent MayBreak (map V.toList . V.toList) goMoment conn
+  where
+    said = \case
+      [[t]] | Just time <- get t -> Right time
+      _ -> Left (Broken "Postgres did not say the time")
 
 -- The answer to a request that has a key, made once: who asks again gets the
 -- same one. The same key for another request is refused.
 once :: (FromJson a, ToJson a, ToJson request) => e -> String -> request -> Tx e a -> Tx e a
-once other key request action = do
-  let asked = encode request
-  before <- sql [T "select asked, answer from lif_once where key = ", P ("=" ++ key)]
+once other key request (Tx action) = Tx $ \conn -> do
+  again <- goAgain conn
+  -- Most are not asked again. So it is done, and at the end its key has to be new, or it is
+  -- undone and begins by looking; and if it refuses, which may be because of what itself did
+  -- then, it looks too.
+  before <- if again then looked <$> look conn else pure (Right Nothing)
   case before of
-    [[was, answer]]
-      | was /= "=" ++ asked -> refuse other
-      | Just json <- get answer, Right a <- decode json -> pure a
-    _ -> do
-      a <- action
-      _ <- sql [T "insert into lif_once (key, asked, answer) values (", P ("=" ++ key), T ", ", P ("=" ++ asked), T ", ", P ("=" ++ encode a), T ")"]
-      pure a
+    Left s -> pure (Stopped s)
+    Right (Just a) -> pure (Done a)
+    Right Nothing -> action conn >>= waited >>= \case
+      Right a -> do
+        text <- goNewText
+        write text (T "insert into lif_once (key, asked, answer) values (" <> P ("=" ++ key) <> T ", " <> P asked <> T ", " <> P ("=" ++ encode a) <> T ")")
+        answer <- goSendOnce conn text
+        pure (Sent Sure (either (Left . failure) (\_ -> Right a) <$> goAwait conn answer))
+      Left (Refused e) | not again -> look conn >>= \case
+        Left why -> pure (Stopped (failure why))
+        Right [] -> pure (Stopped (Refused e))
+        -- it was done: what this one wrote is not to stay
+        _ -> goDone conn >> pure (Stopped Again)
+      Left s -> pure (Stopped s)
+  where
+    asked = "=" ++ encode request
+    look conn = fmap (map V.toList . V.toList) <$> (saying True (T "select asked, answer from lif_once where key = " <> P ("=" ++ key)) conn >>= goAwait conn)
+    looked = \case
+      Left why -> Left (failure why)
+      Right [[was, answer]]
+        | was /= asked -> Left (Refused other)
+        | Just json <- get answer, Right a <- decode json -> Right (Just a)
+      Right [] -> Right Nothing
+      _ -> Left (Broken "the answer that was kept is of another type")
