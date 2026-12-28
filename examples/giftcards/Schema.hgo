@@ -238,6 +238,12 @@ data Exports f = Exports
   , fileId :: f (Maybe FilesId)
   , rows :: f Int
   , at :: f Time
+  , status :: f String
+  , format :: f String
+  , name :: f String
+  , about :: f String
+  , readyAt :: f (Maybe Time)
+  , downloadedAt :: f (Maybe Time)
   }
 
 exports :: Named Exports
@@ -245,8 +251,8 @@ exports = theTable
 
 instance Table Exports where
   tableName _ = "exports"
-  columnsOf p = Exports { id = named p "id", merchantId = named p "merchant_id", userId = named p "user_id", kind = named p "kind", since = named p "since", until = named p "until", lot = named p "lot", fileId = named p "file_id", rows = named p "rows", at = named p "at" }
-  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "user_id" r.userId, to "kind" r.kind, to "since" r.since, to "until" r.until, to "lot" r.lot, to "file_id" r.fileId, to "rows" r.rows, to "at" r.at]
+  columnsOf p = Exports { id = named p "id", merchantId = named p "merchant_id", userId = named p "user_id", kind = named p "kind", since = named p "since", until = named p "until", lot = named p "lot", fileId = named p "file_id", rows = named p "rows", at = named p "at", status = named p "status", format = named p "format", name = named p "name", about = named p "about", readyAt = named p "ready_at", downloadedAt = named p "downloaded_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "user_id" r.userId, to "kind" r.kind, to "since" r.since, to "until" r.until, to "lot" r.lot, to "file_id" r.fileId, to "rows" r.rows, to "at" r.at, to "status" r.status, to "format" r.format, to "name" r.name, to "about" r.about, to "ready_at" r.readyAt, to "downloaded_at" r.downloadedAt]
 
 newtype FilesId = FilesId Int
   deriving (Eq, Ord, Show)
@@ -319,6 +325,36 @@ instance Table Letters where
   columnsOf p = Letters { id = named p "id", merchantId = named p "merchant_id", address = named p "address", subject = named p "subject", body = named p "body", private = named p "private", at = named p "at" }
   assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "address" r.address, to "subject" r.subject, to "body" r.body, to "private" r.private, to "at" r.at]
 
+newtype LoadsId = LoadsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh LoadsId where
+  fresh = given
+
+data Loads f = Loads
+  { id :: f LoadsId
+  , merchantId :: f MerchantsId
+  , userId :: f UsersId
+  , productId :: f ProductsId
+  , lotId :: f (Maybe LotsId)
+  , name :: f String
+  , status :: f String
+  , seen :: f Json
+  , codes :: f Json
+  , atCode :: f Int
+  , skipped :: f Int
+  , at :: f Time
+  }
+
+loads :: Named Loads
+loads = theTable
+
+instance Table Loads where
+  tableName _ = "loads"
+  columnsOf p = Loads { id = named p "id", merchantId = named p "merchant_id", userId = named p "user_id", productId = named p "product_id", lotId = named p "lot_id", name = named p "name", status = named p "status", seen = named p "seen", codes = named p "codes", atCode = named p "at_code", skipped = named p "skipped", at = named p "at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "user_id" r.userId, to "product_id" r.productId, to "lot_id" r.lotId, to "name" r.name, to "status" r.status, to "seen" r.seen, to "codes" r.codes, to "at_code" r.atCode, to "skipped" r.skipped, to "at" r.at]
+
 newtype LotsId = LotsId Int
   deriving (Eq, Ord, Show)
   deriving newtype (FromJson, ToJson, SqlType)
@@ -348,6 +384,8 @@ data Lots f = Lots
   , warned :: f Bool
   , downloadedAt :: f (Maybe Time)
   , createdAt :: f Time
+  , closedBy :: f String
+  , closedAt :: f (Maybe Time)
   }
 
 lots :: Named Lots
@@ -355,8 +393,8 @@ lots = theTable
 
 instance Table Lots where
   tableName _ = "lots"
-  columnsOf p = Lots { id = named p "id", productId = named p "product_id", kind = named p "kind", place = named p "place", units = named p "units", budget = named p "budget", shared = named p "shared", made = named p "made", sold = named p "sold", spent = named p "spent", expiryKind = named p "expiry_kind", expiryDays = named p "expiry_days", expiresAt = named p "expires_at", sellUntil = named p "sell_until", status = named p "status", replaces = named p "replaces", note = named p "note", coupons = named p "coupons", warned = named p "warned", downloadedAt = named p "downloaded_at", createdAt = named p "created_at" }
-  assigned r = [to "id" r.id, to "product_id" r.productId, to "kind" r.kind, to "place" r.place, to "units" r.units, to "budget" r.budget, to "shared" r.shared, to "made" r.made, to "sold" r.sold, to "spent" r.spent, to "expiry_kind" r.expiryKind, to "expiry_days" r.expiryDays, to "expires_at" r.expiresAt, to "sell_until" r.sellUntil, to "status" r.status, to "replaces" r.replaces, to "note" r.note, to "coupons" r.coupons, to "warned" r.warned, to "downloaded_at" r.downloadedAt, to "created_at" r.createdAt]
+  columnsOf p = Lots { id = named p "id", productId = named p "product_id", kind = named p "kind", place = named p "place", units = named p "units", budget = named p "budget", shared = named p "shared", made = named p "made", sold = named p "sold", spent = named p "spent", expiryKind = named p "expiry_kind", expiryDays = named p "expiry_days", expiresAt = named p "expires_at", sellUntil = named p "sell_until", status = named p "status", replaces = named p "replaces", note = named p "note", coupons = named p "coupons", warned = named p "warned", downloadedAt = named p "downloaded_at", createdAt = named p "created_at", closedBy = named p "closed_by", closedAt = named p "closed_at" }
+  assigned r = [to "id" r.id, to "product_id" r.productId, to "kind" r.kind, to "place" r.place, to "units" r.units, to "budget" r.budget, to "shared" r.shared, to "made" r.made, to "sold" r.sold, to "spent" r.spent, to "expiry_kind" r.expiryKind, to "expiry_days" r.expiryDays, to "expires_at" r.expiresAt, to "sell_until" r.sellUntil, to "status" r.status, to "replaces" r.replaces, to "note" r.note, to "coupons" r.coupons, to "warned" r.warned, to "downloaded_at" r.downloadedAt, to "created_at" r.createdAt, to "closed_by" r.closedBy, to "closed_at" r.closedAt]
 
 data MemberBranches f = MemberBranches
   { memberId :: f MembersId

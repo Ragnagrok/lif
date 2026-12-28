@@ -12,5 +12,6 @@ import (
 	_ "github.com/Ragnagrok/lif/pdf"
 	_ "github.com/Ragnagrok/lif/pg"
 	_ "github.com/Ragnagrok/lif/safe"
+	_ "github.com/Ragnagrok/lif/sheet"
 	_ "github.com/Ragnagrok/vef/dom"
 )

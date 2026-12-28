@@ -147,6 +147,7 @@ me who = do
   merchant <- forM who.seat $ \s -> do
     kinds <- sells s.merchant
     all' <- branchNames s.merchant
+    lands <- offersIn s.merchant
     now <- moment
     (note', keysOn, asksOn, invite, hadKeys) <- fmap (fromMaybe ("", False, False, "", False)) $ selectOne $ do
        m <- from merchants
@@ -157,7 +158,7 @@ me who = do
     shop <- selectOne (do { x <- from shops; where_ (x.merchantId .== val s.merchant .&& x.connected); pure (col x.name) })
     let MerchantsId n = s.merchant
     pure (Here' {id = n, name = s.store, role = s.role, kinds, country = s.country, currency = s.currency, zone = s.zone, status = s.status, statusNote = note'
-      , keysOn = keysOn || hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, invite})
+      , keysOn = keysOn || hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', lands, mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, hour = hourOf s.country s.zone now, invite})
   confirmed <- maybe (pure who.confirmed) (\s -> fromMaybe True <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.confirmed) })) who.seat
   pure (Me {name = who.name, email = who.email, lang = who.lang, closed, staff = who.staff, confirmed, merchant, others})
 

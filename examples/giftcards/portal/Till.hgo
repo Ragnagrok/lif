@@ -33,7 +33,7 @@ start env url = let m = fresh (formOf [("branch", mineOnly), ("code", param "cod
   where mineOnly = case branchesOf env of { [b] -> show b.id; _ -> "" }
 
 -- Those one may be in.
-branchesOf :: Env -> [Named']
+branchesOf :: Env -> [Spot]
 branchesOf env = [b | b <- env.seat.branches, null env.seat.mine || b.id `elem` env.seat.mine]
 
 fresh :: Form -> Model

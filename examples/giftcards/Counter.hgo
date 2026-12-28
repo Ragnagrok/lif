@@ -1,13 +1,14 @@
 -- The counter: a code is tried, whoever has it is verified if it asks for
 -- that, and it is redeemed. The page and the API of others are this same one.
 module Counter
-  ( clean, report, tryCode, verify, confirm, tryMany, confirmOne, redemptionsWhere, howMany, Which (..), anyOf, asked, reportsOf, refusalOf, formatted, forgetPeople
+  ( clean, spelt, report, tryCode, verify, confirm, tryMany, confirmOne, redemptionsWhere, howMany, Which (..), anyOf, asked, reportsOf, refusalOf, formatted, forgetPeople
   ) where
 
 import Access
 import Api
-import Catalog (fromJson', readOffer)
+import Catalog (apart, fromJson', readOffer)
 import Control.Monad
+import Data.Char (isAlphaNum)
 import Data.Json (Json)
 import qualified Data.Json as Json
 
@@ -27,6 +28,10 @@ import Words (refusalText)
 clean :: String -> String
 clean = S.toLower . S.strip
 
+-- One that was made here, as AB12-CD34-EF56, may be written without its lines.
+spelt :: Expr String -> String -> Expr Bool
+spelt value code = oneOf (lower value) (clean code : [S.toLower (apart (clean code)) | S.length (clean code) == 12, S.all isAlphaNum (clean code)])
+
 -- A code with all that decides whether it is redeemed.
 data Item = Item
   { id :: CodesId, value :: String, merchant :: MerchantsId, store :: String, status :: CodeStatus, balance :: Maybe Money, amount :: Maybe Money, expires, used :: Maybe Time
@@ -38,7 +43,7 @@ item code = selectOne $ do
   l <- from lots
   p <- from products
   m <- from merchants
-  where_ (lower c.value .== val (clean code) .&& l.id .== c.lotId .&& p.id .== l.productId .&& m.id .== c.merchantId)
+  where_ (spelt c.value code .&& l.id .== c.lotId .&& p.id .== l.productId .&& m.id .== c.merchantId)
   pure (Item <$> col c.id <*> col c.value <*> col c.merchantId <*> col m.name <*> tagged c.status <*> col c.balance <*> col c.amount <*> col c.expiresAt <*> col c.usedAt
     <*> maybeAsks c.asks <*> col c.person <*> col c.wrong <*> col c.lockedUntil <*> col c.verifiedUntil <*> col c.verifiedFor <*> col p.id <*> col p.name <*> readOffer p <*> col p.currency <*> tagged l.place)
   where maybeAsks e = refine (maybe (Just Nothing) (fmap Just . fromJson')) (col e)

@@ -392,6 +392,36 @@ migrations =
       add "users" (nullable (string "invitation")) -- to the platform's own staff
       add "api_keys" (nullable (timestamp "ends_at"))
       statement "alter table payouts drop column overdue_told" -- what is late is told each morning
+  , migration "2026_12_29_sheets_products" $ do
+      nowOneOf "lots" "status" [Filling, Selling, SoldOut, Over, Annulled, Replaced]
+      add "lots" $ do
+        column "closed_by" "text" " default ''" -- who annulled it
+        nullable (timestamp "closed_at")
+      -- a sheet with codes of one's own: what it has is seen before, and is loaded by parts
+      create "loads" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        foreignId "user_id" "users"
+        foreignId "product_id" "products"
+        nullable (foreignId "lot_id" "lots")
+        string "name"
+        oneOfThese "status" [Previewed, Loading, Loaded]
+        json "seen" -- what the page shows of it
+        json "codes" -- those that serve
+        integer "at_code" -- how many of them were seen to
+        integer "skipped" -- since somebody else took them meanwhile
+        timestamp "at"
+      index "loads" ["product_id"]
+      add "exports" $ do
+        column "status" "text" " default 'Ready'"
+        column "format" "text" " default 'Csv'"
+        column "name" "text" " default ''"
+        column "about" "text" " default ''" -- of which product and lot
+        nullable (timestamp "ready_at")
+        nullable (timestamp "downloaded_at")
+      add "exports" $ do
+        among "status" [InLine, Making, Ready, Gone]
+        among "format" [Excel, Csv]
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

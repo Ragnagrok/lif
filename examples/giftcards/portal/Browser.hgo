@@ -1,0 +1,21 @@
+-- What is asked of the browser that Vef has no word for.
+module Browser (copy, download, remember, remembered, forget, holding, square) where
+
+-- Puts a text where Ctrl+V takes it from.
+foreign import go "example.com/giftcards/browser.Copy" copy :: String -> IO (Either String ())
+
+-- A file of the server, which goes to the computer with the page still there.
+foreign import go "example.com/giftcards/browser.Download" download :: String -> IO ()
+
+-- Something that is kept while this tab is open, under a name, and "" is nothing.
+foreign import go "example.com/giftcards/browser.Remember" remember :: String -> String -> IO ()
+
+foreign import go "example.com/giftcards/browser.Remembered" remembered :: String -> IO String
+
+foreign import go "example.com/giftcards/browser.Forget" forget :: IO ()
+
+-- Whether leaving would lose what is written: then the browser asks before.
+foreign import go "example.com/giftcards/browser.Holding" holding :: Bool -> IO ()
+
+-- The middle of an image, as wide as it is high, of so many pixels at most.
+foreign import go "example.com/giftcards/browser.Square" square :: String -> Int -> IO (Either String String)

@@ -81,8 +81,8 @@ trial at = do
   r <- calling staff' staff.clients (Search {text = "aurora", which = "", page = 0})
   ok "who runs it sees the merchants" (case r of { Right cs -> map (.name) cs.rows == ["Café Aurora"]; _ -> False })
   -- files
-  r <- calling ana portal.exports ()
-  let sheet = case r of { Right (x : _) | Just f <- x.file -> "/archivos/" ++ show f; _ -> "/archivos/0" }
+  r <- calling ana portal.exports (Nothing, 0)
+  let sheet = case r of { Right (Listed {rows = x : _}) | Just f <- x.file -> "/archivos/" ++ show f; _ -> "/archivos/0" }
   a <- ask ana "GET" sheet ""
   ok "a sheet has its heading and is downloaded" (a.status == 200 && S.isInfixOf "Número;Fecha;Código" a.body && maybe False (S.isPrefixOf "attachment") (header "Content-Disposition" a))
   b <- ask carla "GET" sheet ""

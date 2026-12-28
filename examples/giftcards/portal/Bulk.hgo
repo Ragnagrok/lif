@@ -33,7 +33,7 @@ data Msg
 start :: Env -> (Model, [Cmd Msg])
 start env = (Model {form = formOf [("branch", case branches env of { [b] -> show b.id; _ -> "" })], seen = [], waiting = [], key = "", results = [], count = 0, stopped = ""}, [focus "codes"])
 
-branches :: Env -> [Named']
+branches :: Env -> [Spot]
 branches env = [b | b <- env.seat.branches, null env.seat.mine || b.id `elem` env.seat.mine]
 
 codesOf :: String -> [String]

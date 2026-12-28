@@ -1,0 +1,138 @@
+module SheetsTest (whatASheetHas, aSheetIsLoadedByParts, whatIsTakenMeanwhileIsLeftOut, aPreviewLastsADay, aSheetIsMadeAndGone, whoMayDownloadCodes, whatIsLeft) where
+
+import Access
+import Api
+import Catalog
+import Control.Monad
+import Data.Encoding (base64Encode)
+import qualified Data.Set as Set
+import qualified Data.String as S
+import Domain
+import Exports
+import qualified Loads
+import Lif.Money
+import Lif.Queue
+import Lif.Sheet (Cell (..))
+import Lif.Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Schema
+import Test.QuickCheck
+
+upload :: [String] -> Upload
+upload rows = Upload {name = "codigos.csv", type_ = "text/csv", content = base64Encode (unlines rows), width = 0}
+
+whatASheetHas :: Property
+whatASheetHas = (seen, good) === (Seen {load = 0, column = "B", title = "Código", others = True, good = 2, some = ["REGALO1", "otro_2"], signs = 1
+    , bad = [(TooShort, 1, [(4, "abc")]), (OtherSigns, 1, [(5, "con espacio")]), (Doubled, 1, [(7, "regalo1")]), (InUse, 1, [(8, "USADO")])]}, ["REGALO1", "otro_2"])
+  where (seen, good) = Loads.look (Set.fromList ["usado"]) [[], ["Monto", "Código"], ["100", " REGALO1 "], ["1", "abc"], ["2", "con espacio"], ["3", "otro_2"], ["4", "regalo1"], ["5", "USADO"], ["6"]]
+
+start' :: DB -> Seat -> Int -> [String] -> IO Seen
+start' db s product rows = do
+  seen <- does db (Loads.preview set s (product, upload rows))
+  does db (Loads.startLoad s (StartLoad {load = seen.load, when = Days 30, sellUntil = "", coupons = ""}))
+  pure seen
+
+discount :: Product
+discount = plainProduct "Un café" (Percent 20 "")
+
+-- The worker dies in the middle, wherever it is, and no code is there twice nor lacks.
+aSheetIsLoadedByParts :: Property
+aSheetIsLoadedByParts = survives migrations $ \db go -> do
+  (s, _) <- merchant db
+  i <- does db (saveProduct s discount)
+  _ <- start' db s i ("Código" : ["CODE" ++ show n | n <- [1 .. 12000 :: Int]])
+  before <- always db (productPage s i)
+  go [Loads.handler set]
+  after <- always db (productPage s i)
+  n <- always db (selectOne (do { c <- from codes; pure (col countAll) }))
+  mails <- always db (sql [T "select subject from letters where subject like 'Tus c%'"])
+  let lotsOf p = fmap (map (\l -> (l.status, l.free)) . (.lots)) p
+  pure ((lotsOf before, lotsOf after, n) === (Just [(Filling, Just 12000)], Just [(Selling, Just 12000)], Just 12000) .&&. mails === [])
+
+whatIsTakenMeanwhileIsLeftOut :: Property
+whatIsTakenMeanwhileIsLeftOut = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- does db (saveProduct s discount)
+  other <- does db (saveProduct s discount)
+  seen <- start' db s i ["AAAA1", "BBBB2", "CCCC3"]
+  _ <- does db (createLot "x" s (NewLot {product = other, stock = Brought ["bbbb2"], when = Forever, sellUntil = "", coupons = ""}))
+  twice <- transaction db (Loads.startLoad s (StartLoad {load = seen.load, when = Forever, sellUntil = "", coupons = ""}))
+  always db (() <$ sql [T "update loads set at = at - interval '1 minute'"])
+  drain db [Loads.handler set]
+  ls <- always db (Loads.loadsOf s i)
+  page' <- always db (productPage s i)
+  mails <- always db (sql [T "select body from letters where subject like 'Tus c%'"])
+  pure (why twice === "Esa planilla ya se cargó" .&&. [(l.done, l.total, l.skipped) | l <- ls] === [(True, 3, 1)] .&&. fmap (map (.units) . (.lots)) page' === Just [Just 2]
+    .&&. map (map (S.isPrefixOf "=Se cargaron 2 códigos en Un café, y 1 se saltearon")) mails === [[True]])
+
+aPreviewLastsADay :: Property
+aPreviewLastsADay = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- does db (saveProduct s discount)
+  seen <- does db (Loads.preview set s (i, upload ["AAAA1"]))
+  bad <- does db (Loads.preview set s (i, upload ["a", "ñandú"]))
+  let go n = why <$> transaction db (Loads.startLoad s (StartLoad {load = n, when = Forever, sellUntil = "", coupons = ""}))
+  none <- go bad.load
+  always db (() <$ sql [T "update loads set at = at - interval '25 hours'"])
+  late <- go seen.load
+  always db Loads.forgetPreviews
+  gone <- go seen.load
+  many <- why <$> transaction db (Loads.preview set s (i, upload ["CODE" ++ show n | n <- [1 .. 50001 :: Int]]))
+  heavy <- why <$> transaction db (Loads.preview set s (i, upload [S.replicate 5000001 "a"]))
+  pure ([none, late, gone, many, heavy] ===
+    [ "Ningún código de la planilla se puede cargar", "La vista previa venció: elegí la planilla de nuevo", "Esa planilla no está", "La planilla tiene más de 50.000 códigos: dividila en varias y subilas por separado"
+    , "La planilla pesa más de 5 MB: dividila en varias, o borrá las columnas que no son la de los códigos" ])
+
+asking :: String -> Maybe Int -> NewExport
+asking kind lot = NewExport {kind, since = "", until = "", lot, format = Csv}
+
+lotOf :: DB -> Seat -> Int -> Stock -> IO Int
+lotOf db s product stock = does db (createLot "semilla" s (NewLot {product, stock, when = Forever, sellUntil = "", coupons = ""}))
+
+aSheetIsMadeAndGone :: Property
+aSheetIsMadeAndGone = survives migrations $ \db go -> do
+  (s, _) <- merchant db
+  i <- does db (saveProduct s (plainProduct "Gift card $10.000" (Card (Fixed (units 10000)) Many)))
+  l <- lotOf db s i (Units 3 Here)
+  a <- does db (newExport "semilla" s (asking "codigos" (Just l)))
+  b <- does db (newExport "semilla" s (asking "canjes" Nothing))
+  let look n = always db (exportsOf s (Just n, 0)) >>= \x -> pure [(e.status, e.rows, e.downloaded) | e <- x.rows]
+      mails = map (S.drop 1) . concat <$> always db (sql [T "select body from letters where subject = 'Tu planilla está lista'"])
+  before <- look a
+  go (handlers db set)
+  ready <- look a
+  names <- map (\e -> (S.takeWhile (/= '2') e.name, S.takeEnd 4 e.name)) . (.rows) <$> always db (exportsOf s (Just a, 0))
+  always db (taken (ExportsId b))
+  pass db 60
+  go (handlers db set)
+  told <- mails
+  always db (() <$ sql [T "update exports set ready_at = ready_at - interval '8 days'"])
+  always db forgetOld
+  gone <- look a
+  left' <- always db (selectOne (do { f <- from files; pure (col countAll) }))
+  pure (before === [(InLine, 0, False)] .&&. ready === [(Ready, 3, False)] .&&. names === [("codigos_gift-card-10000_lote-", ".csv")]
+    .&&. map (S.isPrefixOf "Ya podés descargar la planilla que pediste: Códigos de un lote, Gift card $10.000") told === [True] .&&. gone === [(Gone, 3, False)] .&&. left' === Just 0)
+
+whoMayDownloadCodes :: Property
+whoMayDownloadCodes = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  card <- does db (saveProduct s (plainProduct "Tarjeta" (Card (Fixed (units 100)) Many)))
+  off <- does db (saveProduct s discount)
+  here <- lotOf db s card (Units 3 Here)
+  budget <- lotOf db s card (Budget (units 1000))
+  own <- lotOf db s off (Brought ["AAAA1"])
+  let as role l = why <$> transaction db (newExport "x" s {role} (asking "codigos" (Just l)))
+  said <- sequence [as Viewer here, as Counter own, as Viewer own, as Admin budget, as Admin here, as Viewer here]
+  pure (said === ["Los códigos de ese lote todavía no se crearon: pedíselos a un Administrador o un Encargado", "Tu rol no puede descargar esa planilla", "", "Sólo se descargan los códigos de un lote por cantidad", "", ""])
+
+whatIsLeft :: Property
+whatIsLeft = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 100)) Many)) (Budget (units 1000)) Forever
+  _ <- lotOf db s i (Units 5 Here)
+  _ <- publish db s [i]
+  _ <- purchase db i Nothing
+  (_, rows) <- always db (sheet s "disponibles" "" "" Nothing)
+  pure (map (drop 5) rows === [[Text "UYU", Number "1000.00", Number "900.00", Number "100.00", Number "0.00"], [Text "", Number "5", Number "5", Number "0", Number "0"]])

@@ -70,6 +70,12 @@ tellStaff subject body = do
   who <- select (do { u <- from users; where_ u.staff; pure (col u.email) })
   forM_ who (\address -> letter Nothing False (Mail {to = address, subject, body}))
 
+-- The jobs of a queue that failed for the last time, by the number that each was given.
+failedJobs' :: String -> Tx e [Int]
+failedJobs' name = do
+  rows <- sql [T "select payload from lif_jobs where failed_at is not null and queue = ", P (put name)]
+  pure [n | [p] <- rows, Just n <- [read (S.drop 1 p)]]
+
 -- To everyone of a merchant whose role is one of these.
 tell :: MerchantsId -> [Role] -> String -> String -> Tx e ()
 tell merchant roles subject body = do
@@ -108,12 +114,24 @@ widthOf u = case base64DecodeBytes u.content of
 image :: Upload -> Bool
 image u = u.type_ `elem` ["image/png", "image/jpeg", "image/webp"]
 
-branchNames :: MerchantsId -> Tx e [Named']
+branchNames :: MerchantsId -> Tx e [Spot]
 branchNames merchant = select $ do
   b <- from branches
   where_ (b.merchantId .== val merchant .&& isNull b.deletedAt)
   ascending b.id
-  pure ((\(BranchesId n) name -> Named' {id = n, name}) <$> col b.id <*> col b.name)
+  pure ((\(BranchesId n) name country -> Spot {id = n, name, country}) <$> col b.id <*> col b.name <*> col b.country)
+
+-- Where a merchant offers what it sells.
+offersIn :: MerchantsId -> Tx e [String]
+offersIn merchant = select (do { c <- from merchantCountries; where_ (c.merchantId .== val merchant); ascending c.country; pure (col c.country) })
+
+-- "Hora de Uruguay (UTC−3)", to say beside a date.
+hourOf :: String -> String -> Time -> String
+hourOf land zone now = "Hora de " ++ maybe zone (.name) (country land) ++ " (UTC" ++ offset ++ ")"
+  where
+    offset = case S.splitOn ":" (formatIn zone "-07:00" now) of
+      [h, m] -> (if S.isPrefixOf "-" h then "−" else "+") ++ show (fromMaybe 0 (read (S.drop 1 h) :: Maybe Int)) ++ (if m == "00" then "" else ":" ++ m)
+      _ -> ""
 
 sells :: MerchantsId -> Tx e [Kind]
 sells merchant = select (do { k <- from merchantKinds; where_ (k.merchantId .== val merchant); ascending k.kind; pure (tagged k.kind) })

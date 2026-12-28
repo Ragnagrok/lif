@@ -362,3 +362,10 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 .lighter .fill { opacity: .45; }
 .card + .card { padding-top: 1.75rem; border-top: 1px solid var(--line); }
 .card > .field { max-width: 20rem; }
+
+/* Sheets: those that were asked for, and what one has before it is loaded */
+.screen > .change { padding: 1.25rem 1.5rem; border: 0; background: var(--ground); border-radius: 8px; }
+.sheet-name { display: grid; gap: .125rem; overflow-wrap: anywhere; }
+.sheet-name.this { box-shadow: -.75rem 0 0 var(--sheet), -1rem 0 0 var(--stamp); }
+.seen { display: grid; gap: .625rem; padding: 1.25rem 1.5rem; background: var(--ground); border-radius: 8px; }
+.unfit, .loads { display: grid; gap: .625rem; } .unfit ul { padding-left: 1rem; color: var(--muted); font-size: .9375rem; }

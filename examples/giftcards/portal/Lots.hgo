@@ -1,0 +1,313 @@
+-- The lots of codes of a product: how they are loaded, by whoever has the codes, what can
+-- be done to one afterwards, and how its codes are downloaded.
+module Lots (Model, Msg, Then (..), begin, update, viewLots, loadForm, notDone, polling) where
+
+import Api
+import Browser
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Look
+import Sheets (beforeCodes, knowsCodes)
+import Vef
+import Vef.Html hiding (start)
+import Vef.Url
+
+data Model = Model
+  { form :: Form
+  , sheet :: Maybe Upload, seen :: Maybe Seen -- of one's own codes, and what they have
+  , open :: Maybe (Int, String), preview :: Maybe [String] -- a lot, and what is being done to it
+  , getting :: Getting, problem :: String }
+  deriving (ToJson, FromJson)
+
+-- A sheet with the codes of a lot: whether one knows what it means, then the wait for it,
+-- and what to do if it takes long.
+data Getting = NotAsked' | Sure Int | Coming Int Int | Late Int
+  deriving (Eq, ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Load'
+  | Loaded' (Loading (Either Wrong Int))
+  | PickSheet
+  | Picked (Either String Upload)
+  | Seen' (Loading (Either Wrong Seen))
+  | Started (Loading Done)
+  | Open (Maybe (Int, String))
+  | Change Bool
+  | Changed Bool (Loading (Either Wrong [String]))
+  | Coupons Int String
+  | CouponsSet (Loading Done)
+  | GoTo Int
+  | Get Int
+  | Known Int String
+  | Order Int
+  | Ordered (Loading (Either Wrong Int))
+  | Came Int (Loading (Listed Export))
+  | DoNotGet
+
+-- What the page around it does next: nothing, to ask for the product again and say
+-- something, or to go on, since there is a lot more.
+data Then = Stay | Saying String | Renew String | Done' String
+
+begin :: ProductPage -> Model
+begin x = Model {form = formOf [("mode", "person"), ("who", if x.fixedPlace == Just TheirSystem then "" else "us"), ("place", maybe "" show x.fixedPlace), ("how", "units"), ("when", "")], sheet = Nothing, seen = Nothing, open = Nothing, preview = Nothing, getting = NotAsked', problem = ""}
+
+-- Whether the page should ask again by itself: a sheet is going in.
+polling :: ProductPage -> Bool
+polling x = any (\l -> not l.done && not l.failed) x.loads
+
+update :: Env -> ProductPage -> Msg -> Model -> (Model, [Cmd Msg], Then)
+update env x msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f, preview = if k `elem` ["note", "updated"] then m.preview else Nothing}, [], Stay)
+  Load' | theirs, isNothing m.seen -> case (m.sheet, whenOf' f) of
+          (Nothing, _) -> bad (Wrong {field = "codes", why = "Elegí la planilla con tus códigos"})
+          (_, Left w) -> bad w
+          (Just u, _) -> (m {form = sent f}, [ask env.server portal.previewLoad (n', u) Seen'], Stay)
+        | theirs, Just s <- m.seen -> case whenOf' f of
+          Left w -> bad w
+          Right w -> (m {form = sent f}, [ask env.server portal.startLoad (StartLoad {load = s.load, when = w, sellUntil = f # "sellUntil", coupons = f # "coupons"}) Started], Stay)
+        | otherwise -> case toLot n' f of
+          Left w -> bad w
+          Right l -> (m {form = sent f}, [ask env.server portal.createLot l Loaded'], Stay)
+  Loaded' r -> case answered r f of
+    Right _ -> (begin x, [], Done' "Lote cargado")
+    Left f' -> (m {form = f'}, toWrong f', Stay)
+  PickSheet -> (m, [perform (Picked <$> choosing 5000000 "La planilla pesa más de 5 MB: dividila en varias, o borrá las columnas que no son la de los códigos" [".csv", ".txt", ".xlsx", ".xls"])], Stay)
+  Picked (Right u) -> (m {sheet = Just u, seen = Nothing, form = f {wrong = Nothing}}, [], Stay)
+  Picked (Left why) -> bad (Wrong {field = "codes", why})
+  Seen' r -> case answered r f of
+    Right s -> (m {seen = Just s, form = f {sending = False}}, [focus "seen"], Stay)
+    Left f' -> (m {form = f'}, toWrong f', Stay)
+  Started r -> case answered r f of
+    Right () -> (begin x, [], Done' "Estamos cargando tus códigos")
+    Left f' -> (m {form = f', seen = if maybe False (\w -> w.field == "codes") f'.wrong then Nothing else m.seen}, toWrong f', Stay)
+  Open (Just (lot, "annul")) -> let m' = opened (Just (lot, "annul")) in (m' {form = sent m'.form}, [change lot Annul "" False], Stay)
+  Open o -> (opened o, [], Stay)
+  Change really -> case (m.open, toChange m) of
+    (Just (lot, _), Right c) -> (m {form = sent f}, [change lot c (f # "note") really], Stay)
+    (_, Left w) -> bad w
+    _ -> (m, [], Stay)
+  Changed really r -> case answered r f of
+    Right ls | really -> (m {open = Nothing, preview = Nothing, form = blank}, [], Renew "Listo: el lote cambió")
+             | otherwise -> (m {preview = Just ls, form = f {sending = False}}, [], Stay)
+    Left f' -> (m {form = f'}, toWrong f', Stay)
+  Coupons lot how -> (m, [ask env.server portal.setCoupons (lot, how) CouponsSet], Stay)
+  CouponsSet r -> case answered r blank of
+    Right () -> (m, [], Renew "Guardado")
+    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Stay)
+  GoTo lot -> (m, [focus ("lote-" ++ show lot)], Stay)
+  Get lot -> (m {problem = "", getting = NotAsked'}, [perform (Known lot <$> remembered (knowsCodes lot))], Stay)
+  -- whoever said it once in this tab is not asked again, but to make them all is
+  Known lot "1" | made lot -> update env x (Order lot) m {form = formOf [("known", "1")]}
+  Known lot _ -> (m {getting = Sure lot, form = blank}, [focus "download"], Stay)
+  Order lot | not (on' f "known") -> bad (Wrong {field = "known", why = "Marcalo para seguir"})
+            | otherwise -> (m {form = sent f}, [perform_ (remember (knowsCodes lot) "1"), ask env.server portal.newExport (NewExport {kind = "codigos", since = "", until = "", lot = Just lot, format = Csv}) Ordered], Stay)
+  Ordered r -> case answered r f of
+    Right n -> (m {getting = Coming n 0, form = blank}, [look 700 n], Stay)
+    Left f' -> (m {form = f', problem = maybe "" (.why) f'.wrong, getting = NotAsked'}, [], Stay)
+  Came n l | Coming k tries <- m.getting, k == n -> case l of
+    Got (Listed {rows = e : _}) | Just file <- e.file -> (m {getting = NotAsked'}, [perform_ (download ("/archivos/" ++ show file))], Renew "Se está descargando la planilla")
+                                | e.status == Failed -> (m {getting = Late n}, [], Stay)
+    _ | tries >= 6 -> (m {getting = Late n}, [], Stay)
+      | otherwise -> (m {getting = Coming n (tries + 1)}, [look 1000 n], Stay)
+  Came _ _ -> (m, [], Stay)
+  DoNotGet -> (m {getting = NotAsked', form = blank}, [], Stay)
+  where
+    f = m.form
+    n' = x.product.id
+    theirs = f # "mode" == "person" && f # "who" == "them"
+    bad w = let f' = f {wrong = Just w, sending = False} in (m {form = f'}, toWrong f', Stay)
+    change lot c note really = ask env.server portal.changeLot (ChangeLot {lot, change = c, note, really}) (Changed really)
+    opened o = m {open = o, preview = Nothing, problem = "", form = formOf (("days", "365") : rulesOf o)}
+    -- what replaces a lot begins with the rules that it has
+    rulesOf o = case o of
+      Just (lot, "replace") | Just l <- find (\l -> l.id == lot) x.lots -> ("sellUntil", l.sellUntil) : (case l.when of { Forever -> [("when", "never")]; Days d -> [("when", "days"), ("days", show d)]; Day d -> [("when", "day"), ("day", d)] })
+      Just (_, "expire") -> []
+      _ -> [("when", "same")]
+    made lot = maybe True (.made) (find (\l -> l.id == lot) x.lots)
+    look ms n = askIn ms env.server portal.exports (Just n, 0) (Came n)
+
+whenOf' :: Form -> Either Wrong When
+whenOf' f = case f # "when" of
+  "days" -> maybe (Left (Wrong {field = "days", why = "Escribí cuántos días"})) (Right . Days) (read (S.strip (f # "days")))
+  "day" -> if f # "day" == "" then Left (Wrong {field = "day", why = "Elegí la fecha"}) else Right (Day (f # "day"))
+  "" -> Left (Wrong {field = "when", why = "Elegí cuándo vencen"})
+  _ -> Right Forever
+
+toLot :: Int -> Form -> Either Wrong NewLot
+toLot n f = do
+  stock <- case (f # "mode", f # "how") of
+    ("all", _) -> Right (ForAll (f # "code") (if f # "most" == "no" then Nothing else Just (fromMaybe 0 (whole' "units"))))
+    (_, "budget") -> maybe (Left (Wrong {field = "units", why = "Escribí el monto total"})) (Right . Budget) (money' (f # "units"))
+    _ -> do
+      place <- maybe (Left (Wrong {field = "place", why = "Elegí dónde se canjean"})) Right (read (f # "place"))
+      maybe (Left (Wrong {field = "units", why = "Escribí cuántos códigos"})) (\k -> Right (Units k place)) (whole' "units")
+  when <- whenOf' f
+  Right (NewLot {product = n, stock, when, sellUntil = f # "sellUntil", coupons = f # "coupons"})
+  where whole' k = read (S.replace "." "" (S.strip (f # k)))
+
+toChange :: Model -> Either Wrong LotChange
+toChange m = case fmap snd m.open of
+  Just "extend" -> (\w -> Extend w (f # "sellUntil") (on' f "also")) <$> whenOf' f
+  Just "expire" -> SetExpiry <$> whenOf' f
+  Just "shorten" -> Right (Shorten (f # "sellUntil"))
+  Just "replace" -> (\w -> Replace w (f # "sellUntil") (on' f "updated")) <$> whenOf' f
+  _ -> Right Annul
+  where f = m.form
+
+-- The fields that say until when, each date with the hour that it is of.
+until' :: Env -> Form -> [String] -> [Html Msg]
+until' env f ks =
+  [picks Wrote f "when" "¿Cuándo vencen?" [(k, t, about) | (k, t, about) <- [("same", "Como están", ""), ("never", "Sin vencimiento", ""), ("days", "Días desde la venta", "Se cuentan desde que tu cliente compra"), ("day", "Fecha fija", "Todos vencen ese día")], k `elem` ks]]
+    ++ [typed Wrote f "days" "Días" "" [attribute "inputmode" "numeric"] | f # "when" == "days"]
+    ++ [typed Wrote f "day" "Vencen el" (night env) [type_ "date"] | f # "when" == "day"]
+
+night :: Env -> String
+night env = "Hasta las 23:59 de ese día. " ++ env.seat.hour
+
+-- A lot that is not loaded yet, in the order in which one thing decides the next.
+loadForm :: Env -> ProductPage -> Model -> String -> [Html Msg] -> Html Msg
+loadForm env x m label' others = case [l | l <- x.lots, l.kind == ByAll, l.status == Selling] of
+  l : _ -> notice "" [p [] [text ("Mientras " ++ l.shared ++ " esté a la venta, el producto no suma otros lotes. Para pasar a otro código, esperá a que se agote o venza, o acortá su venta.")], div [class_ "row"] others]
+  [] -> form [onSubmit Load', novalidate True]
+    ([picks Wrote f "mode" "¿Cómo son los códigos?" [("person", "Un código por persona", "Cada uno se usa una vez"), ("all", "Un código para todos", "El mismo, como PROMO20, para cada cliente")] | kind == Discount, noForAll == ""]
+      ++ [p [class_ "hint"] [text noForAll] | kind == Discount, noForAll /= ""]
+      ++ (if f # "mode" == "all" then forAll else forEach)
+      ++ until' env f (if f # "mode" == "all" then ["day"] else ["never", "days", "day"])
+      ++ [typed Wrote f "sellUntil" "¿Hasta cuándo se vende?" ("Opcional: sin fecha, hasta que se agota. " ++ night env) [type_ "date"]]
+      ++ [chosen Wrote f "coupons" "¿Crea cupones en tu tienda?" "" couponWays | env.seat.shop, f # "mode" == "all" || theirs || f # "place" == "TheirSystem"]
+      ++ [seenView s | theirs, Just s <- [m.seen]]
+      ++ [if nothingGood then div [class_ "row"] (act PickSheet "Elegir otra planilla" : others) else ending f button' ([act PickSheet "Elegir otra planilla" | theirs, isJust m.seen] ++ others)])
+  where
+    f = m.form
+    kind = kindOf x.product.offer
+    theirs = f # "mode" == "person" && f # "who" == "them"
+    nothingGood = theirs && maybe False (\s -> s.good == 0) m.seen
+    button' | theirs = maybe "Revisar la planilla" (\s -> "Cargar " ++ plural s.good "código" "códigos") m.seen
+            | otherwise = label'
+    noForAll
+      | x.fixedPlace == Just Here = "Tiene códigos que se canjean en el portal todavía en juego: para un código para todos, usá otro producto."
+      | isJust x.product.asks = "Pide los datos de quien usa el código, así que cada código es de una persona."
+      | any (\l -> l.status `elem` [Selling, Filling]) x.lots = "Tiene lotes de un código por persona a la venta: para un código para todos, usá otro producto o esperá a que se agoten."
+      | otherwise = ""
+    fixed = x.fixedPlace <|> (if isJust x.product.asks then Just Here else Nothing)
+    whyFixed = if isJust x.product.asks then "Pide los datos de quien usa el código: se canjea siempre en el portal." else "Es donde se canjean los códigos que ya tiene en juego. Para el otro lugar, usá otro producto."
+    forAll =
+      [ typed Wrote f "code" "El código" "De 4 a 32 letras sin tilde y números. Se guarda en mayúsculas" [class_ "code"]
+      , picks Wrote f "most" "¿Cuántas veces se puede usar?" [("", "Hasta un tope", "Después deja de ofrecerse"), ("no", "Sin límite", "Hasta que vence")] ]
+        ++ [typed Wrote f "units" "Tope" "Hasta 1.000.000" [attribute "inputmode" "numeric"] | f # "most" /= "no"]
+        ++ [p [class_ "hint"] [text "Se canjea en tu sistema: en tu caja o tu tienda. Cualquiera que vea el código lo puede usar."]]
+    forEach =
+      [picks Wrote f "who" "¿Quién crea los códigos?" [("us", "Los creamos nosotros", "Uno distinto para cada venta"), ("them", "Ya tengo mis códigos", "Los subís en una planilla")] | fixed /= Just Here]
+        ++ [p [class_ "hint"] [text "Tus propios códigos se canjean siempre en tu sistema, y este producto se canjea en el portal."] | fixed == Just Here]
+        ++ (if theirs then ownCodes else
+              (case fixed of
+                 Just place -> [div [class_ "field"] [span [class_ "label"] [text "¿Dónde se canjean?"], p [] [text (placeName place)], p [class_ "hint"] [text whyFixed]]]
+                 Nothing -> [picks Wrote f "place" "¿Dónde se canjean?" [("Here", placeName Here, "Quien atiende los valida acá, en Canjear"), ("TheirSystem", placeName TheirSystem, "Tu caja o tu tienda online: descargás la planilla y los cargás ahí")]])
+                ++ [picks Wrote f "how" "Tipo de lote" [("units", "Por cantidad", "Un número fijo de códigos"), ("budget", "Por monto total", "Un tope en plata que se va gastando")] | kind == GiftCard, f # "place" /= "TheirSystem"]
+                ++ [if f # "how" == "budget" && f # "place" /= "TheirSystem" then typed Wrote f "units" "Monto total" ("En " ++ x.product.currency) [attribute "inputmode" "decimal"] else typed Wrote f "units" "¿Cuántos códigos?" "Hasta 10.000 por lote" [attribute "inputmode" "numeric"]])
+    ownCodes = [div [class_ "field", id_ "codes", tabindex (-1)]
+      ([span [class_ "label"] [text "Tus códigos"], p [class_ "hint"] [text "Una planilla de Excel o un CSV con una columna Código, uno por fila: hasta 50.000. Se canjean en tu sistema. ", a [href "/planilla-codigos-ejemplo.csv", attribute "download" ""] [text "Descargar planilla de ejemplo"]]]
+        ++ (case m.sheet of { Just u -> [p [] [strong [] [text u.name]]]; Nothing -> [act PickSheet "Elegir la planilla"] })
+        ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "codes"]
+        ++ [act PickSheet "Elegir otra planilla" | isJust m.sheet, isNothing m.seen])]
+
+placeName :: Place -> String
+placeName = \case
+  Here -> "Se canjean en el portal"
+  TheirSystem -> "Se canjean en tu sistema"
+
+couponWays :: [(String, String)]
+couponWays = [("", "Según tu tienda"), ("yes", "Sí"), ("no", "No")]
+
+-- What a sheet has, before any of it is loaded.
+seenView :: Seen -> Html Msg
+seenView s = section [class_ "seen", id_ "seen", tabindex (-1), aria "label" "Vista previa"]
+  ([h3 [] [text (if s.good == 0 then "Ningún código de la planilla se puede cargar" else plural s.good "código listo" "códigos listos" ++ " para cargar")]]
+    ++ [p [class_ "hint"] [text ("Usamos la columna " ++ s.column ++ (if s.title == "" then "" else ", «" ++ s.title ++ "»") ++ ". Las demás no se cargan.")] | s.others]
+    ++ [p [] (text "Se cargan así: " : concat [[codeText c, text " "] | c <- s.some]) | s.some /= []]
+    ++ [p [] [text (plural n "código tiene" "códigos tienen" ++ " guiones: se cargan igual, pero no se pueden crear como cupón en tu tienda.")] | n <- [s.signs], n > 0]
+    ++ (if s.bad == [] then [] else
+          [ p [] [strong [] [text (plural (sum [n | (_, n, _) <- s.bad]) "código no se va a cargar" "códigos no se van a cargar")]]
+          , ul [class_ "unfit"] [li [] [text (unfitText why ++ ": " ++ grouped n), ul [] [li [] [text ("Fila " ++ show row ++ ": "), codeText c] | (row, c) <- some]] | (why, n, some) <- s.bad] ]))
+
+unfitText :: Unfit -> String
+unfitText = \case
+  TooShort -> "Muy corto"
+  TooLong -> "Muy largo"
+  OtherSigns -> "Tiene espacios u otros signos"
+  Doubled -> "Repetido en la planilla"
+  InUse -> "Ya está en uso"
+
+-- What came of the sheets that were loaded.
+notDone :: ProductPage -> [Html Msg]
+notDone x = [div [class_ "loads", role "status"] [one l | l <- x.loads] | not (null x.loads)]
+  where
+    one l
+      | l.failed = notice "bad" [text ("No pudimos terminar de cargar " ++ l.name ++ ". Probá de nuevo; si sigue pasando, escribinos.")]
+      | l.done = notice (if l.skipped > 0 then "warn" else "good") [text (l.name ++ ": " ++ plural (l.total - l.skipped) "código cargado" "códigos cargados" ++ (if l.skipped > 0 then ", y " ++ plural l.skipped "salteado porque ya está en uso" "salteados porque ya están en uso" else "") ++ ".")]
+      | otherwise = notice "" [p [] [text ("Cargando " ++ l.name ++ ": " ++ grouped l.seenTo ++ " de " ++ grouped l.total ++ ". Podés cerrar la página: el lote empieza a venderse cuando termina.")], progress [attribute "max" (show l.total), value (show l.seenTo), aria "label" "Códigos cargados"] []]
+
+viewLots :: Env -> ProductPage -> Model -> Html Msg
+viewLots env x m = div [class_ "lots"] ([notice "bad" [span [role "alert"] [text m.problem]] | m.problem /= ""] ++ getting' ++ map lot x.lots)
+  where
+    f = m.form
+    p' = x.product
+    loads' = may env LoadCodes
+    getting' = case m.getting of
+      Coming _ _ -> [notice "" [span [role "status"] [text "Estamos preparando la planilla. Si está en unos segundos, se descarga sola."]]]
+      Late n -> [notice "" [p [role "status"] [text "La planilla está tardando. Te llega por email cuando esté lista, y queda en Exportaciones."], div [class_ "row"] [link (fromAddress ("/exportaciones?ver=" ++ show n)) [class_ "button"] [text "Ir a Exportaciones"]]]]
+      _ -> []
+    lot l = article [keyed (show l.id), id_ ("lote-" ++ show l.id), tabindex (-1), class_ (if l.status `elem` [Selling, Filling] then "lot" else "lot closed")]
+      ([ header [] [h3 [] [text ("Lote " ++ show l.id)], lotMark l.status, span [class_ "hint"] [text (if l.closed /= "" then l.closed else "Cargado el " ++ dated (S.take 10 l.created))]]
+       , facts ([ ("Son", text (case (l.kind, l.units, l.budget, l.shared) of
+                      (ByBudget, _, Just b, _) -> price p'.currency b ++ " en total"
+                      (ByAll, Just n, _, c) -> c ++ ", un código para todos, hasta " ++ plural n "vez" "veces"
+                      (ByAll, _, _, c) -> c ++ ", un código para todos, sin límite"
+                      (ByList, Just n, _, _) -> plural n "código tuyo" "códigos tuyos"
+                      (_, n, _, _) -> plural (fromMaybe 0 n) "código" "códigos"))
+                , if l.kind == ByAll then ("Lo sacaron", text (plural l.sold "vez" "veces")) else ("Vendidos", text (grouped l.sold ++ ", y " ++ plural l.used "canjeado" "canjeados")) ]
+                ++ [("Quedan", text (grouped n)) | Just n <- [l.free], l.status /= Annulled]
+                ++ [("Dónde", text (placeName l.place)), ("Vencimiento", text l.expiry)]
+                ++ [("Se vende hasta", text (dated l.sellUntil)) | l.sellUntil /= ""]
+                ++ [("Reemplaza a", small' (GoTo r) ("Lote " ++ show r)) | Just r <- [l.replaces]] ++ [("Sigue en", small' (GoTo r) "Ver el lote nuevo") | Just r <- [l.replacedBy]]
+                ++ [("Descargado", text (dated l.downloaded)) | l.downloaded /= ""] ++ [("Motivo", text l.note) | l.note /= ""]) ]
+        ++ [div [class_ "row"] actions | actions <- [[small' (Open (Just (l.id, k))) t | loads', (k, t) <- moves l] ++ [notNow "Anular lote" "Ya vendió: lo vendido es de tus clientes" | loads', l.status == Selling, l.sold > 0] ++ [small' (Get l.id) "Descargar los códigos" | gets l]], not (null actions)]
+        ++ [ div [class_ "row coupons"] [span [] [text "Crea cupones en tu tienda:"], select [aria "label" "Crea cupones en tu tienda", value l.coupons, onInput (Coupons l.id)] [option [value v] [text t] | (v, t) <- couponWays]]
+           | env.seat.shop, may env SetCoupons, l.place == TheirSystem, l.status == Selling ]
+        ++ [before l | Sure n <- [m.getting], n == l.id]
+        ++ [changing l what | Just (n, what) <- [m.open], n == l.id])
+    -- the codes of a lot by units that has them, or that can have them made
+    gets l = l.kind `elem` [ByUnits, ByList] && l.status `notElem` [Annulled, Filling] && (l.made || loads' && l.status /= Replaced)
+    before l = form [class_ "change", id_ "download", tabindex (-1), onSubmit (Order l.id), novalidate True]
+      (beforeCodes Wrote f l.made ++ [ending f (if l.made then "Descargar" else "Crear y descargar") [act DoNotGet "Cancelar"]])
+    moves l = [("extend", "Extender la vigencia") | l.status `elem` [Selling, Over, SoldOut], l.when /= Forever || l.status /= SoldOut && l.sellUntil /= ""]
+      ++ [("expire", "Ponerle vencimiento") | l.when == Forever, l.status == Selling] ++ [("shorten", "Acortar la venta") | l.status == Selling]
+      ++ [("replace", "Reemplazar lo no vendido") | l.sold > 0 || isJust l.replaces, l.kind /= ByAll, l.status == Selling] ++ [("annul", "Anular lote") | l.sold == 0, isNothing l.replaces, l.status `elem` [Selling, Over]]
+    changing l what = form [class_ "change", onSubmit (Change (isJust m.preview)), novalidate True]
+      (fields' l what
+        ++ [div [class_ "notice", role "status"] [p [] [text "Esto es lo que va a cambiar:"], ul [] [li [] [text t] | t <- ls]] | Just ls <- [m.preview]]
+        ++ [ticked Wrote f "updated" "Ya actualicé la vigencia en mi sistema" | isJust m.preview, what == "replace", l.place == TheirSystem]
+        ++ [typed Wrote f "note" "Motivo" "Opcional: te sirve para acordarte después" [] | isJust m.preview]
+        ++ [ending f (if isNothing m.preview then "Revisar el cambio" else case what of { "extend" -> "Extender"; "expire" -> "Ponerle vencimiento"; "shorten" -> "Acortar la venta"; "replace" -> "Reemplazar"; _ -> "Anular lote" }) [act (Open Nothing) "Cancelar"]])
+    fields' l what = case what of
+      "extend" -> [until'' | l.when /= Forever, until'' <- until' env f (case l.when of { Days _ -> ["same", "days"]; _ -> ["same", "day"] })]
+        ++ [typed Wrote f "sellUntil" "Se vende hasta" ("Vacío queda como está. " ++ night env) [type_ "date"] | l.sellUntil /= ""]
+        ++ [ticked Wrote f "also" "También los códigos que ya vendiste y no se usaron" | l.kind /= ByAll, l.when /= Forever]
+        ++ [p [class_ "hint"] [text "Es el mismo código para quienes ya lo tienen: cambia para todos."] | l.kind == ByAll]
+      "expire" -> [p [class_ "hint"] [text "Vale para lo que todavía no se vendió. Lo vendido queda sin vencimiento."]] ++ until' env f ["days", "day"]
+      "shorten" -> [typed Wrote f "sellUntil" "Se vende hasta" (night env) [type_ "date"]]
+      "replace" -> [p [class_ "hint"] [text "Lo que no se vendió pasa a un lote nuevo, con estas reglas. Lo vendido no se toca, y no se puede deshacer."]] ++ until' env f ["never", "days", "day"] ++ [typed Wrote f "sellUntil" "Se vende hasta" ("Vacío es sin fecha. " ++ night env) [type_ "date"]]
+      _ -> [p [] [text "No se puede deshacer: para volver atrás, cargá un lote nuevo."]]
+
+lotMark :: LotStatus -> Html msg
+lotMark = \case
+  Filling -> mark "warn" "Cargándose"
+  Selling -> mark "good" "A la venta"
+  SoldOut -> mark "" "Agotado"
+  Over -> mark "" "Vencido"
+  Annulled -> mark "" "Anulado"
+  Replaced -> mark "" "Reemplazado"

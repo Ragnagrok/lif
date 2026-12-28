@@ -1,4 +1,4 @@
--- What was sold, and the sheets.
+-- What was sold.
 module Books (Model, Msg, start, update, view) where
 
 import Api
@@ -10,13 +10,9 @@ import Lif.Money
 import Look
 import Vef
 import Vef.Html hiding (start)
-import Vef.Url
-
-data Which = Sales | Sheets
-  deriving (Eq, Show, ToJson, FromJson)
 
 data Model = Model
-  { which :: Which, form :: Form, page' :: Int, sales :: Loading (Listed Sale), sheets :: Loading [Export] }
+  { form :: Form, page' :: Int, sales :: Loading (Listed Sale) }
   deriving (ToJson, FromJson)
 
 data Msg
@@ -26,51 +22,33 @@ data Msg
   | Again
   | To Int
   | Sales' (Loading (Listed Sale))
-  | Sheets' (Loading [Export])
-  | Order
-  | Ordered (Loading (Either Wrong Int))
 
-start :: Env -> Url -> (Model, [Cmd Msg])
-start env url = let m = base (case url.path of { "exportaciones" : _ -> Sheets; _ -> Sales }) in (m, load env m)
-  where base which = Model {which, form = formOf [("kind", "canjes")], page' = 0, sales = Waiting, sheets = Waiting}
+start :: Env -> (Model, [Cmd Msg])
+start env = let m = Model {form = blank, page' = 0, sales = Waiting} in (m, load env m)
 
 load :: Env -> Model -> [Cmd Msg]
-load env m = case m.which of
-  Sales -> [ask env.server portal.sales (AskedSales {since = f # "since", until = f # "until", text = f # "text", kind = read (f # "kindOf"), state = read (f # "state"), noAgreement = f # "state" == "none", page = m.page'}) Sales']
-  Sheets -> [ask env.server portal.exports () Sheets']
+load env m = [ask env.server portal.sales (AskedSales {since = f # "since", until = f # "until", text = f # "text", kind = read (f # "kindOf"), state = read (f # "state"), noAgreement = f # "state" == "none", page = m.page'}) Sales']
   where f = m.form
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = case msg of
-  Wrote k v -> let m' = m {form = wrote k v f, page' = 0} in (m', if m.which == Sales && k /= "text" then load env m' else [], Quiet)
+  Wrote k v -> let m' = m {form = wrote k v f, page' = 0} in (m', if k /= "text" then load env m' else [], Quiet)
   Look' -> let m' = m {page' = 0} in (m', load env m', Quiet)
-  Clear -> let m' = m {page' = 0, form = formOf [("kind", f # "kind")]} in (m', load env m', Quiet)
+  Clear -> let m' = m {page' = 0, form = blank} in (m', load env m', Quiet)
   Again -> (m, load env m, Quiet)
   To n -> let m' = m {page' = n} in (m', load env m', Quiet)
   Sales' l -> (m {sales = l}, [], Quiet)
-  Sheets' l -> (m {sheets = l}, [], Quiet)
-  Order -> (m {form = sent f}, [ask env.server portal.newExport (NewExport {kind = f # "kind", since = f # "since", until = f # "until", lot = Nothing}) Ordered], Quiet)
-  Ordered r -> case answered r f of
-    Right _ -> (m {form = f {sending = False}}, load env m, Say "La estamos armando")
-    Left f' -> (m {form = f'}, toWrong f', Quiet)
   where
     f = m.form
 
 view :: Env -> Model -> Html Msg
-view env m = case m.which of
-  Sales -> screen "Ventas" [] (form [class_ "filters", onSubmit Look']
+view env m = screen "Ventas" [] (form [class_ "filters", onSubmit Look']
       ([ typed Wrote f "text" "Producto" "" [type_ "search"], chosen Wrote f "kindOf" "Tipo" "" (("", "Todos") : [(show k, fst (kindNames k)) | k <- env.seat.kinds])
        , chosen Wrote f "state" "Estado" "" ([("", "Todos")] ++ [(show x, stateName x) | x <- [minBound .. maxBound]] ++ [("none", "Sin acuerdo")])
        , typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"] ]
         ++ [act Clear "Limpiar filtros" | any (\k -> f # k /= "") ["text", "kindOf", "state", "since", "until"]])
     : once' m.sales Again (\l -> if null l.rows then [empty' "No hay ventas para mostrar." []] else
         [grid ["Cuándo", "Quién compró", "Producto", "Estado", "Monto", "Comisión", "Neto"] [(show x.id, sale x) | x <- l.rows], pager 30 m.page' l.count To]))
-  Sheets -> screen "Exportaciones" [act Again "Actualizar"]
-    ( form [class_ "filters", onSubmit Order, novalidate True]
-        [ chosen Wrote f "kind" "Qué" "" ([("canjes", "Canjes"), ("usos", "Usos informados")] ++ [("ventas", "Ventas") | may env SeeNumbers] ++ [("liquidaciones", "Liquidaciones") | may env SeePayouts])
-        , typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"], ending f "Armar la planilla" [] ]
-    : once' m.sheets Again (\xs -> if null xs then [empty' "Las planillas que pidas quedan acá, listas para descargar." []] else
-        [grid ["Planilla", "Período", "La pidió", "Cuándo", "Filas", ""] [(show x.id, [text x.kind, text (dates x.period), text x.who, text (dated x.at), text (if isJust x.file then grouped x.rows else ""), maybe (text "Armándola…") (\n -> a [href ("/archivos/" ++ show n)] [text "Descargar"]) x.file]) | x <- xs]]))
   where
     f = m.form
     sale x =
@@ -85,4 +63,3 @@ view env m = case m.which of
       InPart -> "Usado en parte"
       Spent -> "Usado"
       Lapsed -> "Vencido"
-    dates p' = case S.splitOn " a " p' of { [b, c] | p' /= "Todo" -> (if b == "" then "hasta" else dated b ++ " a") ++ " " ++ (if c == "" then "hoy" else dated c); _ -> p' }

@@ -47,7 +47,11 @@ data Me = Me
 -- The merchant one is in, and as what.
 data Here' = Here'
   { id :: Int, name :: String, role :: Role, kinds :: [Kind], country, currency, zone :: String, status :: MerchantStatus, statusNote :: String
-  , keysOn, asksOn, money, shop :: Bool, branches :: [Named'], mine :: [Int], today, invite :: String }
+  , keysOn, asksOn, money, shop :: Bool, branches :: [Spot], lands :: [String], mine :: [Int], today, hour, invite :: String } -- hour says which: "Hora de Uruguay (UTC−3)"
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- A branch, and its country.
+data Spot = Spot {id :: Int, name, country :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Named' = Named' {id :: Int, name :: String}
@@ -119,10 +123,10 @@ data Asks = Asks {documents :: [String], country :: String, fullName :: Bool}
 
 data Lot = Lot
   { id :: Int, kind :: LotKind, place :: Place, shared, expiry, sellUntil :: String, when :: When, units :: Maybe Int, free :: Maybe Int, budget :: Maybe Money, sold, used :: Int
-  , status :: LotStatus, note, created, downloaded, coupons :: String, replaces, replacedBy :: Maybe Int, made :: Bool }
+  , status :: LotStatus, note, created, downloaded, closed, coupons :: String, replaces, replacedBy :: Maybe Int, made :: Bool }
   deriving (Eq, Show, ToJson, FromJson)
 
-data ProductPage = ProductPage {product :: Product, lots :: [Lot], fixedPlace :: Maybe Place, frozen :: Bool}
+data ProductPage = ProductPage {product :: Product, lots :: [Lot], fixedPlace :: Maybe Place, frozen :: Bool, loads :: [Load]}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- Days as a person writes them: "2026-12-28", or "" for none.
@@ -132,11 +136,22 @@ data When = Forever | Days Int | Day String
 data NewLot = NewLot {product :: Int, stock :: Stock, when :: When, sellUntil, coupons :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
+-- What a sheet with codes of one's own has, before they are loaded: the column that is
+-- used, those that serve, and those that do not, by why, some with their row.
+data Seen = Seen {load :: Int, column, title :: String, others :: Bool, good :: Int, some :: [String], bad :: [(Unfit, Int, [(Int, String)])], signs :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data StartLoad = StartLoad {load :: Int, when :: When, sellUntil, coupons :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Load = Load {id :: Int, lot :: Maybe Int, name :: String, done, failed :: Bool, total, seenTo, skipped :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
 data LotChange
   = Extend When String Bool -- also those sold
   | SetExpiry When
   | Shorten String
-  | Replace When String
+  | Replace When String Bool -- and that the system of theirs knows, if they are redeemed there
   | Annul
   deriving (Eq, Show, ToJson, FromJson)
 
@@ -278,10 +293,11 @@ data PayoutPage = PayoutPage {payout :: Payout, lines :: [PayoutLine], bill :: M
 data PayoutLine = PayoutLine {what, code, at :: String, gross, commission :: Money}
   deriving (Eq, Show, ToJson, FromJson)
 
-data NewExport = NewExport {kind, since, until :: String, lot :: Maybe Int}
+data NewExport = NewExport {kind, since, until :: String, lot :: Maybe Int, format :: Format}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Export = Export {id :: Int, kind, period, who, at :: String, rows :: Int, file :: Maybe Int}
+-- about is of which product and lot, if it has codes; file is there while it can be downloaded.
+data Export = Export {id :: Int, kind, about, name, period, who, at :: String, rows :: Int, status :: ExportStatus, downloaded :: Bool, file, lot :: Maybe Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Shop = Shop {name, url, currency, why :: String, everyLot, connected :: Bool, lots :: Int, coupons :: [Coupon]}
@@ -329,7 +345,8 @@ data Portal f = Portal
   , setProduct :: f (Int, ProductStatus) Done
   , deleteProduct :: f Int Done
   , createLot :: f NewLot (Either Wrong Int)
-  , readLot :: f String [(String, Bool)] -- a sheet with codes, and which ones can be loaded
+  , previewLoad :: f (Int, Upload) (Either Wrong Seen)
+  , startLoad :: f StartLoad Done
   , changeLot :: f ChangeLot (Either Wrong [String])
   , setCoupons :: f (Int, String) Done
   , pubs :: f () [Pub]
@@ -356,7 +373,7 @@ data Portal f = Portal
   , sendInvoice :: f (Int, Upload) Done
   , received :: f Int Done
   , complain :: f (Int, String) Done
-  , exports :: f () [Export]
+  , exports :: f (Maybe Int, Int) (Listed Export) -- one, or a page of them
   , newExport :: f NewExport (Either Wrong Int)
   , shop :: f () (Maybe Shop)
   , connectShop :: f (String, String) Done -- its address and its token

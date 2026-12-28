@@ -73,7 +73,7 @@ theNameIsOnlyOfThoseThatAskForIt = onDatabase migrations $ \db -> do
 
 whatTheirCodesMayHave :: Property
 whatTheirCodesMayHave = map unfit ["AB12", "a-1_b", "ab1", "-A12", "https://x", "a.b.c", "ñandú", "con espacio"]
-  === [Nothing, Nothing, Just Short, Just Signs, Just Signs, Just Signs, Just Signs, Just Signs]
+  === [Nothing, Nothing, Just TooShort, Just OtherSigns, Just OtherSigns, Just OtherSigns, Just OtherSigns, Just OtherSigns]
 
 aDoubtIsSaidOnce :: Property
 aDoubtIsSaidOnce = onDatabase migrations $ \db -> do

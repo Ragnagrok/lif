@@ -22,6 +22,7 @@ import Platform
 import Publishing
 import Redeemed
 import Selling
+import Sheets
 import Till
 import Vef
 import Vef.Html hiding (start)
@@ -31,7 +32,7 @@ import Vef.Url
 data Screen
   = Blank | Nowhere
   | Entering' Entering.Model | Confirming Form
-  | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Publishing' Publishing.Model
+  | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Sheets' Sheets.Model | Publishing' Publishing.Model
   | Books' Books.Model | Metrics' Metrics.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
   deriving (ToJson, FromJson)
 
@@ -44,7 +45,7 @@ type Url' = String
 data Msg
   = Moved Url
   | Who (Either Error Me)
-  | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InPublishing Publishing.Msg
+  | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InSheets Sheets.Msg | InPublishing Publishing.Msg
   | InBooks Books.Msg | InMetrics Metrics.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InPlatform Platform.Msg | InMarket Market.Msg
   | Wrote String String
   | Confirm'
@@ -62,13 +63,20 @@ brand :: String
 brand = "Regalos"
 
 program :: Server -> Pages Model Msg
-program server = Pages {start = begin server, update = step server, subscriptions = const [], title = titleOf, view = look, moved = Moved}
+program server = Pages {start = begin server, update = step server, subscriptions = listening, title = titleOf, view = look, moved = Moved}
 
 begin :: Server -> Url -> (Model, [Cmd Msg])
 begin server url = case url.path of
   "canal" : _ -> open server url m
   _ -> (m, [whoAsk server])
   where m = Model {url = address url, who = Waiting, screen' = Blank, toast = "", told = 0, menu = False}
+
+-- What a screen waits for.
+listening :: Model -> [Sub Msg]
+listening m = case m.screen' of
+  Selling' s -> map (fmap InSelling) (Selling.subscriptions s)
+  Sheets' s -> map (fmap InSheets) (Sheets.subscriptions s)
+  _ -> []
 
 whoAsk :: Server -> Cmd Msg
 whoAsk server = perform (Who <$> askTo server portal.me ())
@@ -100,11 +108,11 @@ open server url m0 = case url.path of
       "canjes" : _ -> put Redeemed' InRedeemed (Redeemed.start env url)
       "catalogo" : _ | may env SeeCatalog -> put Selling' InSelling (Selling.start env url)
       "publicaciones" : _ | may env SeeCatalog -> put Publishing' InPublishing (Publishing.start env url)
-      x : _ | x == "ventas", may env SeeNumbers -> put Books' InBooks (Books.start env url)
+      x : _ | x == "ventas", may env SeeNumbers -> put Books' InBooks (Books.start env)
             | x == "metricas", may env SeeNumbers -> put Metrics' InMetrics (Metrics.start env)
             | x == "liquidaciones", may env SeePayouts -> put Paid' InPaid (Paid.start env url)
             | x == "banco", may env SeeBank -> put Accounts' InAccounts (Accounts.start env)
-            | x == "exportaciones" -> put Books' InBooks (Books.start env url)
+            | x == "exportaciones" -> put Sheets' InSheets (Sheets.start env url)
             | Just _ <- find (\(path', _, _) -> path' == [x]) (office env) -> put Office' InOffice (Office.start env url)
       _ -> (m {screen' = Nowhere}, [])
 
@@ -125,6 +133,7 @@ step server msg m = case msg of
   InBulk x | Bulk' s <- m.screen' -> withEnv (\env -> news Bulk' InBulk (Bulk.update env x s))
   InRedeemed x | Redeemed' s <- m.screen' -> withEnv (\env -> news Redeemed' InRedeemed (Redeemed.update env x s))
   InSelling x | Selling' s <- m.screen' -> withEnv (\env -> news Selling' InSelling (Selling.update env x s))
+  InSheets x | Sheets' s <- m.screen' -> withEnv (\env -> news Sheets' InSheets (Sheets.update env x s))
   InPublishing x | Publishing' s <- m.screen' -> withEnv (\env -> news Publishing' InPublishing (Publishing.update env x s))
   InBooks x | Books' s <- m.screen' -> withEnv (\env -> news Books' InBooks (Books.update env x s))
   InMetrics x | Metrics' s <- m.screen' -> withEnv (\env -> news Metrics' InMetrics (Metrics.update env x s))
@@ -230,6 +239,7 @@ look m = div []
          Bulk' s -> InBulk <$> Bulk.view env s
          Redeemed' s -> InRedeemed <$> Redeemed.view env s
          Selling' s -> InSelling <$> Selling.view env s
+         Sheets' s -> InSheets <$> Sheets.view env s
          Publishing' s -> InPublishing <$> Publishing.view env s
          Books' s -> InBooks <$> Books.view env s
          Metrics' s -> InMetrics <$> Metrics.view env s

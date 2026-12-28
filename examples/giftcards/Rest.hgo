@@ -105,7 +105,7 @@ codeJson s value asking = do
     c <- from codes
     l <- from lots
     p <- from products
-    where_ (lower c.value .== val (clean value) .&& c.merchantId .== val s.merchant .&& l.id .== c.lotId .&& p.id .== l.productId)
+    where_ (spelt c.value value .&& c.merchantId .== val s.merchant .&& l.id .== c.lotId .&& p.id .== l.productId)
     pure ((,) <$> ((,,,,,,,,) <$> col c.id <*> col l.id <*> col p.id <*> col p.name <*> col c.value <*> tagged c.status <*> col c.amount <*> col c.balance <*> col c.expiresAt)
       <*> ((,,,,) <$> readOffer p <*> col p.currency <*> col c.usedAt <*> col c.saleId <*> col c.lockedUntil))
   pure $ case found of
@@ -168,7 +168,7 @@ rest db set =
       if S.strip b.document == "" then pure (invalid lang [("documentNumber", "Required")]) else
         transaction db (do
           v <- verify set.secret s (Verify {code = b.code, branch = b.branch, document = b.document})
-          row <- selectOne (do { c <- from codes; where_ (lower c.value .== val (clean b.code)); pure ((,,) <$> col c.id <*> col c.verifiedUntil <*> col c.lockedUntil) })
+          row <- selectOne (do { c <- from codes; where_ (spelt c.value b.code); pure ((,,) <$> col c.id <*> col c.verifiedUntil <*> col c.lockedUntil) })
           pure (object ["codeId" .= fmap (\(CodesId n, _, _) -> idOf "cod" n) row, "match" .= v.match, "fullName" .= (if v.fullName == "" then Nothing else Just v.fullName)
             , "verifiedUntil" .= (if v.match then row >>= (\(_, t, _) -> iso8601 <$> t) else Nothing), "attemptsRemaining" .= v.left, "lockedUntil" .= (if v.locked == "" then Nothing else row >>= (\(_, _, t) -> iso8601 <$> t))]))
           >>= pure . either (refused lang) good

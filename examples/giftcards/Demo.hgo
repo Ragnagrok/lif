@@ -202,7 +202,8 @@ main = do
         let paid' = addSeconds (6 * 86400) born
         set' (\y -> [y.payBy .= val (Just due), y.paidAt .= val (Just paid'), y.assumedFrom .= val (Just paid')])
         when (i < 5 || not ordered) (ok "received" (received s x.id) >> set' (\y -> [y.receivedAt .= val (Just (addSeconds 86400 paid'))]))
-  _ <- ok "sheet" (newExport "seed" s (NewExport {kind = "canjes", since = "", until = "", lot = Nothing}))
+  forM_ [("disponibles", Excel), ("ventas", Excel), ("canjes", Csv)] $ \(kind, format) ->
+    ok "sheet" (newExport "seed" s (NewExport {kind, since = "", until = "", lot = Nothing, format}))
   () <$ pure draft
   putStrLn ("Café Aurora is there: " ++ show (length days) ++ " purchases tried")
 

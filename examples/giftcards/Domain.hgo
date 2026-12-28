@@ -2,6 +2,7 @@
 -- does anything: it says what there is, and who may do what.
 module Domain where
 
+import Data.Char (isAlphaNum, isAscii)
 import Data.Json
 import Data.List (intersect)
 import qualified Data.String as S
@@ -107,13 +108,38 @@ placeOf = \case
   Brought _ -> TheirSystem
   ForAll _ _ -> TheirSystem
 
-data LotStatus = Selling | SoldOut | Over | Annulled | Replaced
+-- One that is Filling has its codes being loaded: it sells when all are there.
+data LotStatus = Filling | Selling | SoldOut | Over | Annulled | Replaced
   deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
 
 data LotKind = ByUnits | ByBudget | ByList | ByAll
   deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
 
 data CodeStatus = Free | Sold | Used
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+-- Why a code of one's own does not serve.
+data Unfit = TooShort | TooLong | OtherSigns | Doubled | InUse
+  deriving (Eq, Ord, Show, ToJson, FromJson)
+
+-- Letters with no accent, digits, - and _, and the first is not one of these.
+unfit :: String -> Maybe Unfit
+unfit c
+  | S.length c < 4 = Just TooShort
+  | S.length c > 64 = Just TooLong
+  | S.all (\x -> isAscii x && (isAlphaNum x || S.elem x "-_")) c && not (S.any (`S.elem` "-_") (S.take 1 c)) = Nothing
+  | otherwise = Just OtherSigns
+
+data LoadStatus = Previewed | Loading | Loaded
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+-- Sheets to download --------------------------------------------------
+
+-- Gone is that its days passed.
+data ExportStatus = InLine | Making | Ready | Failed | Gone
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data Format = Excel | Csv
   deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
 
 -- Publications --------------------------------------------------------

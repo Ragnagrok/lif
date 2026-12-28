@@ -19,6 +19,7 @@ import qualified Data.String as S
 import Data.Time (Time, getCurrentTime)
 import Domain
 import qualified Exports
+import qualified Loads
 import FakeShop
 import Lif.Clock
 import Letters (page)
@@ -72,7 +73,7 @@ main = do
 
 working :: DB -> Settings -> Maybe (String, String) -> IO ()
 working db set smtp = do
-  let handlers = mailsAs (page set) smtp : Exports.handler : doing closing closeOf : doing assuming (assume . PayoutsId) : doing reminding (remind set . PayoutsId) : Shop.handlers db set.secret
+  let handlers = mailsAs (page set) smtp : Exports.handlers db set ++ Loads.handler set : doing closing closeOf : doing assuming (assume . PayoutsId) : doing reminding (remind set . PayoutsId) : Shop.handlers db set.secret
   -- several at once: a shop that does not answer does not hold the mails
   _ <- forkIO (work db 3 handlers)
   keep db
@@ -81,6 +82,7 @@ working db set smtp = do
     , planned "remind-received" (daily 12) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue reminding n))
     , planned "forget-people" (daily 6) (\_ -> forgetPeople >> Staff.forgetLetters)
     , planned "staff-morning" (daily 12) (\_ -> Staff.morning set)
+    , planned "forget-sheets" (daily 5) (\_ -> Exports.forgetOld >> Loads.forgetPreviews)
     , planned "sweep-coupons" (daily 7) (\_ -> Shop.sweep)
     ]
   where
@@ -199,7 +201,7 @@ fileRoute db = route "GET /archivos/{id}" $ \r -> case read (pathValue "id" r) o
       Just (name, type_, content, public) | Right b <- base64DecodeBytes content ->
         let shows' = type_ `elem` ["image/png", "image/jpeg", "image/webp"]
          in withHeader "Cache-Control" (if public then "public, max-age=86400" else "private, no-store")
-              (if shows' then bytes type_ b else withHeader "Content-Disposition" ("attachment; filename=\"" ++ S.filter (\c -> c > ' ' && c /= '"' && c /= '\\' && c < '\x7f') name ++ "\"") (bytes (if S.isPrefixOf "text/csv" type_ then type_ else "application/octet-stream") b))
+              (if shows' then bytes type_ b else withHeader "Content-Disposition" ("attachment; filename=\"" ++ S.filter (\c -> c > ' ' && c /= '"' && c /= '\\' && c < '\x7f') name ++ "\"") (bytes (if S.isPrefixOf "text/csv" type_ || S.isSuffixOf "spreadsheetml.sheet" type_ then type_ else "application/octet-stream") b))
       _ -> notFound
   where
     open n = do
@@ -212,7 +214,8 @@ fileRoute db = route "GET /archivos/{id}" $ \r -> case read (pathValue "id" r) o
       Just w -> case w.seat of
         Nothing -> pure False
         Just s -> do
-          sheet <- selectOne (do { x <- from exports; where_ (x.merchantId .== val s.merchant .&& x.fileId .== some (val (FilesId n)) .&& (x.userId .== val s.user .|| val (s.role == Admin))); pure (col x.id) })
+          sheet <- selectOne (do { x <- from exports; where_ (Exports.openTo s x .&& x.fileId .== some (val (FilesId n))); pure (col x.id) })
+          forM_ sheet Exports.taken
           paper <- if not (can s.role SeePayouts) then pure Nothing else selectOne (do { x <- from payouts; where_ (x.merchantId .== val s.merchant .&& (x.invoice .== some (val (FilesId n)) .|| x.proof .== some (val (FilesId n)))); pure (col x.id) })
           pure (isJust sheet || isJust paper)
 

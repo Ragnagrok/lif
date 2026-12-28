@@ -8,78 +8,143 @@ import Api (NewExport (..))
 import Catalog
 import Control.Monad
 import Counter
-import qualified Data.Csv as Csv
-import Data.Encoding (base64Encode)
-
+import Data.Char (isAlphaNum, isAscii)
+import Data.Encoding (base64Encode, base64EncodeBytes)
+import Data.Maybe (isJust)
 import qualified Data.String as S
-import Data.Time (Time)
+import Data.Time (Time, addSeconds)
 import Domain
 import Lif.Clock
 import Lif.Money
+import Lif.Mail (Mail (..))
 import Lif.Queue
+import Lif.Sheet
 import Lif.Sql
 import Payouts
 import Schema
 
-sheets :: Queue Int
+sheets, toTell :: Queue Int
 sheets = queue "sheets"
+toTell = queue "sheet-ready"
 
+-- What there is, and who may ask for it.
 kindsOf :: [(String, (String, May))]
-kindsOf = [("canjes", ("Canjes", Export)), ("usos", ("Usos informados", Export)), ("ventas", ("Ventas", SeeNumbers)), ("codigos", ("Códigos de un lote", LoadCodes)), ("liquidaciones", ("Liquidaciones", SeePayouts))]
+kindsOf = [("canjes", ("Canjes", Export)), ("usos", ("Usos informados", SeeCatalog)), ("ventas", ("Ventas", SeeNumbers)), ("codigos", ("Códigos de un lote", SeeCatalog)), ("disponibles", ("Códigos disponibles", SeeCatalog)), ("liquidaciones", ("Liquidaciones", SeePayouts))]
 
 newExport :: String -> Seat -> NewExport -> Tx Api.Wrong Int
 newExport seed s e = do
-  (_, may) <- orWrong "Esa planilla no existe" (pure (lookup e.kind kindsOf))
+  (title, may) <- orWrong "Esa planilla no existe" (pure (lookup e.kind kindsOf))
   needs "" "Tu rol no puede descargar esa planilla" (can s.role may)
   needs "since" "El desde va antes que el hasta" (e.since == "" || e.until == "" || e.since <= e.until)
   now <- moment
-  when (e.kind == "codigos") $ do
-    n <- maybe (refuse (Api.wrong "Elegí el lote")) pure e.lot
-    b <- orWrong "Ese lote no está" (selectOne (do { l <- from lots; p <- from products; where_ (l.id .== val (LotsId n) .&& p.id .== l.productId .&& p.merchantId .== val s.merchant); pure (readBatch l) }))
-    makeCodes seed s b
-    () <$ update lots (\l -> [l.downloadedAt .= val (Just now)]) (\l -> l.id .== val b.id)
-  ExportsId new <- insertGet (Exports {id = fresh, merchantId = val s.merchant, userId = val s.user, kind = val e.kind, since = val e.since, until = val e.until, lot = val e.lot, fileId = val Nothing, rows = val 0, at = val now}) (\x -> col x.id)
+  let stamp = formatIn s.zone "2006-01-02-1504" now
+      days = S.concat ["_" ++ d | d <- [e.since, e.until], d /= ""]
+  (about, called) <- if e.kind /= "codigos" then pure ("", slug title ++ days) else do
+     n <- maybe (refuse (Api.wrong "Elegí el lote")) pure e.lot
+     (b, product) <- orWrong "Ese lote no está" (selectOne (do { l <- from lots; p <- from products; where_ (l.id .== val (LotsId n) .&& p.id .== l.productId .&& p.merchantId .== val s.merchant); pure ((,) <$> readBatch l <*> col p.name) }))
+     needs "" "Sólo se descargan los códigos de un lote por cantidad" (b.kind `elem` [ByUnits, ByList])
+     needs "" "Ese lote ya no tiene códigos" (b.state `notElem` [Annulled, Filling])
+     needs "" "Lo que no vendió pasó al lote nuevo: descargalos desde ahí" (b.made || b.state /= Replaced)
+     needs "" "Los códigos de ese lote todavía no se crearon: pedíselos a un Administrador o un Encargado" (b.made || can s.role LoadCodes)
+     makeCodes seed s b
+     _ <- update lots (\l -> [l.downloadedAt .= val (Just now)]) (\l -> l.id .== val b.id)
+     let day = dayAt s.zone b.created
+     pure (product ++ ", lote del " ++ dated day, "codigos_" ++ slug product ++ "_lote-" ++ day)
+  ExportsId new <- insertGet (Exports
+    { id = fresh, merchantId = val s.merchant, userId = val s.user, kind = val e.kind, since = val e.since, until = val e.until, lot = val e.lot, fileId = val Nothing, rows = val 0, at = val now, status = tag InLine
+    , format = tag e.format, name = val (called ++ "_" ++ stamp ++ (if e.format == Excel then ".xlsx" else ".csv")), about = val about, readyAt = val Nothing, downloadedAt = val Nothing }) (\x -> col x.id)
   enqueue sheets new
-  note s ("Pidió una planilla de " ++ e.kind)
+  note s ("Pidió la planilla " ++ title ++ (if about == "" then "" else ": " ++ about))
   pure new
 
-exportsOf :: Seat -> Tx e [Api.Export]
-exportsOf s = select $ do
-  x <- from exports
-  u <- from users
-  -- those that one may open
-  where_ (x.merchantId .== val s.merchant .&& u.id .== x.userId .&& (x.userId .== val s.user .|| val (s.role == Admin)))
-  descending x.id
-  page 50 0
-  pure ((\(ExportsId i) kind since until who at rows file -> Api.Export {id = i, kind = maybe kind fst (lookup kind kindsOf), period = if since == "" && until == "" then "Todo" else since ++ " a " ++ until, who, at = when_ s.zone at, rows, file = (\(FilesId f) -> f) <$> file})
-    <$> col x.id <*> col x.kind <*> col x.since <*> col x.until <*> col u.name <*> col x.at <*> col x.rows <*> col x.fileId)
+-- "Gift card $10.000" is gift-card-10000 in the name of a file.
+slug :: String -> String
+slug t = S.intercalate "-" (words (S.map (\c -> if isAscii c && isAlphaNum c then c else ' ') (S.filter (\c -> not (S.elem c ".,$")) (S.map plain (S.toLower t)))))
+  where plain c = fromMaybe c (lookup c (zip (unpack "áéíóúüñãõâêôç") (unpack "aeiouunaoaeoc")))
 
-handler :: Handler
-handler = doing sheets $ \n -> do
-  found <- selectOne $ do
-    x <- from exports
-    m <- from merchants
-    where_ (x.id .== val (ExportsId n) .&& m.id .== x.merchantId)
-    pure ((,,,,,,) <$> col x.merchantId <*> col x.userId <*> col m.zone <*> col x.kind <*> col x.since <*> col x.until <*> col x.lot)
-  forM_ found $ \(merchant, user, zone, kind, since, until, lot) -> do
-    -- who has branches exports what was redeemed in them
-    mine <- select (do { b <- from memberBranches; m <- from members; where_ (m.id .== b.memberId .&& m.userId .== val user .&& m.merchantId .== val merchant); pure (col b.branchId) })
-    (header, rows) <- sheet ((plainSeat merchant) {zone, mine}) kind since until lot
-    let body = "\xFEFF" ++ Csv.encodeWith Csv.Semicolon (header : map (map safe) rows)
-    file <- insertGet (Files {id = fresh, name = val (kind ++ "-" ++ show n ++ ".csv"), type_ = val "text/csv; charset=utf-8", content = val (base64Encode body)}) (\f -> col f.id)
-    () <$ update exports (\x -> [x.fileId .= val (Just file), x.rows .= val (length rows)]) (\x -> x.id .== val (ExportsId n))
+-- Those of the team, of what one's role may ask for. Who has branches opens only their
+-- own: others' have what was redeemed in other places.
+openTo :: Seat -> Exports Expr -> Expr Bool
+openTo s x = x.merchantId .== val s.merchant .&& oneOf x.kind [k | (k, (_, may)) <- kindsOf, can s.role may] .&& (x.userId .== val s.user .|| val (null s.mine))
+
+exportsOf :: Seat -> (Maybe Int, Int) -> Tx e (Api.Listed Api.Export)
+exportsOf s (one, n) = do
+  failed <- failedJobs' "sheets"
+  let those = do
+        x <- from exports
+        u <- from users
+        where_ (openTo s x .&& u.id .== x.userId)
+        whenJust_ one (\k -> x.id .== val (ExportsId k))
+        pure (x, u)
+      row (ExportsId id) kind since until who at rows file status about name' down lot = Api.Export
+        { id, lot, kind = maybe kind fst (lookup kind kindsOf), period = if since == "" && until == "" then "" else since ++ " a " ++ until, who, at = when_ s.zone at, rows, about, name = name', downloaded = isJust down
+        , file = (\(FilesId f) -> f) <$> file, status = if status `elem` [InLine, Making] && id `elem` failed then Failed else status }
+  count <- selectOne (do { (x, _) <- those; pure (col (countOf x.id)) })
+  rows <- select $ do
+    (x, u) <- those
+    descending x.id
+    page 30 (30 * n)
+    pure (row <$> col x.id <*> col x.kind <*> col x.since <*> col x.until <*> col u.name <*> col x.at <*> col x.rows <*> col x.fileId <*> tagged x.status <*> col x.about <*> col x.name <*> col x.downloadedAt <*> col x.lot)
+  pure (Api.Listed {rows, count = fromMaybe 0 count})
+
+-- A sheet is made once, and said while it is being made. Who asked has it by itself if
+-- the page is still there; if in a while nobody took it, a mail says that it is ready.
+handlers :: DB -> Settings -> [Handler]
+handlers db set = [trying (Just 4) 60 making, telling']
   where
-    -- a cell that starts so is a formula for a spreadsheet
-    safe c = if S.any (`S.elem` "=+-@\t\r") (S.take 1 c) then "'" ++ c else c
+    making = telling sheets (\_ n -> Right () <$ make db n)
+    telling' = doing toTell $ \n -> do
+      found <- selectOne (do { x <- from exports; u <- from users; where_ (x.id .== val (ExportsId n) .&& u.id .== x.userId .&& x.status .== tag Ready .&& isNull x.downloadedAt); pure ((,,,,) <$> col x.merchantId <*> col x.kind <*> col x.about <*> col x.rows <*> col u.email) })
+      forM_ found $ \(merchant, kind, about, rows, email) -> letter (Just merchant) False (Mail
+        { to = email, subject = "Tu planilla está lista"
+        , body = "Ya podés descargar la planilla que pediste: " ++ maybe kind fst (lookup kind kindsOf) ++ (if about == "" then "" else ", " ++ about) ++ ". Tiene " ++ show rows ++ (if rows == 1 then " fila" else " filas") ++ " y queda guardada 7 días.\n\nIr a Exportaciones: " ++ set.address ++ "/exportaciones?ver=" ++ show n })
 
-money :: Maybe Money -> String
-money = maybe "" (S.replace "." "," . S.dropEnd 2 . amount)
+make :: DB -> Int -> IO ()
+make db n = do
+  let this x = x.id .== val (ExportsId n)
+  _ <- always db (update exports (\x -> [x.status .= tag Making]) (\x -> this x .&& x.status .== tag InLine))
+  always db $ do
+    found <- selectOne $ do
+      x <- from exports
+      m <- from merchants
+      where_ (this x .&& x.status .== tag Making .&& m.id .== x.merchantId)
+      pure ((,,,,,,,,) <$> col x.merchantId <*> col x.userId <*> col m.zone <*> col x.kind <*> col x.since <*> col x.until <*> col x.lot <*> tagged x.format <*> col x.name)
+    forM_ found $ \(merchant, user, zone, kind, since, until, lot, format, name') -> do
+      -- who has branches exports what was redeemed in them
+      mine <- select (do { b <- from memberBranches; m <- from members; where_ (m.id .== b.memberId .&& m.userId .== val user .&& m.merchantId .== val merchant); pure (col b.branchId) })
+      (header, rows) <- sheet ((plainSeat merchant) {zone, mine}) kind since until lot
+      let whole = map Text header : rows
+          (type', content) = case format of
+             Excel -> ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64EncodeBytes (book (maybe kind fst (lookup kind kindsOf)) whole))
+             Csv -> ("text/csv; charset=utf-8", base64Encode (csv whole))
+      file <- insertGet (Files {id = fresh, name = val name', type_ = val type', content = val content}) (\f -> col f.id)
+      now <- moment
+      _ <- update exports (\x -> [x.fileId .= val (Just file), x.rows .= val (length rows), x.status .= tag Ready, x.readyAt .= val (Just now)]) this
+      enqueueAt (addSeconds 45 now) toTell n
 
-sheet :: Seat -> String -> String -> String -> Maybe Int -> Tx e ([String], [[String]])
+-- That somebody downloaded it, the first time.
+taken :: ExportsId -> Tx e ()
+taken n = do
+  now <- moment
+  () <$ update exports (\x -> [x.downloadedAt .= val (Just now)]) (\x -> x.id .== val n .&& isNull x.downloadedAt)
+
+-- They have codes that are worth money: after seven days nobody has them here.
+forgetOld :: Tx e ()
+forgetOld = do
+  now <- moment
+  old <- select (do { x <- from exports; where_ (x.status .== tag Ready .&& orElse x.readyAt x.at .< val (addSeconds (-604800) now)); pure ((,) <$> col x.id <*> col x.fileId) })
+  forM_ old $ \(x, file) -> do
+    _ <- update exports (\e -> [e.status .= tag Gone, e.fileId .= val Nothing]) (\e -> e.id .== val x)
+    forM_ file (\f -> delete files (\y -> y.id .== val f))
+
+money :: Maybe Money -> Cell
+money = Number . maybe "" (S.dropEnd 2 . amount)
+
+sheet :: Seat -> String -> String -> String -> Maybe Int -> Tx e ([String], [[Cell]])
 sheet s kind since until lot = case kind of
   "canjes" -> do
     rs <- redemptionsWhere s anyOf {since, until, size = 1000000}
-    pure (["Número", "Fecha", "Código", "Producto", "Valor", "Sucursal", "Quién", "Medio", "Moneda", "Monto", "Saldo"], [[formatted r.number, r.at, r.code, r.product, r.offer, r.branch, r.who, r.medium, r.currency, money r.amount, money r.remaining] | r <- rs])
+    pure (["Número", "Fecha", "Código", "Producto", "Valor", "Sucursal", "Quién", "Medio", "Moneda", "Monto", "Saldo"], [[Text (formatted r.number), Day r.at, Text r.code, Text r.product, Text r.offer, Text r.branch, Text r.who, Text r.medium, Text r.currency, money r.amount, money r.remaining] | r <- rs])
   "usos" -> do
     rs <- select $ do
       r <- from reports
@@ -89,7 +154,7 @@ sheet s kind since until lot = case kind of
       where_ (r.merchantId .== val s.merchant .&& c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId)
       range r.at
       ascending r.id
-      pure ((\a b c' d -> [when_ s.zone a, b, c', d]) <$> col r.at <*> col c.value <*> col p.name <*> col r.origin)
+      pure ((\a b c' d -> [Day (when_ s.zone a), Text b, Text c', Text d]) <$> col r.at <*> col c.value <*> col p.name <*> col r.origin)
     pure (["Fecha", "Código", "Producto", "Origen"], rs)
   "ventas" -> do
     rs <- select $ do
@@ -99,25 +164,52 @@ sheet s kind since until lot = case kind of
       where_ (x.merchantId .== val s.merchant .&& p.id .== x.productId .&& o.id .== x.orderId)
       range x.at
       ascending x.id
-      pure ((\at who name kind' place currency m points -> [when_ s.zone at, who, name, saleKind kind', if place == Here then "En el portal" else "En tu sistema", currency, money (Just m), money ((\k -> percent k m) <$> points)])
+      pure ((\at who name kind' place currency m points -> [Day (when_ s.zone at), Text who, Text name, Text (saleKind kind'), Text (if place == Here then "En el portal" else "En tu sistema"), Text currency, money (Just m), money ((\k -> percent k m) <$> points)])
         <$> col x.at <*> col o.channel <*> col p.name <*> tagged x.kind <*> tagged x.place <*> col x.currency <*> col x.amount <*> col x.points)
     pure (["Fecha", "Canal", "Producto", "Tipo", "Se canjea", "Moneda", "Monto", "Comisión"], rs)
   "codigos" -> do
     now <- moment
-    shared <- join <$> selectOne (do { l <- from lots; where_ (l.id .== val (LotsId (fromMaybe 0 lot))); pure (col l.shared) })
+    lot' <- selectOne (do { l <- from lots; where_ (l.id .== val (LotsId (fromMaybe 0 lot))); pure (readBatch l) })
+    let over = maybe False (\b -> statusAt now b == Over) lot'
     rs <- select $ do
       c <- from codes
       where_ (c.lotId .== val (LotsId (fromMaybe 0 lot)) .&& c.merchantId .== val s.merchant)
       ascending c.id
-      pure ((\v st e m b -> [v, stateOfCode now st e, maybe "" (dayAt s.zone) e, money m, money b]) <$> col c.value <*> tagged c.status <*> col c.expiresAt <*> col c.amount <*> col c.balance)
-    pure (["Código", "Estado", "Vence", "Valor", "Saldo"], maybe rs (\v -> [[v, "Para todos", "", "", ""]]) shared)
+      pure ((\v st e m b -> [Text v, Text (if over && st == Free then "Vencido" else stateOfCode now st e), Day (maybe "" (dayAt s.zone) e), money m, money b]) <$> col c.value <*> tagged c.status <*> col c.expiresAt <*> col c.amount <*> col c.balance)
+    pure (["Código", "Estado", "Vence", "Valor", "Saldo"], rs)
+  "disponibles" -> do
+    now <- moment
+    ls <- select (do { l <- from lots; p <- from products; where_ (p.id .== l.productId .&& p.merchantId .== val s.merchant .&& l.status ./= tag Filling); ascending p.name; ascending l.id; pure ((,,,) <$> readBatch l <*> col p.name <*> tagged p.kind <*> col p.currency) })
+    used <- usedOf s
+    let whole n = Number (show n)
+    pure (["Producto", "Tipo", "Lote", "Estado", "Se vende hasta", "Moneda", "Total", "Disponibles", "Vendidos", "Canjeados"],
+      [ [Text product, Text (saleKind kind'), Day (dayAt s.zone b.created), Text (lotState (statusAt now b)), Day (maybe "" (dayAt s.zone) b.sellUntil)]
+          ++ (case b.budget of
+                Just m -> [Text currency, money (Just m), money (Just (minus m b.spent)), money (Just b.spent), money (Just gone)]
+                Nothing -> [Text "", maybe (Text "Sin límite") whole b.units, case left b of { Codes' n | b.state /= Annulled -> whole n; NoLimit -> Text "Sin límite"; _ -> whole 0 }, whole b.sold, whole n'])
+      | (b, product, kind', currency) <- ls, let (n', gone) = fromMaybe (0, zero) (lookup b.id used) ])
   _ -> do
     ps <- payoutsOf (Just s.merchant) Nothing
-    pure (["Número", "Período", "Tipo", "Moneda", "Bruto", "Comisión", "Neto", "Estado", "Pagada", "Referencia"], [[formattedPayout p.number, p.period, if p.kind == PaymentOrder then "Orden de pago" else "Con factura", p.currency, money (Just p.gross), money (Just p.commission), money (Just p.net), payoutState p.status, p.paidAt, p.reference] | p <- ps])
+    pure (["Número", "Período", "Tipo", "Moneda", "Bruto", "Comisión", "Neto", "Estado", "Pagada", "Referencia"], [[Text (formattedPayout p.number), Text p.period, Text (if p.kind == PaymentOrder then "Orden de pago" else "Con factura"), Text p.currency, money (Just p.gross), money (Just p.commission), money (Just p.net), Text (payoutState p.status), Day p.paidAt, Text p.reference] | p <- ps])
   where
     range at = do
       whenJust_ (startOf s.zone since) (\t -> at .>= val t)
       whenJust_ (endOf s.zone until) (\t -> at .<= val t)
+
+-- How many of each lot were redeemed or reported, and for how much.
+usedOf :: Seat -> Tx e [(LotsId, (Int, Money))]
+usedOf s = do
+  rows <- sql [T "select c.lot_id, count(*) filter (where c.status = 'Used'), coalesce(sum(c.amount - c.balance), 0) from codes c where c.merchant_id = ", P (put s.merchant), T " group by c.lot_id"]
+  pure [(LotsId l, (n, m)) | [a, b, c] <- rows, Just l <- [get a], Just n <- [get b], Just m <- [get c]]
+
+lotState :: LotStatus -> String
+lotState = \case
+  Filling -> "Cargándose"
+  Selling -> "A la venta"
+  SoldOut -> "Agotado"
+  Over -> "Vencido"
+  Annulled -> "Anulado"
+  Replaced -> "Reemplazado"
 
 saleKind :: Kind -> String
 saleKind = \case

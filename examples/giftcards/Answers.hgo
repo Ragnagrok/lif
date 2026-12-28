@@ -9,12 +9,12 @@ import Banks
 import Catalog
 import Control.Monad
 import Counter
-import qualified Data.Csv as Csv
 import Data.Json (encode)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Exports
+import qualified Loads
 import Lif.Clock
 import Lif.Mail (Mail (..), mail)
 import Lif.Safe
@@ -67,12 +67,15 @@ portalOf db set = Portal
   , withdrawBank = writing EditBank withdrawBank
   , history = reading SeeHistory events
   , products = reading SeeCatalog (\s () -> productsOf s Nothing)
-  , product = reading SeeCatalog productPage
+  , product = reading SeeCatalog (\s n -> productPage s n >>= traverse (\x -> (\loads -> x {loads}) <$> Loads.loadsOf s n))
   , saveProduct = writing EditProducts (savingProduct set.brand)
   , setProduct = writing EditProducts setProduct
   , deleteProduct = writing EditProducts deleteProduct
   , createLot = seated LoadCodes (\s l -> token letterDigits 30 >>= \seed -> transaction db (createLot seed s l))
-  , readLot = seated LoadCodes (\_ sheet' -> readCodes sheet')
+  , previewLoad = seated LoadCodes (\s x -> limited db ("sheets/" ++ show s.merchant) 30 3600 >>= \case
+      Left wait -> pure (Left (Wrong {field = "codes", why = "Subiste muchas planillas en la última hora. Probá de nuevo en " ++ show (quot (wait + 59) 60) ++ " minutos"}))
+      Right _ -> transaction db (Loads.preview set s x))
+  , startLoad = writing LoadCodes Loads.startLoad
   , changeLot = writing LoadCodes changeLot
   , setCoupons = writing SetCoupons setCoupons
   , pubs = reading SeeCatalog (\s () -> pubsOf s Nothing)
@@ -103,7 +106,7 @@ portalOf db set = Portal
   , sendInvoice = writing HandlePayouts sendInvoice
   , received = writing HandlePayouts received
   , complain = writing HandlePayouts (complain set)
-  , exports = reading Domain.Export (\s () -> exportsOf s)
+  , exports = reading Domain.Export exportsOf
   , newExport = seated Domain.Export (\s e -> token letterDigits 30 >>= \seed -> transaction db (newExport seed s e))
   , shop = reading SeeCatalog (\s () -> shopOf' s)
   , connectShop = seated HandleShop (\s x -> connectShop db s (seal set.secret) x)
@@ -130,20 +133,15 @@ portalOf db set = Portal
             needs "email" "Ese email ya tiene cuenta" (isNothing taken)
             () <$ update users (\u -> [u.email .= val email]) (\u -> u.id .== val w.user)
           sendCode set w.user (if email == "" then w.email else email) code
-    readCodes sheet' = do
-      let rows' = either (const (map pure (lines sheet'))) id (Csv.decodeWith (if S.elem ';' sheet' then Csv.Semicolon else Csv.Comma) (fromMaybe sheet' (S.stripPrefix "\xFEFF" sheet')))
-          cells = [S.strip c | c : _ <- rows', S.strip c /= ""]
-          values = case cells of
-            c : cs | S.toLower c `elem` ["código", "codigo", "códigos", "codigos", "code"] -> cs
-            cs -> cs
-      there <- always db (select (do { c <- from codes; where_ (oneOf (lower c.value) (map S.toLower values)); pure (col (lower c.value)) }))
-      pure (marked there values)
-    marked _ [] = []
-    marked seen (c : cs) = (c, unfit c == Nothing && not (S.toLower c `elem` seen)) : marked (S.toLower c : seen) cs
 
 -- What is proposed does not rule yet, so its percentages are not told.
 agreedOnly :: Agreement -> Agreement
 agreedOnly a = if a.confirmed then a else a {cardPoints = 0, voucherPoints = 0}
+
+firstOf :: [a] -> Maybe a
+firstOf = \case
+  x : _ -> Just x
+  [] -> Nothing
 
 staffOf :: DB -> Settings -> Staff (Answer Who)
 staffOf db set = Staff

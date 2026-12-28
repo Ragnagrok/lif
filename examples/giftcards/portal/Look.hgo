@@ -2,6 +2,7 @@
 module Look where
 
 import Api
+import Control.Concurrent (threadDelay)
 import Control.Monad
 import Data.Json (FromJson, ToJson)
 import qualified Data.List as L
@@ -27,6 +28,10 @@ data Loading a = Waiting | Lost String | Got a
 
 ask :: (ToJson a, FromJson b) => Server -> Call a b -> a -> (Loading b -> msg) -> Cmd msg
 ask server c x to = perform (to . loaded <$> askTo server c x)
+
+-- The same after so many milliseconds, for what is being made.
+askIn :: (ToJson a, FromJson b) => Int -> Server -> Call a b -> a -> (Loading b -> msg) -> Cmd msg
+askIn ms server c x to = perform (threadDelay (1000 * ms) >> to . loaded <$> askTo server c x)
 
 loaded :: Either Error a -> Loading a
 loaded = \case
@@ -96,9 +101,12 @@ written = shown
 
 -- A file as it travels, or what is wrong with it.
 chooseFile :: [String] -> IO (Either String Upload)
-chooseFile types = do
+chooseFile = choosing 8000000 "El archivo es demasiado grande: hasta 8 MB"
+
+choosing :: Int -> String -> [String] -> IO (Either String Upload)
+choosing most tooLarge types = do
   f <- chooseOne types
-  if size f > 8000000 then pure (Left "El archivo es demasiado grande: hasta 8 MB") else
+  if size f > most then pure (Left tooLarge) else
     toUrl f >>= pure . \case
       Left why -> Left why
       Right url -> Right (Upload {name = File.name f, type_ = mimeType f, content = S.drop 1 (snd (S.breakOn "," url)), width = 0})
@@ -174,6 +182,10 @@ danger m t = button [type_ "button", class_ "danger", onClick m] [text t]
 
 small' :: msg -> String -> Html msg
 small' m t = button [type_ "button", class_ "plain", onClick m] [text t]
+
+-- One that cannot be pressed now, and why.
+notNow :: String -> String -> Html msg
+notNow t why = button [type_ "button", class_ "plain", disabled True, title why] [text t]
 
 goes :: [String] -> String -> Html msg
 goes path' t = link (at path') [] [text t]

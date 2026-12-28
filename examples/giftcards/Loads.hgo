@@ -1,0 +1,141 @@
+-- Codes of one's own, from a sheet. What it has is looked at first and kept for a day;
+-- then the worker loads them by parts, and the lot sells when all are in.
+module Loads (preview, startLoad, loadsOf, handler, forgetPreviews, look) where
+
+import Access
+import Api
+import Catalog
+import Control.Monad
+import Data.Encoding (base64DecodeBytes)
+import Data.Json (FromJson, encode, toJson)
+import Data.List (foldl', isPrefixOf)
+import Data.Maybe (isJust, mapMaybe)
+import qualified Data.Set as Set
+import Data.Set (Set)
+import qualified Data.String as S
+import Data.Time (addSeconds)
+import Domain
+import Lif.Mail (Mail (..))
+import Lif.Queue
+import Lif.Sheet (Unreadable (OldBook, TooLarge), letterOf, rowsOf)
+import Lif.Sql
+import Schema
+
+most, inPart :: Int
+most = 50000
+inPart = 5000
+
+-- The rows of a sheet, and which codes are taken: what will be loaded, and what is said.
+look :: Set String -> [[String]] -> (Seen, [String])
+look taken rows = (Seen {load = 0, column = letterOf (at + 1), title, others = any (\r -> any (/= "") (take at r ++ drop (at + 1) r)) rows, good = length good, some = take 5 good, bad, signs = length (filter (S.any (`S.elem` "-_")) good)}, good)
+  where
+    numbered = zip [1 :: Int ..] (map (map S.strip) rows)
+    -- the title is above everything else, in whichever column
+    (at, title, body) = case dropWhile (all (== "") . snd) numbered of
+       (n, r) : rest
+         | (i, t) : _ <- [(i, t) | (i, t) <- zip [0 ..] r, S.toLower t `elem` titles] -> (i, t, rest)
+         | otherwise -> (length (takeWhile (== "") r), "", (n, r) : rest)
+       [] -> (0, "", [])
+    cells = [(n, c) | (n, r) <- body, c : _ <- [drop at r], c /= ""]
+    judged = reverse (snd (foldl' judge (Set.empty, []) cells))
+    judge (seen, done) (n, c) =
+      let small = S.toLower c
+          why = case unfit c of
+            Just w -> Just w
+            Nothing | Set.member small seen -> Just Doubled
+                    | Set.member small taken -> Just InUse
+                    | otherwise -> Nothing
+       in (Set.insert small seen, (n, c, why) : done)
+    good = [c | (_, c, Nothing) <- judged]
+    bad = [(w, length those, take 5 those) | w <- [TooShort, TooLong, OtherSigns, Doubled, InUse], let those = [(n, S.take 80 c) | (n, c, Just w') <- judged, w' == w], those /= []]
+    titles = ["código", "codigo", "códigos", "codigos", "code", "codes", "cupón", "cupon"]
+
+preview :: Settings -> Seat -> (Int, Upload) -> Tx Wrong Seen
+preview set s (product, u) = do
+  now <- moment
+  (p, _, status) <- owned s product
+  no (status /= Ended) "Ese producto venció"
+  no (quot (S.length u.content * 3) 4 <= 5000000) "La planilla pesa más de 5 MB: dividila en varias, o borrá las columnas que no son la de los códigos"
+  rows <- case base64DecodeBytes u.content of
+    Left _ -> refuse (Wrong {field = "codes", why = broken'})
+    Right b -> case rowsOf b of
+      Right rs -> pure rs
+      Left OldBook -> refuse (Wrong {field = "codes", why = "Es un libro de un Excel anterior a 2007: guardalo como .xlsx o como CSV"})
+      Left TooLarge -> refuse (Wrong {field = "codes", why = "La planilla pesa más de 5 MB: dividila en varias, o borrá las columnas que no son la de los códigos"})
+      Left _ -> refuse (Wrong {field = "codes", why = broken'})
+  let (first, codes') = look Set.empty rows
+  no (first.good + sum [n | (_, n, _) <- first.bad] <= most) "La planilla tiene más de 50.000 códigos: dividila en varias y subilas por separado"
+  no (first.good > 0 || first.bad /= []) "La planilla está vacía"
+  taken <- inUse codes'
+  let (seen, good) = if null taken then (first, codes') else look (Set.fromList taken) rows
+  LoadsId n <- insertGet (Loads
+    { id = fresh, merchantId = val s.merchant, userId = val s.user, productId = val p, lotId = val Nothing, name = val (S.take 200 u.name), status = tag Previewed, seen = val (toJson seen), codes = val (toJson good)
+    , atCode = val 0, skipped = val 0, at = val now }) (\l -> col l.id)
+  pure seen {load = n}
+  where
+    no ok why = needs "codes" why ok
+    broken' = "No pudimos procesar la planilla. Probá de nuevo; si sigue pasando, escribinos a " ++ set.support
+
+startLoad :: Seat -> StartLoad -> Tx Wrong ()
+startLoad s ask = do
+  now <- moment
+  (p, status, at, seen) <- orWrong "Esa planilla no está" (selectOne (do { l <- from loads; where_ (l.id .== val (LoadsId ask.load) .&& l.merchantId .== val s.merchant); pure ((,,,) <$> col l.productId <*> tagged l.status <*> col l.at <*> kept l.seen) }))
+  needs "codes" "Esa planilla ya se cargó" (status == Previewed)
+  needs "codes" "La vista previa venció: elegí la planilla de nuevo" (at >= addSeconds (-86400) now)
+  needs "codes" "Ningún código de la planilla se puede cargar" ((seen :: Seen).good > 0)
+  needs "coupons" "Tu tienda sólo acepta letras y números, y la planilla tiene códigos con guiones: elegí «Según tu tienda» o «No», o subí otra planilla" (ask.coupons /= "yes" || seen.signs == 0)
+  let ProductsId product = p
+  f <- freshLot s (NewLot {product, stock = Brought [], when = ask.when, sellUntil = ask.sellUntil, coupons = ask.coupons})
+  lot <- insertGet f.row {kind = tag ByList, units = val (Just seen.good), made = val True, status = tag Filling} (\l -> col l.id)
+  started <- update loads (\l -> [l.status .= tag Loading, l.lotId .= val (Just lot), l.at .= val now]) (\l -> l.id .== val (LoadsId ask.load) .&& l.status .== tag Previewed)
+  needs "codes" "Esa planilla ya se cargó" (started == 1)
+  enqueue loading ask.load
+
+loading :: Queue Int
+loading = queue "load-codes"
+
+-- A part of a sheet, and then the next: each is written whole or not at all, and says up
+-- to which code it got. One that somebody took meanwhile is left out.
+handler :: Settings -> Handler
+handler set = doing loading $ \n -> do
+  found <- selectOne $ do
+    l <- from loads
+    m <- from merchants
+    p <- from products
+    u <- from users
+    where_ (l.id .== val (LoadsId n) .&& l.status .== tag Loading .&& m.id .== l.merchantId .&& p.id .== l.productId .&& u.id .== l.userId)
+    pure ((,,,,,,,) <$> col l.lotId <*> col l.merchantId <*> col l.atCode <*> col l.skipped <*> col l.at <*> kept l.seen <*> ((,) <$> col p.id <*> col p.name) <*> ((,) <$> col u.name <*> col u.email))
+  forM_ found $ \(lot', merchant, from', skipped, at, seen, (ProductsId product, name), (who, email)) -> forM_ lot' $ \lot -> do
+    let to' = min (seen :: Seen).good (from' + inPart)
+    loaded <- length <$> sql
+      [ T "insert into codes (lot_id, merchant_id, value, status, expires_at, wrong, verified_for) select ", P (put lot), T ", ", P (put merchant), T ", x.value, 'Free', t.expires_at, 0, '' from loads l join lots t on t.id = l.lot_id, jsonb_array_elements_text(l.codes) with ordinality x (value, n) where l.id = "
+      , P (put n), T " and x.n > ", P (put from'), T " and x.n <= ", P (put to'), T " and not exists (select 1 from lots a where lower(a.shared) = lower(x.value) and a.status <> 'Annulled') order by x.n on conflict do nothing returning 1" ]
+    let left' = skipped + to' - from' - loaded
+        whole = seen.good - left'
+        mark' status = () <$ update loads (\l -> [l.atCode .= val to', l.skipped .= val left', l.status .= tag status] ++ [l.codes .= val (toJson ([] :: [String])) | status == Loaded]) (\l -> l.id .== val (LoadsId n))
+    if to' < seen.good then mark' Loading >> enqueue loading n else do
+      mark' Loaded
+      _ <- update lots (\l -> [l.status .= tag (if whole > 0 then Selling else Annulled), l.units .= val (Just whole)]) (\l -> l.id .== val lot)
+      noteAs merchant who ("Cargó un lote de " ++ show whole ++ " códigos propios")
+      now <- moment
+      -- who waited more than this is not looking any more
+      when (now >= addSeconds 30 at) $
+        letter (Just merchant) False (Mail {to = email, subject = "Tus códigos ya están cargados", body = "Se cargaron " ++ show whole ++ " códigos en " ++ name ++ (if left' > 0 then ", y " ++ show left' ++ " se saltearon porque ya están en uso" else "") ++ ".\n\nVer el producto: " ++ set.address ++ "/catalogo/" ++ show product})
+
+-- The sheets of a product that are being loaded, or were not long ago.
+loadsOf :: Seat -> Int -> Tx e [Load]
+loadsOf s product = do
+  failed <- failedJobs' "load-codes"
+  now <- moment
+  select $ do
+    l <- from loads
+    where_ (l.merchantId .== val s.merchant .&& l.productId .== val (ProductsId product) .&& l.status ./= tag Previewed .&& l.at .> val (addSeconds (-86400) now))
+    descending l.id
+    page 5 0
+    pure ((\(LoadsId id) lot name status seen done skipped -> Load {id, lot = (\(LotsId k) -> k) <$> lot, name, done = status == Loaded, failed = id `elem` failed, total = (seen :: Seen).good, seenTo = done, skipped})
+      <$> col l.id <*> col l.lotId <*> col l.name <*> tagged l.status <*> kept l.seen <*> col l.atCode <*> col l.skipped)
+
+forgetPreviews :: Tx e ()
+forgetPreviews = do
+  now <- moment
+  () <$ delete loads (\l -> l.status .== tag Previewed .&& l.at .< val (addSeconds (-86400) now))
