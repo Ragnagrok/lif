@@ -12,7 +12,6 @@ import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Lif.Money
-import System.Random (randomIO)
 import Network.HTTP.Call (Call)
 import Vef
 import Vef.File (chooseOne, mimeType, size, toUrl)
@@ -119,9 +118,9 @@ choosing most tooLarge types = do
       Right url -> Right (Upload {name = File.name f, type_ = mimeType f, content = S.drop 1 (snd (S.breakOn "," url)), width = 0})
 
 -- What tells one purchase or one redemption from every other, so that to send it
--- twice is to do it once. By chance and not by the clock, which two may share.
-newKey :: IO String
-newKey = (\a b -> show (a :: Int) ++ show (b :: Int)) <$> randomIO <*> randomIO
+-- twice is to do it once. Not from System.Random, which begins by the clock: a browser's
+-- has milliseconds, and two pages opened in the same one would have the same keys.
+foreign import go "crypto/rand.Text" newKey :: IO String
 
 -- The branches that who is here may be in.
 branchesOf :: Env -> [Spot]
