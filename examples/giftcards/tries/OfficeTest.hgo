@@ -109,7 +109,7 @@ aKeyThatEndedLetsNobodyIn = onDatabase migrations $ \db -> do
   left' <- keysLeftOf db s
   gone <- why <$> transaction db (deleteKey s n)
   pure ((before, after, renewed, left', gone) === (True, False, "Una clave vencida no se renueva: eliminala y creá otra", Just False, ""))
-  where keysLeftOf db s = always db (whoIs "Portal" s.user Nothing) >>= \w -> maybe (pure Nothing) (\x -> fmap (.keysLeft) . (.merchant) <$> always db (me x)) w
+  where keysLeftOf db s = always db (whoIs "Portal" s.user Nothing) >>= \w -> maybe (pure Nothing) (\x -> fmap (.keysLeft) . (.merchant) <$> always db (me set.support x)) w
 
 -- A key does what its owner may today, and goes with them.
 theirRolesOfToday :: Property
