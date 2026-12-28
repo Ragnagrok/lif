@@ -1,0 +1,155 @@
+module OfficeTest
+  ( whereItWasOnlySoldIsNotEverywhere, whoOnlyWorkedThereIsNotEverywhere, aBranchHasAMobile, whatIsDoneToABranchIsKept
+  , aKeyThatEndedLetsNobodyIn, theirRolesOfToday, theCounterSeesItsDay, aContactHasRoles ) where
+
+import Access
+import Account
+import Api
+import Catalog
+import Control.Monad
+import Counter
+import qualified Crypto.Hash as Hash
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Data.Time (addSeconds)
+import Domain
+import Exports
+import Lif.Clock
+import Lif.Money
+import Lif.Safe
+import Lif.Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Numbers
+import Rest (owner)
+import Schema
+import Test.QuickCheck
+
+fixed :: Offer
+fixed = Card (Fixed (units 500)) Many
+
+-- Somebody else of the team, who came in already.
+mate :: DB -> Seat -> Role -> [Int] -> IO (Seat, Int)
+mate db s role branches = do
+  mark <- token digits 10
+  does db (invite set mark s (Member {id = 0, name = "Carla", email = mark ++ "@example.com", role, branches, waiting = True, you = False}))
+  user <- does db (accept "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
+  theirs <- seatOf db user
+  let MembersId n = theirs.member
+  pure (theirs, n)
+
+-- Its codes are not redeemed in another branch because the only one it had was deleted.
+whereItWasOnlySoldIsNotEverywhere :: Property
+whereItWasOnlySoldIsNotEverywhere = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  let (one, two) = case bs of { a : b : _ -> (a, b); _ -> (0, 0) }
+  i <- product' db s ((plainProduct "Brunch" fixed) {branches = [one]}) (Units 5 Here) Forever
+  both <- product' db s ((plainProduct "Merienda" fixed) {branches = [one, two]}) (Units 5 Here) Forever
+  _ <- publish db s [i, both]
+  x <- purchase db i Nothing
+  does db (deleteBranch s one)
+  no <- transaction db (tryCode s (Try {code = x.code, branch = Just two}))
+  ps <- always db (productsOf s Nothing)
+  let had = [p | p <- ps, p.id == i]
+  saved <- mapM (\p -> why <$> transaction db (saveProduct s p)) had
+  chosen <- mapM (\p -> why <$> transaction db (saveProduct s p {branches = [two]})) had
+  pure (conjoin [either Just (const Nothing) no === Just WrongBranch, [p.branches | p <- ps, p.id == both] === [[two]], saved === ["La sucursal que tenía ya no está: elegile otra"], chosen === [""]])
+
+whoOnlyWorkedThereIsNotEverywhere :: Property
+whoOnlyWorkedThereIsNotEverywhere = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  let (one, two) = case bs of { a : b : _ -> (a, b); _ -> (0, 0) }
+  (carla, n) <- mate db s Counter [one]
+  does db (deleteBranch s one)
+  now' <- seatOf db carla.user
+  no <- transaction db (tryCode now' (Try {code = "NONE", branch = Just two}))
+  does db (setMemberBranches s (n, [two]))
+  then' <- seatOf db carla.user
+  yes <- transaction db (tryCode then' (Try {code = "NONE", branch = Just two}))
+  told <- take 1 . map (.what) . (.rows) <$> always db (events s 0)
+  pure (conjoin [either Just (const Nothing) no === Just NotYourBranch, either Just (const Nothing) yes === Just NotFound, told === ["Puso a Carla en Pocitos"]])
+
+-- And a phone that was there before stays as it is while the rest changes.
+aBranchHasAMobile :: Property
+aBranchHasAMobile = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  let id' = sum (take 1 bs)
+      now' = always db (branchList s) >>= \xs -> pure [x | x <- xs, x.id == id']
+  b <- now' >>= \xs -> case xs of { x : _ -> pure x; [] -> error "no branch" }
+  landline <- transaction db (saveBranch s b {phone = "2901 2345"})
+  _ <- does db (saveBranch s b {phone = "099 123 456"})
+  good <- map (.phone) <$> now'
+  always db (() <$ update branches (\x -> [x.phone .= val "2901 2345"]) (\x -> x.id .== val (BranchesId id')))
+  old <- transaction db (saveBranch s b {phone = "2901 2345", person = "Ana"})
+  pure (conjoin [counterexample (why landline) (S.isPrefixOf "Tiene que ser un celular" (why landline)), good === ["+598 99123456"], why old === ""])
+
+whatIsDoneToABranchIsKept :: Property
+whatIsDoneToABranchIsKept = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  b <- always db (branchList s) >>= \xs -> case xs of { x : _ -> pure x; [] -> error "no branch" }
+  _ <- does db (saveBranch s b {active = False})
+  _ <- does db (saveBranch s b)
+  _ <- does db (saveBranch s b {province = "Montevideo", postal = "11200"})
+  does db (deleteBranch s b.id)
+  told <- take 4 . map (.what) . (.rows) <$> always db (events s 0)
+  other <- transaction db (saveBranch s b)
+  pure (conjoin [told === ["Eliminó la sucursal Centro", "Cambió la sucursal Centro", "Activó la sucursal Centro", "Desactivó la sucursal Centro"], why other === "Esa sucursal no está"])
+
+aKeyThatEndedLetsNobodyIn :: Property
+aKeyThatEndedLetsNobodyIn = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  always db (() <$ update merchants (\m -> [m.keysOn .= val True]) (\m -> m.id .== val s.merchant))
+  key <- does db (createKey "abcdefghijklmnopqrstuvwxyz" s "Caja")
+  n <- sum . map (.id) <$> always db (keyList s)
+  before <- isJust <$> always db (owner key)
+  always db (moment >>= \now -> () <$ update apiKeys (\k -> [k.endsAt .= val (Just (addSeconds (-60) now))]) (\k -> k.id .== val (ApiKeysId n)))
+  after <- isJust <$> always db (owner key)
+  renewed <- why <$> transaction db (renewKey "zyxwvutsrqponmlkjihgfedcba" s n)
+  left' <- keysLeftOf db s
+  gone <- why <$> transaction db (deleteKey s n)
+  pure ((before, after, renewed, left', gone) === (True, False, "Una clave vencida no se renueva: eliminala y creá otra", Just False, ""))
+  where keysLeftOf db s = always db (whoIs "Portal" s.user Nothing) >>= \w -> maybe (pure Nothing) (\x -> fmap (.keysLeft) . (.merchant) <$> always db (me x)) w
+
+-- A key does what its owner may today, and goes with them.
+theirRolesOfToday :: Property
+theirRolesOfToday = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  always db (() <$ update merchants (\m -> [m.keysOn .= val True]) (\m -> m.id .== val s.merchant))
+  (carla, n) <- mate db s Admin []
+  key <- does db (createKey "abcdefghijklmnopqrstuvwxyz" carla "Caja")
+  let role = always db (owner key) >>= \o -> pure (o >>= (\(_, _, seat) -> (.role) <$> seat))
+  first <- role
+  does db (setRole s (n, Viewer))
+  second <- role
+  sheets <- mapM (\kind -> why <$> transaction db (newExport "seed" (carla {role = Counter}) (NewExport {kind, since = "", until = "", lot = Nothing, format = Csv}))) ["canjes", "usos"]
+  does db (removeMember s n)
+  third <- role
+  pure ((first, second, third, sheets) === (Just Admin, Just Viewer, Nothing, ["", "Tu rol no puede descargar esa planilla"]))
+
+theCounterSeesItsDay :: Property
+theCounterSeesItsDay = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  let (one, two) = case bs of { a : b : _ -> (a, b); _ -> (0, 0) }
+  i <- product' db s (plainProduct "Tarjeta" fixed) (Units 9 Here) Forever
+  _ <- publish db s [i]
+  forM_ [one, one, two] $ \b -> do
+    x <- purchase db i Nothing
+    does db (confirm Nothing s (Confirm {code = x.code, branch = Just b, amount = Nothing, key = ""}))
+  -- one of those was yesterday
+  always db (moment >>= \now -> () <$ update redemptions (\r -> [r.at .= val (addSeconds (-86400) now)]) (\r -> r.number .== val 1))
+  (carla, _) <- mate db s Counter [one, two]
+  hs <- mapM (\b -> (\h -> (h.todayHere, length h.latest, h.sold)) <$> always db (home carla b)) [Just one, Just two, Nothing]
+  (dina, _) <- mate db s Counter [two]
+  other <- (.todayHere) <$> always db (home dina (Just one))
+  pure (conjoin [hs === [(1, 1, []), (1, 1, []), (2, 2, [])], other === 1])
+
+aContactHasRoles :: Property
+aContactHasRoles = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  let c = Contact {id = 0, name = "Eva", email = "eva@example.com", phone = "099 123 456", about = "Comercial, Facturación"}
+      save x = why <$> transaction db (saveContact s x)
+  no <- mapM save [c {about = ""}, c {about = "Sistemas"}, c {phone = "2901 2345"}]
+  ok <- save c
+  now' <- map (\x -> (x.phone, x.about)) . (.contacts) <$> always db (profile s)
+  pure (conjoin [map (S.take 14) no === ["Elegí al menos", "Elegí al menos", "Tiene que ser "], ok === "", now' === [("+598 99123456", "Comercial, Facturación")]])

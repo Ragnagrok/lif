@@ -22,11 +22,12 @@ import Terms
 itemsOf :: MerchantsId -> [ProductsId] -> Tx e [Item]
 itemsOf merchant ids = (\now -> catMaybes . map (itemAt now)) <$> moment <*> traverse asked ids
   where
-    -- nothing here waits for another, so that all the products take one trip
+    -- nothing here waits for another, so that all the products take one trip. A branch that
+    -- was deleted is still one that was chosen: without it, it would be sold for all
     asked p = (,,,,) p
       <$> selectOne (do { x <- from products; where_ (x.id .== val p .&& x.merchantId .== val merchant); pure ((,,,,,) <$> col x.name <*> readOffer x <*> col x.currency <*> tagged x.status <*> col x.everywhere <*> col x.asks) })
       <*> select (do { c <- from productCountries; where_ (c.productId .== val p); ascending c.country; pure (col c.country) })
-      <*> select (do { b <- from branches; x <- leftJoin productBranches (\x -> x.branchId .== b.id .&& x.productId .== val p); where_ (b.merchantId .== val merchant .&& isNull b.deletedAt); ascending b.id; pure ((,,,,) <$> col b.name <*> col b.country <*> col b.active <*> col (b.spot ./= val "") <*> joined x (\y -> col y.productId)) })
+      <*> select (do { b <- from branches; x <- leftJoin productBranches (\x -> x.branchId .== b.id .&& x.productId .== val p); where_ (b.merchantId .== val merchant); ascending b.id; pure ((,,,,) <$> col b.name <*> col b.country <*> col (b.active .&& isNull b.deletedAt) <*> col (b.spot ./= val "") <*> joined x (\y -> col y.productId)) })
       <*> batches p
     itemAt now (p, found, lands, bs, ls) = found >>= \(name, offer, currency, status, everywhere, asks) ->
       let chosen = [(name', spot, active) | (name', _, active, spot, Just _) <- bs]

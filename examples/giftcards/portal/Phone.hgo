@@ -1,0 +1,34 @@
+-- The field of a mobile: the country that it is of, the number, and how it is kept.
+module Phone (phoned, phoneForm, phoneOf) where
+
+import qualified Data.String as S
+import Look
+import Phones
+import Vef.Html
+
+-- What a form has of it at first: the country is the number's, or else this one.
+phoneForm :: String -> String -> String -> [(String, String)]
+phoneForm name' land now = [(name', now), (name' ++ "Land", maybe land (.code) (S.stripPrefix "+" now >>= dialled)), (name' ++ "Was", now)]
+
+-- What is sent: with its country, unless it was there already as it is.
+phoneOf :: Form -> String -> String
+phoneOf f name' = if t == "" || t == f # (name' ++ "Was") || S.isPrefixOf "+" t then t else either (const (called ++ t)) id (mobile land t)
+  where
+    t = S.strip (f # name')
+    land = f # (name' ++ "Land")
+    called = S.concat ["+" ++ d.digits ++ " " | d <- dials, d.code == land]
+
+phoned :: Writer msg -> Form -> String -> String -> Html msg
+phoned w f name' title' = labelled f name' title' hint
+  (div [class_ "phone"]
+    [ select [aria "label" "País del número", value shown', onInput (w (name' ++ "Land"))] [option [value d.code] [text (d.code ++ " +" ++ d.digits)] | d <- dials]
+    , input ([id_ name', type_ "tel", value (f # name'), onInput (w name'), attribute "autocomplete" "tel"] ++ wrongs f name' hint) [] ])
+  where
+    t = S.strip (f # name')
+    land = f # (name' ++ "Land")
+    -- with a + it says its own country
+    shown' = maybe land (.code) (S.stripPrefix "+" t >>= dialled)
+    hint = case mobile land t of
+      Right n | t /= "", n /= t -> "Queda " ++ n
+              | t /= "" -> ""
+      _ -> "Un celular, con la característica" ++ S.concat [": " ++ d.like | d <- dials, d.code == land]

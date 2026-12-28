@@ -433,7 +433,10 @@ saveProduct s p = savingProduct "" s (True, p)
 
 -- What it has that is probably a mistake is said once, and saved if one is sure.
 savingProduct :: String -> Seat -> (Bool, Product) -> Tx Wrong Int
-savingProduct brand s (sure, p) = do
+savingProduct brand s (sure, given) = do
+  -- one that was deleted goes, and with none left it is not in all of them
+  gone <- select (do { b <- from branches; where_ (b.merchantId .== val s.merchant .&& isThere b.deletedAt .&& oneOf b.id (map BranchesId given.branches)); pure ((\(BranchesId n) -> n) <$> col b.id) })
+  let p = given {branches = filter (`notElem` gone) given.branches}
   needs "name" "Falta el nombre" (S.strip p.name /= "")
   let doubt why = needs "sure" why sure
       called = S.toLower (S.strip p.name)
@@ -441,6 +444,7 @@ savingProduct brand s (sure, p) = do
   needs "currency" "Elegí la moneda" (p.currency `elem` currencies)
   needs "countries" "Elegí en qué países se usa, o que es internacional" (p.everywhere || p.countries /= [] && all (isJust . country) p.countries)
   places <- select (do { b <- from branches; where_ (b.merchantId .== val s.merchant .&& isNull b.deletedAt); pure ((,,) <$> col b.id <*> col b.name <*> col b.country) })
+  needs "branches" "La sucursal que tenía ya no está: elegile otra" (gone == [] || p.branches /= [])
   forM_ p.branches $ \n -> case [(name, land) | (b, name, land) <- places, b == BranchesId n] of
     (name, land) : _ -> needs "branches" (name ++ " está en " ++ maybe land (.name) (country land) ++ ", donde no se usa") (p.everywhere || land `elem` p.countries)
     [] -> refuse (Wrong {field = "branches", why = "Esa sucursal no está"})
@@ -460,7 +464,7 @@ savingProduct brand s (sure, p) = do
      forM_ odd doubt
      needs "offer" ("Activá antes " ++ kindName (kindOf p.offer) ++ " en tu perfil") (kindOf p.offer `elem` kinds)
      new@(ProductsId n) <- insertGet row (\x -> col x.id)
-     links new
+     links p new
      Access.note s ("Creó el producto " ++ p.name)
      pure n
     else do
@@ -501,11 +505,11 @@ savingProduct brand s (sure, p) = do
       _ <- update products (\x -> offerChanges p.offer x ++ [x.name .= val (S.strip p.name), x.description .= val (S.strip p.description), x.currency .= val p.currency, x.everywhere .= val p.everywhere, x.asks .= val (toJson <$> p.asks), x.shopProduct .= val p.shopProduct]) (\x -> x.id .== val this)
       _ <- delete productCountries (\x -> x.productId .== val this)
       _ <- delete productBranches (\x -> x.productId .== val this)
-      links this
+      links p this
       Access.note s ("Cambió el producto " ++ p.name)
       pure p.id
   where
-    links to' = do
+    links p to' = do
       insertAll [ProductCountries {productId = val to', country = val c} | not p.everywhere, c <- p.countries]
       insertAll [ProductBranches {productId = val to', branchId = val (BranchesId b)} | b <- p.branches]
 

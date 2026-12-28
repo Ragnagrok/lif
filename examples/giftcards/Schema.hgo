@@ -102,6 +102,9 @@ data Branches f = Branches
   , notes :: f String
   , active :: f Bool
   , deletedAt :: f (Maybe Time)
+  , province :: f String
+  , postal :: f String
+  , person :: f String
   }
 
 branches :: Named Branches
@@ -109,8 +112,8 @@ branches = theTable
 
 instance Table Branches where
   tableName _ = "branches"
-  columnsOf p = Branches { id = named p "id", merchantId = named p "merchant_id", name = named p "name", address = named p "address", city = named p "city", country = named p "country", spot = named p "spot", phone = named p "phone", notes = named p "notes", active = named p "active", deletedAt = named p "deleted_at" }
-  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "name" r.name, to "address" r.address, to "city" r.city, to "country" r.country, to "spot" r.spot, to "phone" r.phone, to "notes" r.notes, to "active" r.active, to "deleted_at" r.deletedAt]
+  columnsOf p = Branches { id = named p "id", merchantId = named p "merchant_id", name = named p "name", address = named p "address", city = named p "city", country = named p "country", spot = named p "spot", phone = named p "phone", notes = named p "notes", active = named p "active", deletedAt = named p "deleted_at", province = named p "province", postal = named p "postal", person = named p "person" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "name" r.name, to "address" r.address, to "city" r.city, to "country" r.country, to "spot" r.spot, to "phone" r.phone, to "notes" r.notes, to "active" r.active, to "deleted_at" r.deletedAt, to "province" r.province, to "postal" r.postal, to "person" r.person]
 
 newtype CodesId = CodesId Int
   deriving (Eq, Ord, Show)

@@ -19,7 +19,7 @@ start :: Env -> Url -> (Model, [Cmd Msg])
 start env url = case url.path of
   ["canjes", n] | Just k <- read n -> (m {one = Just k}, [ask env.server portal.redemption k One])
   _ -> (m, load env m)
-  where m = Model {form = blank, page' = 0, reported = param "ver" url == "usos", list = Waiting, reports = Waiting, one = Nothing, this = Waiting}
+  where m = Model {form = formOf [("since", param "desde" url), ("until", param "hasta" url), ("branch", param "sucursal" url)], page' = 0, reported = param "ver" url == "usos", list = Waiting, reports = Waiting, one = Nothing, this = Waiting}
 
 load :: Env -> Model -> [Cmd Msg]
 load env m = [if m.reported then ask env.server portal.reports q Reports else ask env.server portal.redemptions q Listed']

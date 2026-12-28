@@ -177,7 +177,7 @@ onePage env m x = screen p'.name
        [ div [class_ "stub"] [span [class_ "stub-kind"] [text (fst (kindNames (kindOf p'.offer)))], worth (offerText p'.currency p'.offer)]
        , div [class_ "body"]
            [ facts ([("Estado", statusMark p'.status), ("Se usa en", text (if p'.everywhere then "Cualquier país" else S.intercalate ", " [maybe c (.name) (country c) | c <- p'.countries]))]
-               ++ [("Sucursales", text (if null p'.branches then "Todas" else S.intercalate ", " [b.name | b <- env.seat.branches, b.id `elem` p'.branches]))]
+               ++ [("Sucursales", text (if null p'.branches then "Todas" else case [b.name | b <- env.seat.branches, b.id `elem` p'.branches] of { [] -> "Ninguna: elegile otra, la que tenía se eliminó"; ns -> S.intercalate ", " ns }))]
                ++ [("Saldo", text (case u of { Many -> "Se usa de a poco"; Once -> "Se usa de una sola vez" })) | Card _ u <- [p'.offer]]
                ++ [("Pide", text (documentsText a.documents a.country ++ (if a.fullName then ", y nombre y apellido" else ""))) | Just a <- [p'.asks]]
                ++ [("Publicación", maybe (text "Todavía en ninguna: así no se vende") (\n -> goes ["publicaciones", show n.id] n.name) p'.publication)]

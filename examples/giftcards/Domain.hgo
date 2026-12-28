@@ -238,6 +238,10 @@ countries =
   , Country "FR" "Francia" "USD" "Europe/Paris" "SIREN"
   ]
 
+-- What the people of a merchant are called for.
+contactRoles :: [String]
+contactRoles = ["Comercial", "Reclamos", "Facturación"]
+
 country :: String -> Maybe Country
 country c = find (\x -> x.code == c) countries
 

@@ -50,7 +50,7 @@ merchant db = do
   () <- does db (() <$ update merchants (\m -> [m.status .= tag Approved, m.taxStatus .= tag Verified, m.legalName .= val "UNO SA", m.web .= val "https://uno.example.com", m.asksOn .= val True]) (\m -> m.id .== val s.merchant) :: Tx Wrong ())
   let MerchantsId n = s.merchant
   does db (Staff.does set (UsersId 0) (n, Agree (Agreement {cardPoints = 1000, voucherPoints = 1250, every = Month, days = 10, confirmed = True, since = ""})))
-  bs <- forM ["Centro", "Pocitos"] $ \name -> does db (saveBranch s (Branch {id = 0, name, address = name ++ " 1", city = "Montevideo", country = "UY", spot = "", phone = "", notes = "", active = True}))
+  bs <- forM ["Centro", "Pocitos"] $ \name -> does db (saveBranch s (Branch {id = 0, name, address = name ++ " 1", city = "Montevideo", province = "", postal = "", country = "UY", spot = "", phone = "", person = "", notes = "", active = True}))
   s' <- seatOf db user
   pure (s', bs)
 

@@ -17,6 +17,7 @@ import Lif.Mail (Mail (..))
 import Lif.Money
 import Lif.Safe
 import Lif.Sql
+import Phones
 import Schema
 
 -- Signing up ----------------------------------------------------------
@@ -131,13 +132,14 @@ seatIn medium user name email merchant = do
     member <- selectOne (do { m <- from members; where_ (m.merchantId .== val merchant .&& m.userId .== val user); pure (col m.id) })
     make <$> branchesOf member
 
+-- Also those that were deleted: who only had one of them is not in all of the others.
 branchesOf :: Maybe MembersId -> Tx e [BranchesId]
 branchesOf = \case
   Nothing -> pure []
   Just member -> select $ do
     b <- from memberBranches
     x <- from branches
-    where_ (b.memberId .== val member .&& b.branchId .== x.id .&& isNull x.deletedAt)
+    where_ (b.memberId .== val member .&& b.branchId .== x.id)
     pure (col b.branchId)
 
 me :: Who -> Tx e Me
@@ -152,13 +154,13 @@ me who = do
     (note', keysOn, asksOn, invite, hadKeys) <- fmap (fromMaybe ("", False, False, "", False)) $ selectOne $ do
        m <- from merchants
        where_ (m.id .== val s.merchant)
-       had <- exists (do { k <- from apiKeys; where_ (k.merchantId .== m.id) })
+       had <- exists (do { k <- from apiKeys; where_ (k.merchantId .== m.id .&& (isNull k.endsAt .|| orElse k.endsAt (val now) .> val now)) })
        pure ((,,,,) <$> col m.statusNote <*> col m.keysOn <*> col m.asksOn <*> col m.inviteCode <*> col had)
     sold <- selectOne (do { x <- from sales; where_ (x.merchantId .== val s.merchant .&& x.kind ./= tag Discount); page 1 0; pure (col x.id) })
     shop <- selectOne (do { x <- from shops; where_ (x.merchantId .== val s.merchant .&& x.connected); pure (col x.name) })
     let MerchantsId n = s.merchant
     pure (Here' {id = n, name = s.store, role = s.role, kinds, country = s.country, currency = s.currency, zone = s.zone, status = s.status, statusNote = note'
-      , keysOn = keysOn || hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', lands, mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, hour = hourOf s.country s.zone now, invite})
+      , keysOn, keysLeft = hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', lands, mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, hour = hourOf s.country s.zone now, invite})
   confirmed <- maybe (pure who.confirmed) (\s -> fromMaybe True <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.confirmed) })) who.seat
   pure (Me {name = who.name, email = who.email, lang = who.lang, closed, staff = who.staff, confirmed, merchant, others})
 
@@ -284,11 +286,15 @@ saveLogo set s u = do
 
 saveContact :: Seat -> Contact -> Tx Wrong ()
 saveContact s c = do
-  needs "contact" "Falta el nombre" (S.strip c.name /= "")
-  needs "contact" "Ese email no es válido" (goodEmail c.email)
-  needs "contact" "Elegí al menos un rol" (c.about /= "")
-  if c.id == 0 then insert (Contacts {id = fresh, merchantId = val s.merchant, name = val c.name, email = val c.email, phone = val c.phone, about = val c.about})
-    else () <$ update Schema.contacts (\x -> [x.name .= val c.name, x.email .= val c.email, x.phone .= val c.phone, x.about .= val c.about]) (\x -> x.id .== val (ContactsId c.id) .&& x.merchantId .== val s.merchant)
+  let roles = S.splitOn ", " c.about
+  needs "name" "Falta el nombre" (S.strip c.name /= "")
+  needs "email" "Ese email no es válido" (goodEmail c.email)
+  needs "about" "Elegí al menos uno" (c.about /= "" && all (`elem` contactRoles) roles)
+  old <- find (\x -> x.id == c.id) . (.contacts) <$> profile s
+  needs "" "Ese contacto no está" (c.id == 0 || isJust old)
+  phone <- if S.strip c.phone == "" || Just c.phone == fmap (.phone) old then pure c.phone else either (\why -> refuse (Wrong {field = "phone", why})) pure (mobile s.country c.phone)
+  if c.id == 0 then insert (Contacts {id = fresh, merchantId = val s.merchant, name = val c.name, email = val c.email, phone = val phone, about = val c.about})
+    else () <$ update Schema.contacts (\x -> [x.name .= val c.name, x.email .= val c.email, x.phone .= val phone, x.about .= val c.about]) (\x -> x.id .== val (ContactsId c.id) .&& x.merchantId .== val s.merchant)
 
 deleteContact :: Seat -> Int -> Tx Wrong ()
 deleteContact s n = () <$ delete Schema.contacts (\x -> x.id .== val (ContactsId n) .&& x.merchantId .== val s.merchant)
@@ -341,23 +347,28 @@ branchList s = select $ do
   b <- from branches
   where_ (b.merchantId .== val s.merchant .&& isNull b.deletedAt)
   ascending b.id
-  pure ((\(BranchesId i) name address city country spot phone notes active -> Branch {id = i, name, address, city, country, spot, phone, notes, active})
-    <$> col b.id <*> col b.name <*> col b.address <*> col b.city <*> col b.country <*> col b.spot <*> col b.phone <*> col b.notes <*> col b.active)
+  pure ((\(BranchesId i) name address city country spot (province, postal, phone, person, notes, active) -> Branch {id = i, name, address, city, province, postal, country, spot, phone, person, notes, active})
+    <$> col b.id <*> col b.name <*> col b.address <*> col b.city <*> col b.country <*> col b.spot <*> ((,,,,,) <$> col b.province <*> col b.postal <*> col b.phone <*> col b.person <*> col b.notes <*> col b.active))
 
+-- A phone of before stays as it was, until it is changed.
 saveBranch :: Seat -> Branch -> Tx Wrong Int
 saveBranch s b = do
   needs "name" "Falta el nombre" (S.strip b.name /= "")
   needs "address" "Falta la dirección" (S.strip b.address /= "")
   needs "country" "Elegí el país" (isJust (country b.country))
   needs "spot" "La ubicación es latitud, longitud: -34.6037,-58.3816" (b.spot == "" || spotted b.spot)
-  if b.id == 0 then do
-     BranchesId n <- insertGet (Branches {id = fresh, merchantId = val s.merchant, name = val b.name, address = val b.address, city = val b.city, country = val b.country, spot = val b.spot, phone = val b.phone, notes = val b.notes, active = val True, deletedAt = val Nothing}) (\x -> col x.id)
-     note s ("Cargó la sucursal " ++ b.name)
-     pure n
-    else do
-      n <- update branches (\x -> [x.name .= val b.name, x.address .= val b.address, x.city .= val b.city, x.country .= val b.country, x.spot .= val b.spot, x.phone .= val b.phone, x.notes .= val b.notes, x.active .= val b.active]) (\x -> x.id .== val (BranchesId b.id) .&& x.merchantId .== val s.merchant)
-      needs "" "Esa sucursal no está" (n == 1)
-      note s ("Cambió la sucursal " ++ b.name)
+  old <- find (\x -> x.id == b.id) <$> branchList s
+  needs "" "Esa sucursal no está" (b.id == 0 || isJust old)
+  phone <- if S.strip b.phone == "" || Just b.phone == fmap (.phone) old then pure b.phone else either (\why -> refuse (Wrong {field = "phone", why})) pure (mobile b.country b.phone)
+  let t = val . S.strip
+  case old of
+    Nothing -> do
+      BranchesId n <- insertGet (Branches {id = fresh, merchantId = val s.merchant, name = t b.name, address = t b.address, city = t b.city, province = t b.province, postal = t b.postal, country = val b.country, spot = val b.spot, phone = val phone, person = t b.person, notes = val b.notes, active = val True, deletedAt = val Nothing}) (\x -> col x.id)
+      note s ("Cargó la sucursal " ++ b.name)
+      pure n
+    Just was -> do
+      _ <- update branches (\x -> [x.name .= t b.name, x.address .= t b.address, x.city .= t b.city, x.province .= t b.province, x.postal .= t b.postal, x.country .= val b.country, x.spot .= val b.spot, x.phone .= val phone, x.person .= t b.person, x.notes .= val b.notes, x.active .= val b.active]) (\x -> x.id .== val (BranchesId b.id))
+      note s ((if was {active = b.active} /= b then "Cambió la sucursal " else if b.active then "Activó la sucursal " else "Desactivó la sucursal ") ++ b.name)
       pure b.id
 
 spotted :: String -> Bool
@@ -365,15 +376,17 @@ spotted t = case mapM (\x -> read (S.strip x) :: Maybe Double) (S.splitOn "," t)
   Just [a, b] -> abs a <= 90 && abs b <= 180
   _ -> False
 
+-- What was only sold there, and who only worked there, stay so, and not in all of them.
 deleteBranch :: Seat -> Int -> Tx Wrong ()
 deleteBranch s n = do
   now <- moment
-  gone <- update branches (\x -> [x.deletedAt .= val (Just now), x.active .= val False]) (\x -> x.id .== val (BranchesId n) .&& x.merchantId .== val s.merchant .&& isNull x.deletedAt)
-  needs "" "Esa sucursal no está" (gone == 1)
-  only' <- select (do { p <- from productBranches; r <- from products; where_ (p.branchId .== val (BranchesId n) .&& r.id .== p.productId .&& r.status ./= tag Ended); more <- exists (do { q <- from productBranches; where_ (q.productId .== p.productId .&& q.branchId ./= p.branchId) }); where_ (not_ more); pure (col r.name) })
-  needs "" ("Es la única sucursal de " ++ intercalate ", " only' ++ ": elegile otra antes") (only' == [])
-  _ <- delete productBranches (\x -> x.branchId .== val (BranchesId n))
-  note s "Eliminó una sucursal"
+  let this = BranchesId n
+  name <- orWrong "Esa sucursal no está" (selectOne (do { x <- from branches; where_ (x.id .== val this .&& x.merchantId .== val s.merchant .&& isNull x.deletedAt); pure (col x.name) }))
+  _ <- update branches (\x -> [x.deletedAt .= val (Just now), x.active .= val False]) (\x -> x.id .== val this)
+  here <- select (do { p <- from productBranches; where_ (p.branchId .== val this); pure (col p.productId) })
+  alsoElsewhere <- select (do { p <- from productBranches; where_ (oneOf p.productId here .&& p.branchId ./= val this); pure (col p.productId) })
+  _ <- delete productBranches (\p -> p.branchId .== val this .&& oneOf p.productId alsoElsewhere)
+  note s ("Eliminó la sucursal " ++ name)
 
 -- The team ------------------------------------------------------------
 
@@ -488,9 +501,10 @@ setRole s (n, role) = do
 
 setMemberBranches :: Seat -> (Int, [Int]) -> Tx Wrong ()
 setMemberBranches s (n, bs) = do
-  there <- selectOne (do { m <- from members; where_ (m.id .== val (MembersId n) .&& m.merchantId .== val s.merchant); pure (col m.id) })
-  needs "" "Esa persona no está en tu equipo" (isJust there)
+  name <- orWrong "Esa persona no está en tu equipo" (selectOne (do { m <- from members; u <- from users; where_ (m.id .== val (MembersId n) .&& m.merchantId .== val s.merchant .&& u.id .== m.userId); pure (col u.name) }))
   putBranches s (MembersId n) bs
+  known <- branchNames s.merchant
+  note s ("Puso a " ++ name ++ " en " ++ (if bs == [] then "todas las sucursales" else intercalate ", " [b.name | b <- known, b.id `elem` bs]))
 
 -- Whoever goes takes their keys with them.
 removeMember :: Seat -> Int -> Tx Wrong ()
@@ -510,7 +524,7 @@ keyList s = do
     k <- from apiKeys
     where_ (k.merchantId .== val s.merchant)
     ascending k.id
-    pure ((\(ApiKeysId i) name prefix used created writes ends -> Key {id = i, name, prefix, used = maybeWhen s.zone used, created = dayAt s.zone created, ends = maybe "" (dayAt s.zone) ends, expired = maybe False (< now) ends, writes, works = True})
+    pure ((\(ApiKeysId i) name prefix used created writes ends -> Key {id = i, name, prefix, used = maybeWhen s.zone used, created = dayAt s.zone created, ends = maybe "" (dayAt s.zone) ends, expired = maybe False (< now) ends, writes})
       <$> col k.id <*> col k.name <*> col k.prefix <*> col k.usedAt <*> col k.createdAt <*> col k.writes <*> col k.endsAt)
 
 keysAllowed :: Seat -> Tx Wrong ()
@@ -532,16 +546,18 @@ renewKey :: String -> Seat -> Int -> Tx Wrong String
 renewKey secret s n = do
   keysAllowed s
   let key = "gck_" ++ secret
+  old <- find (\k -> k.id == n) <$> keyList s
+  needs "" "Una clave vencida no se renueva: eliminala y creá otra" (maybe True (not . (.expired)) old)
   changed <- update apiKeys (\k -> [k.hash .= val (Hash.sha256 key), k.prefix .= val (S.take 9 key), k.memberId .= val s.member, k.usedAt .= val Nothing]) (\k -> k.id .== val (ApiKeysId n) .&& k.merchantId .== val s.merchant)
   needs "" "Esa clave no está" (changed == 1)
-  note s "Renovó una clave"
+  note s ("Renovó la clave " ++ maybe "" (.name) old)
   pure key
 
 deleteKey :: Seat -> Int -> Tx Wrong ()
 deleteKey s n = do
-  gone <- delete apiKeys (\k -> k.id .== val (ApiKeysId n) .&& k.merchantId .== val s.merchant)
-  needs "" "Esa clave no está" (gone == 1)
-  note s "Eliminó una clave"
+  name <- orWrong "Esa clave no está" (selectOne (do { k <- from apiKeys; where_ (k.id .== val (ApiKeysId n) .&& k.merchantId .== val s.merchant); pure (col k.name) }))
+  _ <- delete apiKeys (\k -> k.id .== val (ApiKeysId n))
+  note s ("Eliminó la clave " ++ name)
 
 -- The bank ------------------------------------------------------------
 

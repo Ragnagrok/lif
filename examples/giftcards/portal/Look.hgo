@@ -123,6 +123,10 @@ choosing most tooLarge types = do
 newKey :: IO String
 newKey = (\a b -> show (a :: Int) ++ show (b :: Int)) <$> randomIO <*> randomIO
 
+-- The branches that who is here may be in.
+branchesOf :: Env -> [Spot]
+branchesOf env = [b | b <- env.seat.branches, null env.seat.mine || b.id `elem` env.seat.mine]
+
 -- Elements of a form ----------------------------------------------------
 
 type Writer msg = String -> String -> msg

@@ -434,6 +434,11 @@ migrations =
       -- what was written in any way goes to the notes, as it was
       statement
         "update publications set terms = terms - '{days,booking,perPerson,minimum,cap}'::text[] || jsonb_build_object('slots', '[]'::jsonb, 'holidays', true, 'booking', null, 'perPerson', null, 'perBuy', null, 'minimum', null, 'cap', null, 'notes', concat_ws(e'\\n', nullif(terms->>'notes', ''), 'Días y horarios: ' || nullif(terms->>'days', ''), 'Con reserva: ' || nullif(terms->>'booking', ''), 'Límite por persona: ' || nullif(terms->>'perPerson', ''), 'Compra mínima: ' || nullif(terms->>'minimum', ''), 'Tope de descuento: ' || nullif(terms->>'cap', '')))"
+  , migration "2026_12_29_places_staff" $
+      add "branches" $ do
+        column "province" "text" " default ''"
+        column "postal" "text" " default ''"
+        column "person" "text" " default ''" -- who is in charge
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

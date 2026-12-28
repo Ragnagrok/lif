@@ -1,0 +1,24 @@
+module PhonesTest (argentineMobiles, eachWritesIt, aLandlineIsNot, thePlusSaysTheCountry, whatIsKeptIsTheSame) where
+
+import qualified Data.String as S
+import Phones
+import Test.QuickCheck
+
+-- With its 9, its 15, its 0, or with none of them, it is the same one.
+argentineMobiles :: Property
+argentineMobiles = map (mobile "AR") ["11 5555 0101", "011 15 5555-0101", "9 11 5555 0101", "+54 9 11 5555 0101", "+54 11 5555 0101", "0341 15 555 0101", "2966 15 550101"]
+  === replicate 5 (Right "+54 91155550101") ++ [Right "+54 93415550101", Right "+54 92966550101"]
+
+-- Each country's own example is a mobile of it.
+eachWritesIt :: Property
+eachWritesIt = [d.code | d <- dials, either (const True) (not . S.isPrefixOf ("+" ++ d.digits ++ " ")) (mobile d.code d.like)] === []
+
+aLandlineIsNot :: Property
+aLandlineIsNot = [n | (land, n) <- [("UY", "2901 2345"), ("CL", "2 2345 6789"), ("BR", "11 3123 4567"), ("ES", "912 345 678")], either (not . S.isPrefixOf "Tiene que ser un celular") (const True) (mobile land n)] === []
+
+thePlusSaysTheCountry :: Property
+thePlusSaysTheCountry = [mobile "AR" "+598 94 123 456", mobile "UY" "+44 7911 123456", mobile "" "099 123 456", mobile "UY" "099 123 abc"]
+  === [Right "+598 94123456", Right "+447911123456", Left "Elegí el país del número, o escribilo con + y el código del país", Left "Escribí sólo números"]
+
+whatIsKeptIsTheSame :: Property
+whatIsKeptIsTheSame = [d.code | d <- dials, Right t <- [mobile d.code d.like], mobile "UY" t /= Right t] === []

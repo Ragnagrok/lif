@@ -47,7 +47,7 @@ require('./people.cjs')(({ trial, buy }) => [
     await eva.write('Código', code); await eva.click('Confirmar'); await eva.see('Primeros pasos'); await eva.picture('first-steps');
     await eva.go('/catalogo'); await eva.follow('Crear el primero'); await eva.write('Nombre', 'Para leer'); await eva.write('Monto', '1.500'); await eva.click('Crear el producto');
     await eva.page.getByRole('heading', { name: 'Para leer' }).waitFor(); await eva.follow('Crear lote'); await eva.choose('Se canjean en el portal'); await eva.write('¿Cuántos códigos?', '25'); await eva.choose('Sin vencimiento'); await eva.click('Cargar los códigos'); await eva.see('25 códigos'); await eva.click('Activar'); await eva.see('Activo');
-    await eva.go('/sucursales'); await eva.click('Nueva sucursal'); await eva.write('Nombre', 'La única'); await eva.write('Dirección', 'Colonia 10'); await eva.write('Ciudad', 'Montevideo'); await eva.click('Guardar la sucursal'); await eva.page.locator('td', { hasText: 'La única' }).waitFor();
+    await eva.go('/sucursales'); await eva.click('Crear sucursal'); await eva.write('Nombre', 'La única'); await eva.write('Dirección', 'Colonia 10'); await eva.write('Ciudad', 'Montevideo'); await eva.click('Guardar la sucursal'); await eva.page.locator('td', { hasText: 'La única' }).waitFor();
     await eva.go('/publicaciones'); await eva.follow('Crear la primera'); await eva.page.locator('#products').getByText(/Para leer/).click(); await eva.write('Descripción corta', 'Un libro, el que elija.'); await eva.click('Crear publicación'); await eva.see('¿Ya está todo?');
     const [c] = await Promise.all([eva.page.waitForEvent('filechooser'), eva.click('Subir imágenes')]); await c.setFiles(__dirname + '/../demo/snack.png'); await eva.click('Recortar y subir'); await eva.page.locator('.photos > li > img').waitFor();
     await eva.click('Guardar condiciones'); await eva.see('Condiciones guardadas'); await eva.see('Tu cuenta todavía está en revisión'); await eva.picture('publication');
@@ -83,10 +83,10 @@ require('./people.cjs')(({ trial, buy }) => [
   }),
   trial('the team, the keys and a branch', async person => {
     const ana = await person('ana@example.com'), n = Date.now();
-    await ana.go('/equipo'); await ana.click('Invitar'); await ana.write('Nombre', 'Rita Prueba'); await ana.write('Email', `rita${n}@example.com`); await ana.click('Enviar la invitación'); await ana.see(`rita${n}@example.com`);
-    await ana.go('/desarrolladores'); await ana.click('Crear una clave'); await ana.write('Qué sistema la va a usar', 'Caja ' + n); await ana.click('Crear la clave'); await ana.see('Copiá la clave ahora'); await ana.see('Caja ' + n);
-    await ana.go('/sucursales'); await ana.click('Nueva sucursal'); await ana.write('Nombre', 'Puerto ' + n); await ana.write('Dirección', 'Rambla 1'); await ana.write('Ciudad', 'Montevideo'); await ana.click('Guardar la sucursal'); await ana.see('Puerto ' + n);
-    const row = ana.page.locator('tr', { hasText: 'Puerto ' + n }); await row.getByRole('button', { name: 'Borrar' }).click(); await row.getByRole('button', { name: 'Borrarla' }).click(); await ana.see('Sucursal borrada');
+    await ana.go('/equipo'); await ana.click('Invitar a alguien'); await ana.write('Nombre', 'Rita Prueba'); await ana.write('Email', `rita${n}@example.com`); await ana.click('Enviar invitación'); await ana.see(`rita${n}@example.com`);
+    await ana.go('/desarrolladores'); await ana.click('Crear clave'); await ana.write('Nombre', 'Caja ' + n); await ana.click('Crear'); await ana.see('Tu clave secreta'); await ana.click('Lo guardé'); await ana.see('Caja ' + n);
+    await ana.go('/sucursales'); await ana.click('Crear sucursal'); await ana.write('Nombre', 'Puerto ' + n); await ana.write('Dirección', 'Rambla 1'); await ana.write('Ciudad', 'Montevideo'); await ana.click('Guardar la sucursal'); await ana.see('Puerto ' + n);
+    const row = ana.page.locator('tr', { hasText: 'Puerto ' + n }); await row.getByRole('button', { name: 'Eliminar' }).click(); await row.getByRole('button', { name: 'Eliminarla' }).click(); await ana.see('Sucursal eliminada');
     await ana.go('/historial'); await ana.see('Caja ' + n);
   }),
   trial('the numbers, by day and by the keyboard', async person => {

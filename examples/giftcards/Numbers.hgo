@@ -193,8 +193,10 @@ home s branch = do
       free = can s.role SeeNumbers
   sold <- soldIn s month
   (used, _, _) <- usedIn s month []
-  (todayHere, _, _) <- usedIn s (month {since = today}) (maybe s.mine (\b -> [BranchesId b]) branch)
-  latest <- redemptionsWhere s anyOf {size = 5}
+  let places = case branch of { Just b | null s.mine || BranchesId b `elem` s.mine -> [BranchesId b]; _ -> s.mine }
+  (todayHere, _, _) <- usedIn s (month {since = today}) places
+  -- at the counter, what was done there today
+  latest <- redemptionsWhere s (if s.role == Counter then anyOf {since = today, branch, size = 5} else anyOf {size = 5})
   working <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant .&& x.status .== tag Active); pure (col countAll) })
   any' <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant); page 1 0; pure (col x.id) })
   stocked <- selectOne (do { l <- from lots; x <- from products; where_ (x.id .== l.productId .&& x.merchantId .== val s.merchant .&& l.status ./= tag Annulled); page 1 0; pure (col l.id) })

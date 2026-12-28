@@ -1,0 +1,62 @@
+-- Every phone that the portal asks for is a mobile: of the country that is chosen,
+-- or of the one that its + says. It is kept as +54 91155550101.
+module Phones (Dial (..), dials, mobile, dialled) where
+
+import Data.List (sortOn)
+import Data.Maybe (listToMaybe)
+import qualified Data.String as S
+
+-- A country, the numbers that call it, and one of its mobiles as they write it.
+data Dial = Dial {code, digits, like :: String}
+
+dials :: [Dial]
+dials =
+  [ Dial "AR" "54" "11 5555 0101", Dial "BO" "591" "71234567", Dial "BR" "55" "11 91234 5678", Dial "CL" "56" "9 1234 5678", Dial "CO" "57" "300 123 4567", Dial "CR" "506" "8312 3456"
+  , Dial "EC" "593" "099 123 4567", Dial "ES" "34" "612 345 678", Dial "FR" "33" "06 12 34 56 78", Dial "GT" "502" "5123 4567", Dial "MX" "52" "55 1234 5678", Dial "PA" "507" "6123 4567"
+  , Dial "PE" "51" "912 345 678", Dial "PY" "595" "0981 123456", Dial "US" "1" "202 555 0123", Dial "UY" "598" "099 123 456" ]
+
+-- What was written, for who chose a country: with a + that one is not looked at.
+mobile :: String -> String -> Either String String
+mobile land written
+  | S.any (\c -> not (S.elem c "+0123456789 ()-./")) (S.strip written) = Left "Escribí sólo números"
+  | Just rest <- S.stripPrefix "+" (S.strip written) = case dialled (numbers rest) of
+    Just d -> national d (S.drop (S.length d.digits) (numbers rest))
+    Nothing | S.length (numbers rest) >= 8, S.length (numbers rest) <= 15 -> Right ("+" ++ numbers rest)
+            | otherwise -> Left "Revisá el número: le faltan o le sobran números"
+  | otherwise = case [d | d <- dials, d.code == land] of
+    d : _ -> national d (numbers written)
+    [] -> Left "Elegí el país del número, o escribilo con + y el código del país"
+  where numbers = S.filter (`S.elem` "0123456789")
+
+-- Whose number it is, by how it begins.
+dialled :: String -> Maybe Dial
+dialled t = listToMaybe (sortOn (\d -> negate (S.length d.digits)) [d | d <- dials, S.isPrefixOf d.digits t])
+
+national :: Dial -> String -> Either String String
+national d t = if isMobile n then Right ("+" ++ d.digits ++ " " ++ n) else Left ("Tiene que ser un celular, con la característica: por ejemplo, " ++ d.like)
+  where
+    bare = S.dropWhile (== '0') t
+    n = case d.code of
+      "AR" | S.length bare == 10 -> "9" ++ bare
+           | S.length bare == 12 -> maybe bare (\i -> "9" ++ S.take i bare ++ S.drop (i + 2) bare) (listToMaybe [i | i <- [2, 3, 4], S.isPrefixOf "15" (S.drop i bare)])
+      "MX" | S.length bare == 11 -> fromMaybe bare (S.stripPrefix "1" bare)
+      "US" | S.length bare == 11 -> fromMaybe bare (S.stripPrefix "1" bare)
+      _ -> bare
+    begins xs x = any (`S.isPrefixOf` x) xs
+    isMobile x = case d.code of
+      "AR" -> S.length x == 11 && begins ["9"] x
+      "BO" -> S.length x == 8 && begins ["6", "7"] x
+      "BR" -> S.length x == 11 && S.isPrefixOf "9" (S.drop 2 x)
+      "CL" -> S.length x == 9 && begins ["9"] x
+      "CO" -> S.length x == 10 && begins ["3"] x
+      "CR" -> S.length x == 8 && begins ["5", "6", "7", "8"] x
+      "EC" -> S.length x == 9 && begins ["9"] x
+      "ES" -> S.length x == 9 && begins ["6", "7"] x
+      "FR" -> S.length x == 9 && begins ["6", "7"] x
+      "GT" -> S.length x == 8 && begins ["3", "4", "5"] x
+      "MX" -> S.length x == 10
+      "PA" -> S.length x == 8 && begins ["6"] x
+      "PE" -> S.length x == 9 && begins ["9"] x
+      "PY" -> S.length x == 9 && begins ["9"] x
+      "US" -> S.length x == 10
+      _ -> S.length x == 8 && begins ["9"] x

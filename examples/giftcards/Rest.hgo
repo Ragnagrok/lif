@@ -1,6 +1,6 @@
 -- The API for the systems of a merchant: its till redeems with it. The rules
 -- are the counter's; here is only how they are asked and said.
-module Rest (rest) where
+module Rest (rest, owner) where
 
 import Access
 import Account (seatIn)
@@ -45,14 +45,15 @@ numberOf prefix t = S.stripPrefix (prefix ++ "_") t >>= read
 -- Who a key is of, with the role that they have today.
 owner :: String -> Tx e (Maybe (ApiKeysId, Bool, Maybe Seat))
 owner key = do
+  now <- moment
   found <- selectOne $ do
     k <- from apiKeys
     m <- from members
     u <- from users
     where_ (k.hash .== val (Hash.sha256 key) .&& m.id .== k.memberId .&& u.id .== m.userId)
+    where_ (isNull k.endsAt .|| orElse k.endsAt (val now) .> val now)
     pure ((,,,,,) <$> col k.id <*> col k.writes <*> col u.id <*> col u.name <*> col u.email <*> col k.merchantId)
   forM found $ \(k, writes, user, name, email, merchant) -> do
-    now <- moment
     _ <- update apiKeys (\x -> [x.usedAt Sql..= val (Just now)]) (\x -> x.id .== val k .&& (isNull x.usedAt .|| orElse x.usedAt (val now) .< val (addSeconds (-60) now)))
     seat <- seatIn "API" user name email merchant
     pure (k, writes, seat)

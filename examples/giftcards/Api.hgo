@@ -47,7 +47,8 @@ data Me = Me
 -- The merchant one is in, and as what.
 data Here' = Here'
   { id :: Int, name :: String, role :: Role, kinds :: [Kind], country, currency, zone :: String, status :: MerchantStatus, statusNote :: String
-  , keysOn, asksOn, money, shop :: Bool, branches :: [Spot], lands :: [String], mine :: [Int], today, hour, invite :: String } -- hour says which: "Hora de Uruguay (UTC−3)"
+  -- keysLeft is that some key still lets a system in
+  , keysOn, keysLeft, asksOn, money, shop :: Bool, branches :: [Spot], lands :: [String], mine :: [Int], today, hour, invite :: String } -- hour says which: "Hora de Uruguay (UTC−3)"
   deriving (Eq, Show, ToJson, FromJson)
 
 -- A branch, and its country.
@@ -81,14 +82,15 @@ data Contact = Contact {id :: Int, name, email, phone, about :: String}
 data SetKind = SetKind {kind :: Kind, on, ending :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Branch = Branch {id :: Int, name, address, city, country, spot, phone, notes :: String, active :: Bool}
+-- person is who is in charge of it.
+data Branch = Branch {id :: Int, name, address, city, province, postal, country, spot, phone, person, notes :: String, active :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Member = Member {id :: Int, name, email :: String, role :: Role, branches :: [Int], waiting, you :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- ends is its last day, or "". One does not work if whoever made it is there no more.
-data Key = Key {id :: Int, name, prefix, used, created, ends :: String, expired, writes, works :: Bool}
+data Key = Key {id :: Int, name, prefix, used, created, ends :: String, expired, writes :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Bank = Bank

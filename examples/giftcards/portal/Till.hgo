@@ -30,11 +30,7 @@ data Msg
 
 start :: Env -> Url -> (Model, [Cmd Msg])
 start env url = let m = fresh (formOf [("branch", mineOnly), ("code", param "codigo" url)]) in if param "codigo" url == "" then (m, [focus "code"]) else update' env Try' m
-  where mineOnly = case branchesOf env of { [b] -> show b.id; _ -> "" }
-
--- Those one may be in.
-branchesOf :: Env -> [Spot]
-branchesOf env = [b | b <- env.seat.branches, null env.seat.mine || b.id `elem` env.seat.mine]
+  where mineOnly = case branchesOf env of { [b] -> show b.id; _ -> param "sucursal" url }
 
 fresh :: Form -> Model
 fresh form = Model {form, found = Nothing, refused = "", no = Nothing, checkedAs = Nothing, done = Nothing, key = "", today = 0}
@@ -91,7 +87,7 @@ amountOf m = case m.found of
 
 view :: Env -> Model -> Html Msg
 view env m = screen "Canjear" [goesAct ["canjear", "varios"] "Canjear varios juntos"]
-  [ div [class_ "counter"] ([ form [onSubmit Try', novalidate True, class_ "till"]
+  [ div [class_ "counter"] ([notice "warn" [text "Tu sucursal ya no está: pedile a un Administrador que te elija otra."] | not (null env.seat.mine), null (branchesOf env)] ++ [ form [onSubmit Try', novalidate True, class_ "till"]
       ([div [class_ "field big"]
          [ label [for_ "code"] [text "Código"]
          , input [id_ "code", type_ "text", value (f # "code"), onInput (Wrote "code"), attribute "autocomplete" "off", attribute "autocapitalize" "characters", spell, readonly (isJust m.found), class_ "code"] [] ]]

@@ -181,12 +181,15 @@ titleOf :: Model -> String
 titleOf m = (case (fromAddress m.url).path of
   [] -> ""
   x : _ -> maybe "" (++ " · ") (lookup x titles)) ++ brand
-  where titles = [("canjear", "Canjear"), ("canjes", "Canjes"), ("catalogo", "Catálogo"), ("publicaciones", "Publicaciones"), ("ventas", "Ventas"), ("metricas", "Métricas"), ("exportaciones", "Exportaciones"), ("liquidaciones", "Liquidaciones"), ("perfil", "Perfil"), ("banco", "Datos bancarios"), ("sucursales", "Sucursales"), ("equipo", "Equipo"), ("historial", "Historial"), ("desarrolladores", "Desarrolladores"), ("integraciones", "Integraciones"), ("plataforma", "Plataforma"), ("canal", "Beneficios"), ("entrar", "Entrar"), ("crear-cuenta", "Crear cuenta")]
+  where titles = [("canjear", "Canjear"), ("canjes", "Canjes"), ("catalogo", "Catálogo"), ("publicaciones", "Publicaciones"), ("ventas", "Ventas"), ("metricas", "Métricas"), ("exportaciones", "Exportaciones"), ("liquidaciones", "Liquidaciones"), ("perfil", "Perfil"), ("banco", "Datos bancarios"), ("sucursales", "Sucursales"), ("equipo", "Equipo"), ("historial", "Historial"), ("configuracion", "Configuración"), ("desarrolladores", "Desarrolladores"), ("integraciones", "Integraciones"), ("plataforma", "Plataforma"), ("canal", "Beneficios"), ("entrar", "Entrar"), ("crear-cuenta", "Crear cuenta")]
 
-office :: Env -> [([String], String, Bool)]
-office env =
-  [ (["perfil"], "Perfil", may env SeeCatalog), (["sucursales"], "Sucursales", may env SeeCatalog), (["equipo"], "Equipo", may env HandleTeam), (["banco"], "Datos bancarios", may env SeeBank && env.seat.money)
-  , (["integraciones"], "Integraciones", may env SeeCatalog), (["desarrolladores"], "Desarrolladores", may env HandleKeys), (["historial"], "Historial", may env SeeHistory) ]
+-- The parts of Office, with those of money that are beside them.
+office, business, system :: Env -> [([String], String, Bool)]
+office env = business env ++ system env
+business env = [(["perfil"], "Perfil", may env SeeCatalog), (["banco"], "Datos bancarios", may env SeeBank && env.seat.money), (["sucursales"], "Sucursales", may env SeeCatalog), (["equipo"], "Equipo", may env HandleTeam)]
+system env =
+  [ (["integraciones"], "Integraciones", may env SeeCatalog), (["desarrolladores"], "Desarrolladores", may env HandleKeys && (env.seat.keysOn || env.seat.keysLeft)), (["historial"], "Historial", may env SeeHistory)
+  , (["configuracion"], "Configuración", may env EditMerchant) ]
 
 look :: Model -> Html Msg
 look m = div []
@@ -219,7 +222,8 @@ look m = div []
             ++ [div [class_ "me"] [span [] [text me.name], span [class_ "hint"] [text (maybe "" (roleName' . (.role)) me.merchant)], small' Leave "Salir"]])
       , main_ [class_ "sheet"]
           ([notice "bad" [strong [] [text "Tu cuenta está suspendida. "], text s.statusNote] | Just s <- [me.merchant], s.status == Suspended]
-            ++ [notice "warn" [strong [] [text "Revisamos tu cuenta, y para aprobarla falta esto: "], text s.statusNote] | Just s <- [me.merchant], s.status == Reviewing, s.statusNote /= ""] ++ [inner me])
+            ++ [notice "warn" [strong [] [text "Revisamos tu cuenta, y para aprobarla falta esto: "], text s.statusNote] | Just s <- [me.merchant], s.status == Reviewing, s.statusNote /= ""]
+            ++ [p [] [goes ["configuracion"] "Volver a Configuración"] | param "desde" (fromAddress m.url) == "configuracion"] ++ [inner me])
       ]
     group name' items = [h2 [] [text name'] | name' /= ""] ++ [ul [] [li [] [link (at to) ([class_ "till-link" | to == ["canjear"]] ++ [aria "current" "page" | here to items]) [text t]] | (to, t) <- items]]
     -- the longest of them that the address begins with
@@ -229,7 +233,7 @@ look m = div []
       [ ("", [([], "Inicio")] ++ [(["canjear"], "Canjear") | may env Redeem] ++ [(["canjes"], "Canjes")])
       , ("Vender", if may env SeeCatalog then [(["catalogo"], "Catálogo"), (["publicaciones"], "Publicaciones")] else [])
       , ("Actividad", [(["ventas"], "Ventas") | may env SeeNumbers] ++ [(["metricas"], "Métricas") | may env SeeNumbers] ++ [(["exportaciones"], "Exportaciones")] ++ [(["liquidaciones"], "Liquidaciones") | may env SeePayouts, env.seat.money])
-      , ("Comercio", [(to, t) | (to, t, True) <- office env]) ]
+      , ("Mi comercio", [(to, t) | (to, t, True) <- business env]), ("Sistema", [(to, t) | (to, t, True) <- system env]) ]
     inner me = case (m.screen', me.merchant) of
       (Platform' s, _) -> InPlatform <$> Platform.view s
       (Blank, _) -> p [role "status", class_ "waiting"] [text "Cargando…"]

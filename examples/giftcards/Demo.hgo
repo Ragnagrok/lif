@@ -90,7 +90,7 @@ main = do
   ok "bank" (addBank s sealed account)
   bank <- always db (bankList s.merchant)
   forM_ bank (\b -> ok "bank" (judgeBank set boss (b.id, "")))
-  let place name address spot = ok name (saveBranch s (Branch {id = 0, name, address, city = "Montevideo", country = "UY", spot, phone = "", notes = "", active = True}))
+  let place name address spot = ok name (saveBranch s (Branch {id = 0, name, address, city = "Montevideo", province = "", postal = "", country = "UY", spot, phone = "", person = "", notes = "", active = True}))
   centro <- place "Centro" "18 de Julio 1420" "-34.9058,-56.1913"
   pocitos <- place "Pocitos" "Benito Blanco 980" "-34.9120,-56.1500"
   carretas <- place "Punta Carretas" "Ellauri 610" "-34.9225,-56.1590"

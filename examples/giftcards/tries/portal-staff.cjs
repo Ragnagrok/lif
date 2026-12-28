@@ -14,7 +14,7 @@ const merchant = async (staff, person, name) => {
   return { ema, email, n: staff.page.url().match(/\d+$/)[0] };
 };
 
-require('./people.cjs')(({ trial }) => [
+require('./people.cjs')(({ trial, buy }) => [
   trial('what waits is seen at once, and goes to where it is done', async person => {
     const staff = await person('equipo@example.com');
     await staff.go('/'); await staff.see('Lo que espera'); await staff.page.locator('.steps, .empty').waitFor(); await staff.picture('staff-start');
@@ -56,6 +56,44 @@ require('./people.cjs')(({ trial }) => [
     const staff = await person('equipo@example.com'), chile = staff.page.locator('article', { hasText: 'Chile' });
     await staff.go('/plataforma/facturacion'); await staff.see('210000000018');
     await chile.getByRole('button').first().click(); await staff.click('Guardarla'); await staff.wronged(); await staff.write('Razón social', 'Regalos Chile SpA'); await staff.write('Número fiscal', '76.123.456-7'); await staff.write('Domicilio', 'Providencia 100, Santiago'); await staff.click('Guardarla'); await chile.getByText('Regalos Chile SpA').waitFor(); await staff.picture('staff-billed');
+  }),
+  trial('a branch is put on the map, turned off and eliminated', async person => {
+    const bruno = await person('bruno@example.com'), name = 'Shopping ' + Date.now(), row = bruno.page.locator('tr', { hasText: name });
+    await bruno.go('/sucursales'); await bruno.click('Crear sucursal'); await bruno.write('Nombre', name); await bruno.write('Dirección', 'Rambla 200'); await bruno.write('Ciudad', 'Montevideo'); await bruno.write('Teléfono', '2901 2345'); await bruno.click('Guardar la sucursal'); await bruno.wronged(); await bruno.see(/Tiene que ser un celular/);
+    await bruno.write('Teléfono', '099 555 123'); await bruno.see('Queda +598 99555123'); await bruno.picture('branch-form'); await bruno.click('Guardar la sucursal'); await row.getByText('Sin ubicar').waitFor(); await bruno.see('Ubicá tu local'); await bruno.picture('branches');
+    await row.getByRole('button', { name: 'Editar' }).click(); await bruno.write('Lugar en el mapa', '-34.91,-56.15'); await bruno.click('Guardar la sucursal'); await row.getByText('Ubicada').waitFor();
+    await row.getByRole('button', { name: 'Activa', exact: true }).click(); await row.getByText('Inactiva').waitFor();
+    await row.getByRole('button', { name: 'Eliminar' }).click(); await row.getByRole('button', { name: 'Eliminarla' }).click(); await row.waitFor({ state: 'detached' });
+  }),
+  trial('a role is changed after seeing what it does, and an invitation goes to another address', async person => {
+    const ana = await person('ana@example.com'), n = Date.now(), row = ana.page.locator('tr', { hasText: 'Rita ' + n });
+    await ana.go('/equipo'); await ana.click('Invitar a alguien'); await ana.write('Nombre', 'Rita ' + n); await ana.write('Email', `ritta${n}@example.com`); await ana.click('Enviar invitación');
+    await row.getByRole('button', { name: 'Reenviar invitación' }).click(); await ana.write('El email de Rita ' + n, `rita${n}@example.com`); await ana.click('Reenviar'); await row.getByText(`rita${n}@example.com`).waitFor();
+    await row.getByRole('button', { name: 'Cambiar el rol' }).click(); await ana.page.locator('.change').getByText('Administración', { exact: true }).click(); await ana.see(/pasa de/); await ana.picture('role'); await ana.page.locator('.change button[type=submit]').click(); await row.getByText('Administración').waitFor();
+    await row.getByRole('button', { name: 'Editar sucursales' }).click(); await ana.page.locator('.change').getByText('Centro').click(); await ana.click('Guardar'); await row.getByText('Centro').waitFor(); await ana.picture('team');
+    await row.getByRole('button', { name: 'Eliminar' }).click(); await row.getByRole('button', { name: 'Eliminar del equipo' }).click(); await row.waitFor({ state: 'detached' });
+    await ana.go('/historial'); await ana.see(`Puso a Rita ${n} en Centro`);
+  }),
+  trial('a key is seen once, and Configuración goes to where each thing is', async person => {
+    const ana = await person('ana@example.com'), n = Date.now(), row = ana.page.locator('tr', { hasText: 'Caja ' + n });
+    await ana.go('/configuracion'); await ana.see('Las claves para tus sistemas'); await ana.picture('settings'); await ana.page.getByRole('link', { name: 'Ir a Desarrolladores' }).click(); await ana.see('Volver a Configuración');
+    await ana.click('Crear clave'); await ana.write('Nombre', 'Caja ' + n); await ana.click('Crear'); await ana.see('Tu clave secreta'); await row.getByText('Sin vencimiento').waitFor(); await ana.picture('key'); await ana.page.context().grantPermissions(['clipboard-read', 'clipboard-write']); await ana.click('Copiar'); await ana.see('Copiada'); if (!/^gck_/.test(await ana.page.evaluate(() => navigator.clipboard.readText()))) throw new Error('it was not copied'); await ana.click('Lo guardé'); await ana.page.getByText('Tu clave secreta').waitFor({ state: 'detached' });
+    await row.getByRole('button', { name: 'Renovar' }).click(); await ana.see(/deja de funcionar en este momento/); await row.getByRole('button', { name: 'Renovar', exact: true }).click(); await ana.see('Tu clave secreta'); await ana.click('Lo guardé');
+    await row.getByRole('button', { name: 'Eliminar' }).click(); await row.getByRole('button', { name: 'Eliminarla' }).click(); await row.waitFor({ state: 'detached' });
+  }),
+  trial('a contact has a mobile and what they are for', async person => {
+    const ana = await person('ana@example.com'), n = Date.now();
+    await ana.go('/perfil'); await ana.click('Agregar un contacto'); await ana.write('Nombre', 'Eva ' + n); await ana.write('Email', 'eva@example.com'); await ana.write('Celular', '099 555 123'); await ana.click('Agregar'); await ana.wronged();
+    await ana.page.locator('#about').getByText('Reclamos').click(); await ana.picture('contact'); await ana.click('Agregar'); const row = ana.page.locator('tr', { hasText: 'Eva ' + n }); await row.getByText('+598 99555123').waitFor(); await row.getByText('Reclamos').waitFor();
+  }),
+  trial('who is at the counter starts there, with no amounts', async person => {
+    const buyer = await person(), carla = await person('carla@example.com', phone), code = await buy(buyer, 'Gift card de $ 1.000');
+    await carla.go('/'); await carla.write('Validar código', code); await carla.click('Validar'); await carla.click('Canjear $ 1.000'); await carla.see(/Se usaron/);
+    await carla.go('/'); await carla.see('Validar código'); await carla.see('Hoy en Centro'); await carla.see('¿Un código no pasa?'); await carla.picture('counter-start');
+    // a product may have an amount in its name: what is not shown is what was charged
+    const heads = await carla.page.locator('main th').allInnerTexts(), said = await carla.page.locator('main').innerText();
+    if (heads.join() !== 'Hora,Número,Producto' || /Vendido|Canjeado por|Total/.test(said)) throw new Error('it has amounts: ' + heads);
+    await carla.go('/exportaciones'); await carla.page.getByRole('heading', { name: 'Exportaciones' }).waitFor(); if ((await carla.page.locator('main').innerText()).includes('Usos informados')) throw new Error('it offers other sheets');
   }),
   trial('an agreement with decimals, on a phone', async person => {
     const staff = await person('equipo@example.com', phone), { n } = await merchant(staff, person, 'Kiosco ' + Date.now());
