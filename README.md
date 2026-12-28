@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo.svg">
+  <img src="docs/logo-light.svg" alt="" width="120">
+</picture>
+
 # Líf
 
 A backend framework for [Hago](https://hago.ragnagrok.com), in a functional style: what Laravel Go solves, the resources
@@ -20,7 +25,17 @@ is as it is, and what each trial showed.
 
 The server, the typed calls between a page and it, and logs are those of Hago and Vef.
 
-## The example
+## An application
+
+It needs [`hago`](https://github.com/Ragnagrok/hago) on the `PATH`, Go 1.27 or later, and a Postgres.
+
+```sh
+go run github.com/Ragnagrok/lif/cmd/lif@latest new shop   # an application of notes, to change into yours
+```
+
+The `README.md` that it writes has its commands. [AGENTS.md](AGENTS.md) is the guide, for people and for agents; from an application, `go run github.com/Ragnagrok/lif/cmd/lif guide` prints that of the version it uses.
+
+## The examples
 
 [examples/boxoffice](examples/boxoffice) is a small server whose orders are flows. [examples/giftcards](examples/giftcards) is a platform on which merchants sell gift cards, vouchers and discounts through a
 channel, and redeem them at the counter: products and their lots of codes, payouts with their invoices, a team with roles, an
@@ -41,7 +56,9 @@ are read in the platform's screen of mails.
 What is outside is played by the example itself: the shop (`FakeShop.hgo`, which speaks as Tiendanube's API does), the channel and
 the bank, whose transfers a person writes down. The portal is in Spanish only.
 
-## The trials
+## Its checks
+
+`DATABASE_URL=postgres://... ./check.sh` runs all that there is, in databases that it makes and drops, in a minute or so. One by one, from `examples/giftcards`:
 
 ```sh
 hago test PeriodsTest.hgo                           # periods: no day is left out, none is in two

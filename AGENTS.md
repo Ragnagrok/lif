@@ -2,7 +2,7 @@
 
 Líf is a backend framework for [Hago](https://github.com/Ragnagrok/hago/blob/main/AGENTS.md), whose page is to be read first: Hago looks
 like Haskell and is strict. This one says all that a server needs of Líf, with every name; `hago api Lif.Sql` lists the rest.
-[template](template) is an application to begin with: tables, transactions, an API over HTTP, a job and tests.
+`go run github.com/Ragnagrok/lif/cmd/lif@latest new DIR` writes an application to begin with, that of [template](template): tables, transactions, an API over HTTP, a job and tests.
 
 ## The commands
 

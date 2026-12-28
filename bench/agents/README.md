@@ -56,3 +56,9 @@ what it costs, and in what is left written. The averages of three chains:
 All twelve began in a directory of Hago's, whose guide was so in the context of those of Laravel too, and two of Líf's compared their copy of that guide with the original, which
 they had been told not to read; neither changes what is compared. What is not known: a person's time, or a team's; a larger application; what other models do; and what happens after ten changes and not one. The runs, with what each agent wrote, are not in the
 repository.
+
+## Again, with Líf as it is after that: said before the runs (2026-12-28)
+
+Three chains of Líf only, with the same specifications, prompt, model and judge. Between the two there is `Flow` with its section of the guide, and what is said above that changed. The example whose orders are
+flows is not in what they are given, and the guide's own flow is a trial of a service, not an order. What is asked: do they find `Flow` and use it, is it still right, and what does it cost. The guide is longer by
+4 KB, so a run that does not use `Flow` should cost a little more; one that does should write less code. Those of Laravel Go are not run again, and the numbers of the two days are of the same model.

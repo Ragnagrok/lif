@@ -1,0 +1,34 @@
+name: check
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  # every day, with the hago and the vef of that day. With the hago that already
+  # passed there is nothing to check
+  schedule:
+    - cron: '37 6 * * *'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lif
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lif
+      - uses: actions/checkout@v4
+        with:
+          repository: Ragnagrok/vef
+          path: vef
+      - id: hago
+        uses: Ragnagrok/hago/.github/actions/setup@main
+      - if: github.event_name != 'schedule' || steps.hago.outputs.changed == 'true'
+        env:
+          DATABASE_URL: postgres://postgres:lif@127.0.0.1:5432/postgres
+        run: |
+          docker run -d --name pg -e POSTGRES_PASSWORD=lif -p 127.0.0.1:5432:5432 postgres:18 -c max_connections=400
+          npm install --no-save --no-fund --no-audit playwright
+          npx playwright install --with-deps chromium
+          until docker exec pg pg_isready -h 127.0.0.1; do sleep 0.2; done
+          ./check.sh
