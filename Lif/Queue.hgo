@@ -81,7 +81,7 @@ trying most longest (Handler q _ _ f) = Handler q most longest f
 -- A job that was taken: its number, its queue, what it is given, and which try it is.
 data Taken = Taken Int String String Int
 
--- Takes the next jobs, up to so many. They are of this process while it is alive,
+-- Takes the next jobs, up to so many. They are of who asks while it is alive,
 -- which is while its connection to the database is: the rest see at once that it
 -- is not.
 next :: DB -> Int -> [Handler] -> Int -> IO [Taken]
@@ -112,7 +112,7 @@ performing alive db handlers (Taken n q payload t) = do
       now <- getCurrentTime
       insisting (quietly db [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", run_at = ", P (put (addSeconds (wait t longest) now)), T (", failed_at = " ++ (if ended then "now()" else "null") ++ " where id = "), P (put n)])
   where
-    -- while it is not written, the job is of this process, and nobody else takes it
+    -- while it is not written, the job is of this work, and nobody else takes it
     insisting write = Exception.try write >>= either (\why -> logError "the worker" ["why" .= why] >> threadDelay 1000000 >> insisting write) pure
     wait t longest = fromIntegral (min longest (2 ^ min 20 (t - 1)))
 
@@ -121,12 +121,24 @@ performing alive db handlers (Taken n q payload t) = do
 death :: String
 death = "killed by a test of Lif"
 
-foreign import go "github.com/Ragnagrok/lif/pg.Alive" goAlive :: DB -> IO (Either String Int)
+-- What a call to work, or to drain, is alive with: its jobs are of the others when it
+-- ends, though its process goes on.
+foreign import go type "*github.com/Ragnagrok/lif/pg.Life" Life
+
+foreign import go "github.com/Ragnagrok/lif/pg.Born" goBorn :: DB -> IO Life
+
+foreign import go "github.com/Ragnagrok/lif/pg.Alive" goAlive :: Life -> IO (Either String Int)
+
+foreign import go "github.com/Ragnagrok/lif/pg.Die" goDie :: Life -> IO ()
+
+living :: DB -> (Life -> IO a) -> IO a
+living db = Exception.bracket (goBorn db) goDie
 
 -- Does jobs for ever, so many at once. One worker at a time asks the database, and
--- for all that are free: many that have nothing to do cost what one does.
+-- for all that are free: many that have nothing to do cost what one does. There may
+-- be several in a program, as for what is slow not to wait for the rest.
 work :: DB -> Int -> [Handler] -> IO ()
-work db many handlers = do
+work db many handlers = living db $ \life -> do
   free <- newMVar (0 :: Int)
   taken <- newMVar []
   inHand <- newMVar Set.empty
@@ -144,7 +156,7 @@ work db many handlers = do
         j : js -> pure (js, Just j)
         [] -> do
            n <- readMVar free
-           me <- goAlive db >>= either error pure
+           me <- goAlive life >>= either error pure
            lost <- swapMVar astray True
            when lost (readMVar inHand >>= letGo db me . Set.toList)
            jobs <- next db me handlers n
@@ -157,7 +169,7 @@ work db many handlers = do
       trouble why = unless (S.isInfixOf "context canceled" why) (logError "the worker" ["why" .= why]) >> threadDelay 1000000
   mapConcurrently_ (\_ -> forever one) [1 .. many]
 
--- Those of this process that it does not have: if the connection was lost while it
+-- Those of this work that it does not have: if the connection was lost while it
 -- took them, they are its own and it does not know.
 letGo :: DB -> Int -> [Int] -> IO ()
 letGo db me mine = quietly db ([T "update lif_jobs set worker = null where worker = ", P (put me)] ++ concat [[T " and id <> ", P (put n)] | n <- mine])
@@ -171,7 +183,7 @@ drain db handlers = drainDying (pure ()) db handlers
 
 -- The same, where who does them may die at each step.
 drainDying :: IO () -> DB -> [Handler] -> IO ()
-drainDying alive db handlers = goAlive db >>= either error go
+drainDying alive db handlers = living db (\life -> goAlive life >>= either error go)
   where
     go me = next db me handlers 1 >>= \case
       [] -> pure ()

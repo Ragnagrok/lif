@@ -39,9 +39,17 @@ json n = column n "jsonb" ""
 foreignId :: String -> String -> Columns ()
 foreignId n table = column n "bigint" (" references " ++ table ++ " (id)")
 
--- Those of a type with constructors of no fields, as tag writes them.
-oneOfThese :: (Bounded a, Enum a, Show a) => String -> [a] -> Columns ()
-oneOfThese n values = string n >> check (n ++ "_is") (n ++ " in (" ++ S.intercalate ", " ["'" ++ show v ++ "'" | v <- values] ++ ")")
+-- Those of a type with constructors of no fields, as tag writes them. They are said one
+-- by one: with [minBound .. maxBound], a new constructor would change a migration that ran.
+oneOfThese :: Show a => String -> [a] -> Columns ()
+oneOfThese n values = string n >> among n values
+
+among :: Show a => String -> [a] -> Columns ()
+among n values = check (n ++ "_is") (n ++ " in (" ++ S.intercalate ", " ["'" ++ show v ++ "'" | v <- values] ++ ")")
+
+-- Those that the column takes from here on.
+nowOneOf :: Show a => String -> String -> [a] -> Steps ()
+nowOneOf table n values = statement ("alter table " ++ table ++ " drop constraint " ++ n ++ "_is") >> add table (among n values)
 
 nullable :: Columns () -> Columns ()
 nullable columns = tell (map loose (execWriter columns))
@@ -93,7 +101,7 @@ migrate db migrations = do
     fmap concat $ forM migrations $ \m -> case lookup m.name done of
       Just did
         | did == unlines m.does -> pure []
-        | otherwise -> refuse (m.name ++ " is not what it was when it ran: write another migration")
+        | otherwise -> refuse (m.name ++ " is not what it was when it ran: write another migration" ++ (if S.isInfixOf "_is check" (unlines m.does) then ", and in this one say the constructors that there were (see oneOfThese)" else ""))
       Nothing -> do
         forM_ m.does (\s -> sql [T s])
         _ <- sql [T "insert into lif_migrations (name, did) values (", P ("=" ++ m.name), T ", ", P ("=" ++ unlines m.does), T ")"]

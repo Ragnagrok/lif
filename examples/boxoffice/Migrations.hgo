@@ -22,7 +22,7 @@ migrations =
         string "email"
         integer "quantity"
         integer "total"
-        oneOfThese "status" [minBound .. maxBound :: Status]
+        oneOfThese "status" [Held, Paying, Paid, Declined, Cancelled, Expired, Refunding, Refunded]
         timestamp "expires_at"
       index "orders" ["event_id", "id"]
       index "orders" ["status", "expires_at"]

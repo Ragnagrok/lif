@@ -30,7 +30,7 @@ migrations =
         identity
         foreignId "item_id" "items"       -- the table it points to is made before
         integer "quantity"
-        oneOfThese "status" [minBound .. maxBound :: Status]   -- a type whose constructors have no fields
+        oneOfThese "status" [Placed, Paid]   -- the constructors of a type, that have no fields. When there is one more:
         nullable (timestamp "paid_at")
         check "not_empty" "quantity > 0"
       index "orders" ["item_id", "status"]
@@ -38,6 +38,7 @@ migrations =
       add "orders" (nullable (string "note"))
       statement "update orders set note = 'old' where paid_at is null"   -- any SQL
       statement "alter table orders alter note set not null"
+      nowOneOf "orders" "status" [Placed, Paid, Cancelled]               -- and above it goes on saying the two there were
   ]
 ```
 
@@ -92,7 +93,7 @@ sell item quantity = do
 ## Once
 
 `once other key request action` is `action` for the first request with that key, and what that one gave for those that come later, also when they come at the same time.
-With another request it refuses with `other`. The answer is kept, so give one that does not change, as an id, and read the rest again.
+With another request it refuses with `other`. Nothing else is needed for two that come at once. The answer is kept, so give one that does not change, as an id, and read the rest again.
 
 ```haskell
 buy key new = once OtherRequest key new (placed new) >>= order
@@ -121,8 +122,12 @@ handlers db =
   , doing expire (\n -> ...)        -- in the database alone, a Tx String (): done once, in the transaction that crosses it out
   ]
 
-main = race_ (work db 8 (handlers db)) (serve address (api db))     -- eight at once, until the server is asked to stop
+main = race_ (work db 100 (handlers db)) (serve address (api db))   -- a hundred at once, until the server is asked to stop
 ```
+
+- **How many at once:** as many as calls may be waiting for others at a time. One that waits holds its place and nothing else, so hundreds cost little. What is slow does not hold up the rest if it has a `work` of its own:
+  `concurrently_ (work db 100 slow) (work db 20 others)`.
+- **When:** a job that is due is taken within 0.2 seconds, so between two tries go the wait, that, and what the call takes. `post` has no limit of time: give it one, `timeout 3000000 (post ...)` of `System.Timeout`, which is a `Maybe`.
 
 - `telling` is done **at least once**: if the process dies after the work and before crossing it out, it is done again, with the same `job`. So what it changes in the database
   looks first whether it was changed.
@@ -135,7 +140,9 @@ main = race_ (work db 8 (handlers db)) (serve address (api db))     -- eight at 
 ## What takes long
 
 A `Flow` is a process from beginning to end: a trial of a service that waits for a card for two weeks, subscribes who gives one, and says goodbye to who does not. If who is at it dies, another goes on from where it
-was, today or in a month. Use it when what is next depends on what was answered, on what somebody does, or on time that goes by; for one thing apart, as a mail, a job is enough.
+was, today or in a month. **Use it for whatever has a life:** it waits for somebody with a limit of time, and then asks others and goes on with what they say. Written as jobs, that is a job for each part, each looking first whether its turn has gone, and
+something that goes round looking for what is late; as a flow it is one function, read from top to bottom. That its state is a column too, for who asks, is no reason against it: the request changes the column and tells the flow, or a step
+does. A job is for one thing apart, as a mail.
 
 ```haskell
 trials :: Flows Int                             -- a kind of flow, and what each is given: an id, and it reads the rest
@@ -167,10 +174,14 @@ handlers = [flowing trials trial]               -- for work, with the others
 - Signals are kept until they are awaited, in their order. To wait for one of several things, make them one signal with a type of several constructors (`deriving (ToJson, FromJson)`).
 - **To change a flow when there are some going:** what they did has to stay the same, by name and order; what comes after may change. One that does not fit waits, with nothing lost, and `troubled` says which and why. If it
   has to be another, give the kind another name, and leave the old one until it has none.
+- **Many at once:** three thousand whose time ends in the same moment, and which write to one row, are done in 2.6 seconds. Two thousand steps in one flow are read in some 20 ms each time that it wakes.
+- **A flow that waits for others:** a step starts them, with `start`, and the last step of each does `tell` to the first, which does an `await` for each.
 - **In tests,** `pass db 600` makes the time go by, and `survives migrations (\db work -> ...)` is `onDatabase` run again and again, with who does `work (handlers db)` killed at each step: the property has to be right in all.
 
 ## The rest
 
+- **Connections:** `?pool_max_conns=20` in the address of the database says how many each server opens, at most; if not, as many as the machine has processors, and no less than four. Postgres comes with room for a hundred in all.
+- **Text from outside** that has the character zero is refused by Postgres, and the transaction fails: `S.elem '\0' text` is to be looked at with what else makes it invalid.
 - **HTTP** is Hago's: `Network.HTTP.Server` (`route "GET /items/{id}" handler`, `pathValue`, `queryParam`, `header`, `json`, `withStatus`), and `Network.HTTP` to ask others. The routes are a list, so `answer (api db) (request "GET" "/items/1")` tries
   them with no network. What the server answers by itself (404, 405, 413 for a body of more than 10 MB, 500 when a handler fails, whose reason goes to standard error) is text:
   `serveWith (defaultSettings {refuse = \status why -> ...}) address (api db)` makes it JSON, so there is no need to `try` each handler. `Data.Json` reads and writes (`deriving (ToJson, FromJson)`, `decode`, `encode`); a field that is not there is an error, and a `Maybe` one is `Nothing`.

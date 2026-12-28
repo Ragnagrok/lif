@@ -5,7 +5,7 @@
 module Main where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (async, cancel, forConcurrently)
+import Control.Concurrent.Async (async, cancel, concurrently_, forConcurrently)
 import Control.Exception (try)
 import Control.Monad
 import qualified Data.String as S
@@ -27,7 +27,8 @@ main = do
         forM_ [1 .. 8 :: Int] (\k -> step "s" (wrote (show (n :: Int) ++ "." ++ show k)) >> outside "o" (\_ -> threadDelay 50000 >> pure (Right ())))
       handlers = [flowing (flows "f") flow, doing (queue "j") (\n -> wrote ("job " ++ show (n :: Int)))]
   forM_ [1 .. 60] (\n -> always db (start (flows "f") n))
-  worker <- async (work db 20 handlers)
+  -- two of them, which do not take the other's for lost
+  worker <- async (concurrently_ (work db 10 handlers) (work db 10 handlers))
   rs <- concat <$> forConcurrently [1 .. 20 :: Int] (\who -> forM [1 .. 50 :: Int] (\i -> do
     threadDelay 100000
     when (who == 1) (forM_ [1 .. 10] (\k -> try (always db (enqueue (queue "j") (i * 10 + k :: Int))) >>= either putStrLn pure))

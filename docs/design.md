@@ -122,7 +122,7 @@ What it found wrong, in what was thought finished: a right password counted agai
 PDF and was not; two purchases with one reference, made of the clock; a chart that failed because Postgres takes two equal parameters for
 different ones; and several mistakes of Hago's compiler, corrected there.
 
-What is known to be missing: the page weighs 3 MB, compressed, the first time; nobody has measured it with many merchants.
+What is known to be missing: the page weighs 3.1 MB, compressed, the first time (2 MB built by TinyGo 0.45, `vef web -tinygo`, and `tries/portal.cjs` goes well with it too); nobody has measured it with many merchants.
 
 ## `Flow`
 
@@ -138,10 +138,16 @@ which others leave to discipline (no clock, no network, nothing random): here it
 | | |
 | --- | --- |
 | `examples/boxoffice`, whose orders are flows, in the hands of `bench/agents/judge.py` | the 177 checks pass, with four seeds |
-| `tries/FlowTest.hgo`: who does it is killed at each step | 15 tests pass; 14 mistakes planted in `Flow` and in the queue are all noticed |
+| `tries/FlowTest.hgo`: who does it is killed at each step | 17 tests pass; 14 mistakes planted, when they were 15, in `Flow` and in the queue are all noticed |
 | `tries/away.sh`: the database away for two seconds, with 60 flows and 500 jobs | each step and each job is done once, and none is left |
 
-Not there: parts of a flow at the same time, one flow that waits for another, and one that goes round for ever (each time that it wakes it reads all its results).
+| 3000 orders of one event whose time ends in the same moment, each a transaction that writes the event's row | 2.6 s until the last, with 20 connections |
+
+- **Who does jobs is each `work`, and not the process.** One that lost the database for a moment lets go of what it does not know that it took; with one number for the process, two `work` took
+  each other's for lost. An agent that read the code found it. What stops lets go of its jobs too, though its program goes on.
+
+A flow that waits for others starts them in a step, and each does `tell` to it. Not there: parts of one flow at the same time, and one that goes round for ever, since each time that it wakes it
+reads all its results: some 8 ms for each thousand.
 
 ## The example: a platform of gift cards
 

@@ -1,9 +1,10 @@
 -- Flows, with who does them killed in every place: hago test -i . tries/FlowTest.hgo
 module FlowTest
-  ( isPaid, expires, isPaidLate, comesBack, tellsApart, startsOnce, toldBefore, noticesAnotherProgram, givesUpInTime, passesInTurn, neverTwiceAtOnce, staysLate, wakesToGiveUp, jobsAreDone, countsFromItsStart
+  ( isPaid, expires, isPaidLate, comesBack, tellsApart, startsOnce, toldBefore, noticesAnotherProgram, givesUpInTime, passesInTurn, neverTwiceAtOnce, staysLate, wakesToGiveUp, jobsAreDone, countsFromItsStart, passesToTheOther, takesOneMore
   ) where
 
-import Control.Concurrent.Async (mapConcurrently_)
+import Control.Concurrent
+import Control.Concurrent.Async (async, cancel, mapConcurrently_)
 import Control.Monad
 import Data.IORef
 import Data.List (nub, sort)
@@ -12,6 +13,7 @@ import Lif.Migration
 import Lif.Queue
 import Lif.Sql
 import Lif.Test
+import System.Timeout (timeout)
 import Test.QuickCheck
 
 migrations :: [Migration]
@@ -255,6 +257,31 @@ jobsAreDone = survives migrations $ \db work -> do
   w <- written db
   left <- always db (sql [T "select count(*) from lif_jobs"])
   pure ((s, w, left) === ([1, 3], ["2"], [["=0"]]))
+
+-- What stops lets go of what it had, though its program goes on.
+passesToTheOther :: Property
+passesToTheOther = onDatabase migrations $ \db -> do
+  begun <- newEmptyMVar
+  done <- newEmptyMVar
+  let slow = queue "slow" :: Queue Int
+  always db (enqueue slow 1)
+  first <- async (work db 1 [telling slow (\_ _ -> putMVar begun () >> threadDelay 60000000 >> pure (Right ()))])
+  takeMVar begun
+  cancel first
+  second <- async (work db 1 [telling slow (\_ n -> putMVar done n >> pure (Right ()))])
+  r <- timeout 3000000 (takeMVar done)
+  cancel second
+  pure (r === Just 1)
+
+-- A column that takes one more, and the migration that ran as it was.
+takesOneMore :: Property
+takesOneMore = onDatabase [] $ \db -> do
+  let first is = migration "1" (create "things" (oneOfThese "size" is))
+  _ <- migrate db [first ["Small", "Big"]]
+  edited <- migrate db [first ["Small", "Big", "Huge"]]
+  more <- migrate db [first ["Small", "Big"], migration "2" (nowOneOf "things" "size" ["Small", "Big", "Huge"])]
+  always db (() <$ sql [T "insert into things values ('\"Huge\"')"])
+  pure (either (const True) (const False) edited .&&. more === Right ["2"])
 
 -- A hundred flows and four who do them.
 passesInTurn :: Property
