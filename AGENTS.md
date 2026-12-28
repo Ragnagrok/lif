@@ -88,6 +88,7 @@ sell item quantity = do
 - **A query:** `from`, `where_`, `whenJust_ m (\x -> condition)`, `ascending e`, `descending e`, `page size skip`, `groupBy_ e`, with `countAll`, `countOf e`, `sumOf e` (of an `Int`), `totalOf e` (of `Money`),
   `latest e`, `earliest e` and `only aggregate condition`. Two `from` are a join, whose condition goes in `where_`. `j <- leftJoin items (\i -> i.id .== o.itemId)` is read with `joined j (\i -> col i.name)`, a
   `Maybe`. `exists (do { ... })` and `sub (do { ... pure countAll })` are a query inside another, and give an expression: `n <- sub (...)`.
+- **An id says which row it is, and not which came first:** some are asked for ahead of time, so of two rows of the same second the later may have the smaller. What is "the latest" is so by a column of time.
 - **To change:** `insert row`, `insertAll rows`, `insertGet row (\r -> col r.id)`; `update orders (\o -> [o.status .= tag Paid, o.paidAt .= val (Just now)]) (\o -> o.id .== val n)` and
   `delete orders (\o -> ...)` give how many rows they changed. `Data.Json` has a `.=` too: hide one of them (`import Lif.Sql hiding ((.=))`).
 - **What has no word here** is `sql [T "select ... where id = ", P (put n)] :: Tx e [[String]]`, whose values are read with `get`.

@@ -10,6 +10,13 @@ let failed = 0;
 
 const say = (ok, what, why) => { console.log((ok ? 'ok   ' : 'FAIL ') + what + (why ? ': ' + why : '')); if (!ok) failed++; };
 
+// as many trials at once as the machine can show: in a small one each has more time too
+const processors = require('os').cpus().length;
+let places = Math.max(2, processors >> 1);
+const waiting = [];
+const enter = () => places > 0 ? void places-- : new Promise(go => waiting.push(go));
+const leave = () => { const next = waiting.shift(); if (next) next(); else places++; };
+
 module.exports = async trials => {
   const browser = await chromium.launch();
   if (pictures) mkdirSync(pictures, { recursive: true });
@@ -18,7 +25,7 @@ module.exports = async trials => {
   const person = async (email, size = { width: 1280, height: 900 }) => {
     const context = await browser.newContext({ viewport: size, locale: 'es-UY' });
     const page = await context.newPage();
-    page.setDefaultTimeout(9000);
+    page.setDefaultTimeout(processors < 8 ? 30000 : 9000);
     const wrong = [];
     page.on('pageerror', e => wrong.push(String(e)));
     page.on('response', r => r.status() >= 500 && wrong.push(r.status() + ' ' + r.url()));
@@ -48,6 +55,7 @@ module.exports = async trials => {
   const trial = async (what, go) => {
     if (process.env.ONLY && !what.includes(process.env.ONLY)) return;
     const people = [];
+    await enter();
     try {
       await go(async (...a) => { const p = await person(...a); people.push(p); return p; });
       const wrong = people.flatMap(p => p.wrong);
@@ -57,6 +65,7 @@ module.exports = async trials => {
       if (pictures) for (const [i, p] of people.entries()) await p.page.screenshot({ path: `${pictures}/failed-${what.replace(/\W+/g, '-')}-${i}.png`, fullPage: true }).catch(() => {});
     }
     for (const p of people) await p.context.close();
+    leave();
   };
 
   // what one buys, of a product by its name: its code, if it is seen

@@ -10,6 +10,11 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # each with a machine for itself: the browsers want all of one
+    strategy:
+      fail-fast: false
+      matrix:
+        parts: ["flows applications", "jobs_ counter", portal]
     defaults:
       run:
         working-directory: lif
@@ -26,9 +31,12 @@ jobs:
       - if: github.event_name != 'schedule' || steps.hago.outputs.changed == 'true'
         env:
           DATABASE_URL: postgres://postgres:lif@127.0.0.1:5432/postgres
+          PARTS: ${{ matrix.parts }}
         run: |
           docker run -d --name pg -e POSTGRES_PASSWORD=lif -p 127.0.0.1:5432:5432 postgres:18 -c max_connections=400
-          npm install --no-save --no-fund --no-audit playwright
-          npx playwright install --with-deps chromium
+          if [ "$PARTS" = portal ]; then
+            npm install --no-save --no-fund --no-audit playwright
+            npx playwright install --with-deps chromium
+          fi
           until docker exec pg pg_isready -h 127.0.0.1; do sleep 0.2; done
           ./check.sh

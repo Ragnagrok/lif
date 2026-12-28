@@ -104,15 +104,17 @@ portal() {
   both $made $built
   port=${PORT:-18190}
   copy web "$port"
+  bad=
   hago run -i . tries/Web.hgo "http://localhost:$port" & going=($!)
   if [ -n "${PLAYWRIGHT:-}" ] || [ -d ../../node_modules/playwright ]; then
     for t in $journeys; do
       port=$((port + 1))
       copy "${t//-/_}" "$port"
-      node "tries/$t.cjs" "http://localhost:$port" >"$tmp/$t.says" 2>&1 & going+=($!)
+      node "tries/$t.cjs" "http://localhost:$port" >"$tmp/$t.says" 2>&1 &
+      # in a small machine, one after the other
+      if [ "$(nproc)" -ge 12 ]; then going+=($!); else wait $! || bad=yes; fi
     done
   fi
-  bad=
   for pid in "${going[@]}"; do wait "$pid" || bad=yes; done
   for t in $journeys; do [ ! -f "$tmp/$t.says" ] || { echo "- $t"; cat "$tmp/$t.says"; }; done
   [ -z "$bad" ]
