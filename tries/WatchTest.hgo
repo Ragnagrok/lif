@@ -255,4 +255,4 @@ plansSayWhatHappened = onDatabase migrations $ \db -> do
   w <- written' db
   said <- rows db "select name, coalesce(left(why, 5), ''), (done_at is not null)::text, (last_at is not null)::text from lif_schedule order by name"
   body <- (.body) <$> seen db "/work/planned"
-  pure ((w, said) === (["good"], [["=bad", "=no", "=false", "=false"], ["=broken", "=ERROR", "=false", "=false"], ["=good", "=", "=true", "=true"]]) .&&. S.isInfixOf "2 of what is planned are not being done" body)
+  pure ((w, said) === (["good"], [["=bad", "=no", "=false", "=false"], ["=broken", "=relat", "=false", "=false"], ["=good", "=", "=true", "=true"]]) .&&. S.isInfixOf "2 of what is planned are not being done" body)

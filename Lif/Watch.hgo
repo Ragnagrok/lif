@@ -51,7 +51,7 @@ watch db at allowed =
       nonce <- token letterDigits 20
       -- a search among millions of rows is not to weigh on the database, and all the rest is small and has its index, which
       -- Postgres leaves for reading it all when it does not know that few are asked for
-      done <- try (loosely db (sql [T "select set_config('statement_timeout', '5s', true), set_config('enable_seqscan', 'off', true), set_config('jit', 'off', true)"] >> framed base (path == "/{$}" || path == "") r (body r base)))
+      done <- try (loosely db (sql [T "select set_config('statement_timeout', '5s', true), set_config('enable_seqscan', 'off', true)"] >> framed base (path == "/{$}" || path == "") r (body r base)))
       pure $ case done of
         Right (Right (title, inside)) -> secured nonce (Http.html (document nonce title style script icon inside))
         Right (Left ()) -> secured nonce (withStatus 404 (Http.html (document nonce "Not found" style "" icon [el "main" [] [el "h1" [] [text "There is no such thing"], el "p" [] [text "It may have ended and been swept away: what was done is kept for a week. ", el "a" [("href", base ++ "/")] [text "Go to the beginning"]]]])))

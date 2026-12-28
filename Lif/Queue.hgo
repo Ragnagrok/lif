@@ -224,9 +224,9 @@ turnsOf n lapse now starts = map (max now) (replicate (n - length lasts) now ++ 
 -- In how many milliseconds there is one, if it is soon. One may have come since it was looked for.
 soonest :: [String] -> Tx e (Maybe Int)
 soonest queues = sql
-  ([T "select greatest(10, ceil(extract(epoch from min(j.run_at) - clock_timestamp()) * 1000))::bigint from (values "] ++ named queues
+  ([T "select ceil(extract(epoch from min(j.run_at) - clock_timestamp()) * 1000)::bigint from (values "] ++ named queues
     ++ [T ") q(name) cross join lateral (select run_at from lif_jobs where queue = q.name and failed_at is null and worker is null and run_at > now() - interval '50 ms' order by run_at limit 1) j where j.run_at < now() + interval '1 minute' and not exists (select from lif_queues p where p.name = q.name and p.paused_at is not null)"]) >>= pure . \case
-      [[ms]] -> fromMaybe Nothing (get ms)
+      [[ms]] -> max 10 <$> fromMaybe Nothing (get ms)
       _ -> Nothing
 
 -- The jobs of those who died are of nobody: who has its number is not there.

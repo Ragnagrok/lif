@@ -1,7 +1,7 @@
 -- The queue and what is commanded of it: hago test -i . tries/QueueTest.hgo
 module QueueTest
   ( beginsAtOnce, beginsAtItsTime, isWrittenOnce, waitsForWhoFoundIt, keepsItsKey, seesWhatWasWritten, oneForAKey, aKeySurvives, noMoreAtOnce, takesThePlaceOfWhoEnds, noMoreInATime, takesTurns, waitsWhilePaused
-  , triesAgainWhatFailed, forgetsAndCancels, saysWhatItDid, keepsNoSecret, isThereWhileItWorks, passesWhenItStops, olderDatabase
+  , triesAgainWhatFailed, forgetsAndCancels, saysWhatItDid, keepsNoSecret, isThereWhileItWorks, passesWhenItStops, restsWithNothingToDo, startsBesideOthers, olderDatabase
   ) where
 
 import Control.Concurrent
@@ -318,6 +318,35 @@ passesWhenItStops = onDatabase migrations $ \db -> do
     t' <- takeMVar done
     why <- rows db "select why, tries::text from lif_done"
     pure (counterexample (show (diffSeconds t' t, why)) (diffSeconds t' t < 0.8))
+
+-- Many that have nothing to do ask what one does: a look in a second, and a few more after the last job.
+restsWithNothingToDo :: Property
+restsWithNothingToDo = onDatabase migrations $ \db -> do
+  let asked = concatMap (concatMap (maybe [] pure . get)) <$> rows db "select xact_commit::text from pg_stat_database where datname = current_database()" :: IO [Int]
+  -- a job for a later hour is no reason to look
+  always db (addSeconds 7200 <$> moment >>= \t -> enqueueAt t numbers 1)
+  withAsync (work db 64 [doing numbers (\_ -> pure ())]) $ \_ -> do
+    threadDelay 2500000
+    before <- asked
+    threadDelay 4000000
+    after <- asked
+    let n = sum after - sum before
+    -- with the pages of statistics, which come up to a second late, and what looks after the connections
+    pure (counterexample (show n) (n < 60))
+
+-- A server that starts looks at the tables, and does not wait for those who use them, nor they for it.
+startsBesideOthers :: Property
+startsBesideOthers = onDatabase migrations $ \db -> do
+  always db (enqueue numbers 1)
+  using <- newEmptyMVar
+  other <- async (always db (sql [T "update lif_jobs set tries = 1 returning id"] >>= \r -> sql [T "select pg_sleep(1.5)"] >> pure (length r)) >>= putMVar using)
+  threadDelay 200000
+  t <- getCurrentTime
+  ran <- migrate db migrations
+  t' <- getCurrentTime
+  n <- takeMVar using
+  cancel other
+  pure ((ran, n) === (Right [], 1) .&&. counterexample (show (diffSeconds t' t)) (diffSeconds t' t < 0.7))
 
 -- The tables as they were before Lif.Watch, with work in them: it is done, and new ones too.
 olderDatabase :: Property
