@@ -22,7 +22,8 @@ import Lif.Test
 import Merchant
 import Migrations
 import Numbers
-import Rest (owner)
+import Publications (itemsOf)
+import Rest (Owner (..), owner)
 import Schema
 import Test.QuickCheck
 
@@ -52,9 +53,11 @@ whereItWasOnlySoldIsNotEverywhere = onDatabase migrations $ \db -> do
   no <- transaction db (tryCode s (Try {code = x.code, branch = Just two}))
   ps <- always db (productsOf s Nothing)
   let had = [p | p <- ps, p.id == i]
+  -- and its publication does not say that it is used in all
+  offered <- map (\x -> (x.chosen, x.working)) <$> always db (itemsOf s.merchant [ProductsId i])
   saved <- mapM (\p -> why <$> transaction db (saveProduct s p)) had
   chosen <- mapM (\p -> why <$> transaction db (saveProduct s p {branches = [two]})) had
-  pure (conjoin [either Just (const Nothing) no === Just WrongBranch, [p.branches | p <- ps, p.id == both] === [[two]], saved === ["La sucursal que tenía ya no está: elegile otra"], chosen === [""]])
+  pure (conjoin [either Just (const Nothing) no === Just WrongBranch, [p.branches | p <- ps, p.id == both] === [[two]], offered === [(True, 0)], saved === ["La sucursal que tenía ya no está: elegile otra"], chosen === [""]])
 
 whoOnlyWorkedThereIsNotEverywhere :: Property
 whoOnlyWorkedThereIsNotEverywhere = onDatabase migrations $ \db -> do
@@ -100,16 +103,19 @@ aKeyThatEndedLetsNobodyIn :: Property
 aKeyThatEndedLetsNobodyIn = onDatabase migrations $ \db -> do
   (s, _) <- merchant db
   always db (() <$ update merchants (\m -> [m.keysOn .= val True]) (\m -> m.id .== val s.merchant))
-  key <- does db (createKey "abcdefghijklmnopqrstuvwxyz" s "Caja")
+  key <- does db (createKey trialSettings "abcdefghijklmnopqrstuvwxyz" s "Caja")
   n <- sum . map (.id) <$> always db (keyList s)
-  before <- isJust <$> always db (owner key)
+  before <- lets db key
   always db (moment >>= \now -> () <$ update apiKeys (\k -> [k.endsAt .= val (Just (addSeconds (-60) now))]) (\k -> k.id .== val (ApiKeysId n)))
-  after <- isJust <$> always db (owner key)
-  renewed <- why <$> transaction db (renewKey "zyxwvutsrqponmlkjihgfedcba" s n)
+  after <- lets db key
+  renewed <- why <$> transaction db (renewKey trialSettings "zyxwvutsrqponmlkjihgfedcba" s n)
   left' <- keysLeftOf db s
   gone <- why <$> transaction db (deleteKey s n)
   pure ((before, after, renewed, left', gone) === (True, False, "Una clave vencida no se renueva: eliminala y creá otra", Just False, ""))
-  where keysLeftOf db s = always db (whoIs "Portal" s.user Nothing) >>= \w -> maybe (pure Nothing) (\x -> fmap (.keysLeft) . (.merchant) <$> always db (me set.support x)) w
+  where keysLeftOf db s = always db (whoIs "Portal" s.user Nothing) >>= \w -> maybe (pure Nothing) (\x -> fmap (.keysLeft) . (.merchant) <$> always db (me trialSettings x)) w
+
+lets :: DB -> String -> IO Bool
+lets db key = (\case { Owner {} -> True; _ -> False }) <$> always db (owner key)
 
 -- A key does what its owner may today, and goes with them.
 theirRolesOfToday :: Property
@@ -117,8 +123,8 @@ theirRolesOfToday = onDatabase migrations $ \db -> do
   (s, _) <- merchant db
   always db (() <$ update merchants (\m -> [m.keysOn .= val True]) (\m -> m.id .== val s.merchant))
   (carla, n) <- mate db s Admin []
-  key <- does db (createKey "abcdefghijklmnopqrstuvwxyz" carla "Caja")
-  let role = always db (owner key) >>= \o -> pure (o >>= (\(_, _, seat) -> (.role) <$> seat))
+  key <- does db (createKey trialSettings "abcdefghijklmnopqrstuvwxyz" carla "Caja")
+  let role = always db (owner key) >>= \o -> pure (case o of { Owner _ _ seat -> Just seat.role; _ -> Nothing })
   first <- role
   does db (setRole s (n, Viewer))
   second <- role

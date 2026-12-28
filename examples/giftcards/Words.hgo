@@ -1,11 +1,20 @@
 -- What the API says, in three languages.
-module Words (Lang (..), langOf, refusalIn, refusalText, general) where
+module Words (Lang (..), Said (..), langOf, sayIn, refusalIn, refusalText, general) where
 
 import Api (Refusal (..))
 import qualified Data.String as S
 
 data Lang = Es | En | Pt
   deriving (Eq, Show)
+
+-- The same in Spanish, in English and in Portuguese.
+data Said = Said String String String
+
+sayIn :: Lang -> Said -> String
+sayIn lang (Said es en pt) = case lang of
+  Es -> es
+  En -> en
+  Pt -> pt
 
 -- The first that it asks for and there is.
 langOf :: String -> Lang
@@ -45,7 +54,9 @@ refusalText = \case
   Twice -> "El mismo código está más arriba en la lista. Cuenta una sola vez."
   AskedElsewhere -> "Pide verificar el documento: canjealo de a uno."
 
--- A status of HTTP and a code.
+-- Of so many seconds, those that begin too.
+minutes :: Int -> String
+minutes n = show (quot (n + 59) 60)
 
 both :: Refusal -> (String, String)
 both = \case
@@ -67,7 +78,7 @@ both = \case
   DataGone -> ("The details of the person using the code were already deleted. They have to fill them in again where they got it.", "Os dados de quem usa o código já foram apagados. A pessoa precisa preenchê-los de novo onde o recebeu.")
   NotVerified -> ("The document check has expired or was used for another redemption. Verify the document again.", "A verificação do documento venceu ou já foi usada. Verifique o documento de novo.")
   NotAsked -> ("This code does not ask for a document: redeem it directly.", "Este código não pede documento: use-o diretamente.")
-  Locked _ n -> ("The document did not match several times in a row. Try again in " ++ show n ++ " minutes.", "O documento não coincidiu várias vezes seguidas. Tente de novo em " ++ show n ++ " minutos.")
+  Locked _ n -> ("The document did not match several times in a row. Try again in " ++ minutes n ++ " minutes.", "O documento não coincidiu várias vezes seguidas. Tente de novo em " ++ minutes n ++ " minutos.")
   NotAllowed -> ("Your role cannot redeem codes. Talk to your merchant's administrator.", "Seu perfil não pode usar códigos. Fale com o administrador.")
   Repeated -> ("That request was already used for something else.", "Esse pedido já foi usado para outra coisa.")
   Twice -> ("The same code is further up in the list. It counts once.", "O mesmo código está mais acima na lista. Conta uma só vez.")
@@ -80,10 +91,12 @@ general lang code = case lookup code texts of
   where
     texts =
       [ ("UNAUTHENTICATED", ("Falta la clave o no es válida.", "The key is missing or not valid.", "A chave está faltando ou não é válida."))
+      , ("API_KEY_OWNER_INACTIVE", ("Quien creó la clave ya no tiene acceso a tu comercio. Renovala desde el portal, o creá otra.", "Whoever created the key has no access to your merchant any more. Renew it in the portal, or create another.", "Quem criou a chave não tem mais acesso ao seu estabelecimento. Renove-a no portal, ou crie outra."))
+      , ("CONFIRMATION_REQUIRED", ("Hay algo para revisar antes de hacerlo.", "There is something to check before doing it.", "Há algo para verificar antes de fazer isso."))
       , ("ACCOUNT_CLOSED", ("La cuenta del comercio está dada de baja.", "The merchant's account is closed.", "A conta do estabelecimento foi encerrada."))
       , ("FORBIDDEN", ("El rol de quien creó la clave no puede hacer eso.", "The role of whoever created the key cannot do that.", "O perfil de quem criou a chave não pode fazer isso."))
       , ("API_KEY_SCOPE_MISSING", ("La clave no tiene el permiso que hace falta.", "The key lacks the needed permission.", "A chave não tem a permissão necessária."))
       , ("API_KEY_SESSION_REQUIRED", ("Eso se hace sólo desde el portal.", "That can only be done in the portal.", "Isso só pode ser feito no portal."))
       , ("NOT_FOUND", ("No existe lo que pediste.", "What you asked for does not exist.", "O que você pediu não existe."))
       , ("VALIDATION_FAILED", ("Hay datos que faltan o no son válidos. Revisá los campos marcados.", "Some data is missing or not valid. Check the marked fields.", "Há dados que faltam ou não são válidos. Verifique os campos marcados."))
-      , ("TOO_MANY_REQUESTS", ("Demasiados pedidos. Esperá un momento.", "Too many requests. Wait a moment.", "Pedidos demais. Espere um momento.")) ]
+      , ("TOO_MANY_REQUESTS", ("Hiciste demasiados pedidos seguidos. Esperá un rato y probá de nuevo.", "Too many requests. Wait a moment.", "Pedidos demais. Espere um momento.")) ]

@@ -95,6 +95,16 @@ require('./people.cjs')(({ trial, buy }) => [
     if (heads.join() !== 'Hora,Número,Producto' || /Vendido|Canjeado por|Total/.test(said)) throw new Error('it has amounts: ' + heads);
     await carla.go('/exportaciones'); await carla.page.getByRole('heading', { name: 'Exportaciones' }).waitFor(); if ((await carla.page.locator('main').innerText()).includes('Usos informados')) throw new Error('it offers other sheets');
   }),
+  trial('the reference of the API is read, and copied from', async person => {
+    for (const [size, name] of [[{ width: 1440, height: 900 }, 'reference'], [phone, 'reference-phone']]) {
+      const who = await person(null, size); await who.go('/docs/partner'); await who.page.getByRole('heading', { name: 'Confirmar el canje' }).waitFor(); await who.picture(name);
+      const wide = await who.page.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (wide > 0) throw new Error(name + ' is wider than its window by ' + wide);
+      await who.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      if (size === phone) await who.page.locator('nav summary').click();
+      await who.page.locator('nav').getByRole('link', { name: 'Validar un código' }).click(); const card = who.page.locator('article', { has: who.page.getByRole('heading', { name: 'Validar un código', exact: true }) });
+      await card.getByRole('button', { name: 'Copiar' }).first().click(); await card.getByText('Copiado').waitFor(); const said = await who.page.evaluate(() => navigator.clipboard.readText()); if (!/^curl -X POST .*validate/.test(said)) throw new Error('copied: ' + said); await who.picture(name + '-one');
+    }
+  }),
   trial('an agreement with decimals, on a phone', async person => {
     const staff = await person('equipo@example.com', phone), { n } = await merchant(staff, person, 'Kiosco ' + Date.now());
     await staff.page.locator('.screen').waitFor(); await staff.picture('staff-file-phone'); await staff.click('Revisarlo y confirmarlo'); await staff.write('Comisión de gift cards (%)', '120'); await staff.click('Confirmar el acuerdo'); await staff.wronged();

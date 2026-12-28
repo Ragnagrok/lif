@@ -142,8 +142,8 @@ branchesOf = \case
     where_ (b.memberId .== val member .&& b.branchId .== x.id)
     pure (col b.branchId)
 
-me :: String -> Who -> Tx e Me
-me support who = do
+me :: Settings -> Who -> Tx e Me
+me set who = do
   others <- seats who.user
   closed <- fromMaybe "" <$> selectOne (do { m <- from members; t <- from merchants; where_ (m.merchantId .== t.id .&& m.userId .== val who.user .&& isNull m.invitation .&& t.status .== tag Closed); pure (col t.name) })
   merchant <- forM who.seat $ \s -> do
@@ -162,7 +162,7 @@ me support who = do
     pure (Here' {id = n, name = s.store, role = s.role, kinds, country = s.country, currency = s.currency, zone = s.zone, status = s.status, statusNote = note'
       , keysOn, keysLeft = hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', lands, mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, hour = hourOf s.country s.zone now, invite, web, logo})
   confirmed <- maybe (pure who.confirmed) (\s -> fromMaybe True <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.confirmed) })) who.seat
-  pure (Me {name = who.name, email = who.email, lang = who.lang, support, closed, staff = who.staff, confirmed, merchant, others})
+  pure (Me {name = who.name, email = who.email, lang = who.lang, support = set.support, closed, staff = who.staff, confirmed, merchant, others, test = set.test, address = set.address})
 
 -- The merchant --------------------------------------------------------
 
@@ -510,7 +510,8 @@ setMemberBranches s (n, bs) = do
 removeMember :: Seat -> Int -> Tx Wrong ()
 removeMember s n = do
   name <- other s n
-  _ <- delete apiKeys (\k -> k.memberId .== val (MembersId n))
+  -- they stay, to be renewed by who is still there: they let nobody in till then
+  _ <- update apiKeys (\k -> [k.memberId .= val Nothing]) (\k -> k.memberId .== some (val (MembersId n)))
   _ <- delete memberBranches (\b -> b.memberId .== val (MembersId n))
   _ <- delete members (\m -> m.id .== val (MembersId n))
   note s ("Sacó a " ++ name ++ " del equipo")
@@ -524,31 +525,35 @@ keyList s = do
     k <- from apiKeys
     where_ (k.merchantId .== val s.merchant)
     ascending k.id
-    pure ((\(ApiKeysId i) name prefix used created writes ends -> Key {id = i, name, prefix, used = maybeWhen s.zone used, created = dayAt s.zone created, ends = maybe "" (dayAt s.zone) ends, expired = maybe False (< now) ends, writes})
-      <$> col k.id <*> col k.name <*> col k.prefix <*> col k.usedAt <*> col k.createdAt <*> col k.writes <*> col k.endsAt)
+    pure ((\(ApiKeysId i) name prefix used created writes ends member -> Key {id = i, name, prefix, used = maybeWhen s.zone used, created = dayAt s.zone created, ends = maybe "" (dayAt s.zone) ends, expired = maybe False (< now) ends, orphan = isNothing member, writes})
+      <$> col k.id <*> col k.name <*> col k.prefix <*> col k.usedAt <*> col k.createdAt <*> col k.writes <*> col k.endsAt <*> col k.memberId)
+
+-- What a key begins with says where it is of: one of the trials does not work for real.
+keyStart :: Settings -> String
+keyStart set = if set.test then "gck_test_" else "gck_"
 
 keysAllowed :: Seat -> Tx Wrong ()
 keysAllowed s = do
   on <- selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.keysOn) })
   needs "" "Tu comercio no tiene habilitadas las claves: escribinos" (on == Just True)
 
-createKey :: String -> Seat -> String -> Tx Wrong String
-createKey secret s name = do
+createKey :: Settings -> String -> Seat -> String -> Tx Wrong String
+createKey set secret s name = do
   keysAllowed s
   needs "name" "Ponele un nombre que diga qué sistema la usa" (S.strip name /= "")
   now <- moment
-  let key = "gck_" ++ secret
-  insert (ApiKeys {id = fresh, memberId = val s.member, merchantId = val s.merchant, name = val (S.strip name), prefix = val (S.take 9 key), hash = val (Hash.sha256 key), writes = val True, usedAt = val Nothing, createdAt = val now, endsAt = val Nothing})
+  let key = keyStart set ++ secret
+  insert (ApiKeys {id = fresh, memberId = val (Just s.member), merchantId = val s.merchant, name = val (S.strip name), prefix = val (S.dropEnd 35 key), hash = val (Hash.sha256 key), writes = val True, usedAt = val Nothing, createdAt = val now, endsAt = val Nothing})
   note s ("Creó la clave " ++ name)
   pure key
 
-renewKey :: String -> Seat -> Int -> Tx Wrong String
-renewKey secret s n = do
+renewKey :: Settings -> String -> Seat -> Int -> Tx Wrong String
+renewKey set secret s n = do
   keysAllowed s
-  let key = "gck_" ++ secret
+  let key = keyStart set ++ secret
   old <- find (\k -> k.id == n) <$> keyList s
   needs "" "Una clave vencida no se renueva: eliminala y creá otra" (maybe True (not . (.expired)) old)
-  changed <- update apiKeys (\k -> [k.hash .= val (Hash.sha256 key), k.prefix .= val (S.take 9 key), k.memberId .= val s.member, k.usedAt .= val Nothing]) (\k -> k.id .== val (ApiKeysId n) .&& k.merchantId .== val s.merchant)
+  changed <- update apiKeys (\k -> [k.hash .= val (Hash.sha256 key), k.prefix .= val (S.dropEnd 35 key), k.memberId .= val (Just s.member), k.usedAt .= val Nothing]) (\k -> k.id .== val (ApiKeysId n) .&& k.merchantId .== val s.merchant)
   needs "" "Esa clave no está" (changed == 1)
   note s ("Renovó la clave " ++ maybe "" (.name) old)
   pure key

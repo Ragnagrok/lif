@@ -1,0 +1,230 @@
+-- How the API writes each thing, and one of each for its reference: the example is
+-- written by what writes the real ones.
+module Shown where
+
+import Access
+import Api
+import Counter (formatted)
+import Data.Json
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Data.Time (Time)
+import Domain
+import Endpoint (idOf)
+import Lif.Clock
+import Lif.Money
+import Payouts (formattedPayout)
+import Schema (MerchantsId (..))
+
+-- 2026-11-05T14:30:00+00:00
+stamp :: Time -> String
+stamp = formatIn "UTC" "2006-01-02T15:04:05-07:00"
+
+-- What the pages say as "2026-11-05 11:30", in the merchant's zone.
+at' :: Seat -> String -> Maybe String
+at' s t = either (const Nothing) (Just . stamp) (parseIn s.zone "2006-01-02 15:04" t)
+
+said :: String -> Json
+said t = if t == "" then JNull else JString t
+
+money :: String -> Money -> Json
+money currency m = object ["amount" .= m, "currency" .= currency]
+
+moneys :: [(String, Money)] -> [Json]
+moneys = map (\(currency, m) -> money currency m)
+
+-- Codes ----------------------------------------------------------------
+
+-- A code, as it is in its tables.
+data Coded = Coded
+  { id, lot, product :: Int, name, value :: String, status :: CodeStatus, amount, balance :: Maybe Money, expires, used :: Maybe Time, offer :: Offer, currency :: String, sale :: Maybe Int
+  , asks :: Maybe Asks, filled :: Bool, wrong :: Int, locked :: Maybe Time }
+
+-- Never with the data of who has it. verified is whether who asks verified them.
+codeJson :: Time -> Bool -> Coded -> Json
+codeJson now verified c = object
+  [ "id" .= idOf "cod" c.id, "stockLotId" .= idOf "lot" c.lot, "productId" .= idOf "prd" c.product, "productName" .= c.name, "balanceUsage" .= (case c.offer of { Card _ use -> Just (useName use); _ -> Nothing })
+  , "deliveryKind" .= "code", "codeValue" .= c.value, "redemptionUrl" .= JNull, "qrUrl" .= JNull, "redemptionTracked" .= True, "shared" .= False, "expiresAt" .= fmap stamp c.expires
+  , "amount" .= fmap (money c.currency) c.amount, "currentBalance" .= fmap (money c.currency) c.balance, "percentage" .= percentage, "discountAmount" .= off, "reward" .= reward, "condition" .= condition
+  , "status" .= (case c.status of { Used -> "redeemed"; Sold -> "assigned"; Free -> "available" } :: String), "assignedToOrderItemId" .= fmap (idOf "oit") c.sale, "redeemedAt" .= fmap stamp c.used
+  , "beneficiary" .= fmap (\a -> object
+      [ "status" .= (if c.filled then "captured" else "missing" :: String), "fields" .= ("document" : ["fullName" | a.fullName]), "documentTypes" .= a.documents, "documentCountry" .= a.country, "verified" .= verified
+      , "attemptsRemaining" .= (if isJust lock then 0 else 5 - c.wrong), "lockedUntil" .= fmap stamp lock ]) c.asks ]
+  where
+    lock = c.locked >>= \t -> if t > now then Just t else Nothing
+    (percentage, off, reward, condition) = promise c.currency c.offer
+
+useName :: Use -> String
+useName use = if use == Many then "multiple" else "single"
+
+-- What a discount gives, and what for.
+promise :: String -> Offer -> (Json, Json, Json, Json)
+promise currency = \case
+  Percent n w -> (toJson n, JNull, JNull, said w)
+  Off m w -> (JNull, money currency m, JNull, said w)
+  Gift g w -> (JNull, JNull, said g, said w)
+  _ -> (JNull, JNull, JNull, JNull)
+
+-- A redemption, with the code that it was of.
+data Used' = Used' {id, number, merchant, user :: Int, branch :: Maybe Int, medium :: String, amount, remaining :: Maybe Money, metadata :: Maybe Json, at :: Time, code :: Coded}
+
+usedJson :: Time -> Used' -> Json
+usedJson now r = object
+  [ "id" .= idOf "red" r.id, "displayNumber" .= r.number, "formattedNumber" .= formatted r.number, "stockCodeId" .= idOf "cod" r.code.id, "merchantId" .= idOf "org" r.merchant, "branchId" .= fmap (idOf "brn") r.branch
+  , "operatorUserId" .= idOf "usr" r.user, "channel" .= (if r.medium == "Web" then "online" else "in_person" :: String), "redeemedAmount" .= fmap (money r.code.currency) r.amount
+  , "remainingBalance" .= fmap (money r.code.currency) r.remaining, "metadata" .= r.metadata, "redeemedAt" .= stamp r.at, "stockCode" .= codeJson now False r.code ]
+
+reportJson :: Seat -> Report -> Json
+reportJson s r = object ["codeValue" .= r.code, "productName" .= r.product, "branchName" .= said r.branch, "origin" .= r.origin, "reportedAt" .= at' s r.at]
+
+-- The merchant ----------------------------------------------------------
+
+branchJson :: Branch -> Json
+branchJson b = object
+  [ "id" .= idOf "brn" b.id, "name" .= b.name, "status" .= (if b.active then "active" else "inactive" :: String), "address" .= said b.address, "city" .= said b.city, "province" .= said b.province, "postalCode" .= said b.postal
+  , "country" .= b.country, "location" .= said b.spot, "phone" .= said b.phone, "manager" .= said b.person, "notes" .= said b.notes ]
+
+memberJson :: Member -> Json
+memberJson m = object ["id" .= idOf "mem" m.id, "name" .= m.name, "email" .= m.email, "role" .= nameIn roles m.role, "branchIds" .= map (idOf "brn") m.branches, "status" .= (if m.waiting then "invited" else "active" :: String)]
+
+contactJson :: Contact -> Json
+contactJson c = object ["id" .= idOf "con" c.id, "name" .= c.name, "email" .= c.email, "phone" .= said c.phone, "roles" .= [k | (k, r) <- contactFor, r `elem` S.splitOn ", " c.about]]
+
+profileJson :: Seat -> [Kind] -> Profile -> Json
+profileJson s kinds p = object
+  [ "id" .= idOf "org" (let MerchantsId n = s.merchant in n), "name" .= p.name, "status" .= nameIn merchantStates s.status, "country" .= s.country, "currency" .= s.currency, "timeZone" .= s.zone, "productKinds" .= map (nameIn kindNames') kinds
+  , "legalName" .= said p.legalName, "taxId" .= said p.taxId, "vatStatus" .= fmap (nameIn vats) p.vat, "address" .= said p.address, "city" .= said p.city, "category" .= said p.category, "description" .= said p.description
+  , "email" .= said p.email, "phone" .= said p.phone, "website" .= said p.web, "instagram" .= said p.instagram, "facebook" .= said p.facebook, "countries" .= p.countries, "contacts" .= map contactJson p.contacts ]
+
+bankJson :: Bank -> Json
+bankJson b = object ["id" .= idOf "bnk" b.id, "country" .= b.country, "currency" .= b.currency, "bank" .= b.bank, "holder" .= b.holder, "ending" .= b.ending, "status" .= nameIn bankStates b.status, "note" .= said b.note]
+
+eventJson :: Seat -> Event -> Json
+eventJson s e = object ["who" .= e.who, "what" .= e.what, "at" .= at' s e.at]
+
+-- What is sold ------------------------------------------------------------
+
+productJson :: Product -> Json
+productJson p = object
+  (["id" .= idOf "prd" p.id, "name" .= p.name, "description" .= said p.description, "kind" .= nameIn kindNames' (kindOf p.offer), "status" .= nameIn productStates p.status, "currency" .= p.currency]
+    ++ [k .= v | (k, v) <- offered]
+    ++ [ "everywhere" .= p.everywhere, "countries" .= p.countries, "branchIds" .= map (idOf "brn") p.branches
+       , "beneficiary" .= fmap (\a -> object ["documentTypes" .= a.documents, "documentCountry" .= a.country, "fullName" .= a.fullName]) p.asks
+       , "available" .= p.free, "budgetLeft" .= fmap (money p.currency) p.budget, "sold" .= p.sold, "redeemed" .= p.used, "publicationId" .= (p.publication >>= \x -> if x.joined then Just (idOf "pub" x.id) else Nothing) ])
+  where
+    m = money p.currency
+    (percentage, off, reward, condition) = promise p.currency p.offer
+    (whole, low, high, use) = case p.offer of
+       Card (Fixed a) u -> (m a, JNull, JNull, toJson (useName u))
+       Card (Between a b) u -> (JNull, m a, m b, toJson (useName u))
+       Good a -> (m a, JNull, JNull, JNull)
+       _ -> (JNull, JNull, JNull, JNull)
+    offered = [("amount", whole), ("minAmount", low), ("maxAmount", high), ("balanceUsage", use), ("percentage", percentage), ("discountAmount", off), ("reward", reward), ("condition", condition)]
+
+lotJson :: Seat -> String -> Int -> Lot -> Json
+lotJson s currency product l = object
+  [ "id" .= idOf "lot" l.id, "productId" .= idOf "prd" product, "source" .= nameIn sources l.kind, "redeemedAt" .= nameIn places l.place, "status" .= nameIn lotStates l.status, "code" .= said l.shared
+  , "expiresInDays" .= (case l.when of { Days n -> Just n; _ -> Nothing }), "expiresOn" .= (case l.when of { Day d -> Just d; _ -> Nothing }), "sellUntil" .= said l.sellUntil
+  , "quantity" .= l.units, "available" .= l.free, "budgetLeft" .= fmap (money currency) l.budget, "sold" .= l.sold, "redeemed" .= l.used, "createdOn" .= l.created
+  , "downloadedAt" .= at' s l.downloaded, "replacesId" .= fmap (idOf "lot") l.replaces, "replacedById" .= fmap (idOf "lot") l.replacedBy ]
+
+pubJson :: String -> Pub -> Json
+pubJson base p = object
+  [ "id" .= idOf "pub" p.id, "name" .= p.name, "kind" .= nameIn kindNames' p.kind, "currency" .= p.currency, "status" .= nameIn pubStates p.status, "note" .= said p.note, "shortDescription" .= said p.short, "longDescription" .= said p.long
+  , "products" .= [object ["id" .= idOf "prd" x.id, "name" .= x.name, "status" .= nameIn productStates x.status] | x <- p.products]
+  , "photos" .= [object ["id" .= idOf "pht" x.id, "url" .= (base ++ "/archivos/" ++ show x.file)] | x <- p.photos]
+  , "terms" .= termsJson p.currency p.terms, "termsConfirmed" .= p.termsOk, "termsText" .= p.termsText, "missing" .= map (.what) (p.stops ++ p.lacks) ]
+
+termsJson :: String -> Terms -> Json
+termsJson currency t = object
+  [ "usedAt" .= nameIn wheres t.used, "shopUrl" .= said t.shop, "steps" .= said t.steps, "schedule" .= [object ["days" .= x.days, "from" .= x.from, "to" .= x.to] | x <- t.slots], "holidays" .= t.holidays
+  , "booking" .= fmap (\b -> object ["by" .= nameIn bookings b.by, "contact" .= b.contact, "ahead" .= said b.ahead]) t.booking, "combinable" .= t.combines, "severalPerPurchase" .= t.several
+  , "maxPerPerson" .= t.perPerson, "maxPerPurchase" .= t.perBuy, "minimumPurchase" .= fmap (money currency) t.minimum, "discountCap" .= fmap (money currency) t.cap, "excludes" .= said t.excludes, "refunds" .= said t.refunds, "notes" .= said t.notes ]
+
+-- Money ------------------------------------------------------------------
+
+-- The page says a sale to the minute: at is its instant.
+saleJson :: (Sale, Maybe Time) -> Json
+saleJson (x, at) = object
+  [ "id" .= idOf "oit" x.id, "soldAt" .= fmap stamp at, "channel" .= x.buyer, "productName" .= x.product, "kind" .= nameIn kindNames' x.kind, "redeemedAt" .= nameIn places x.place, "amount" .= money x.currency x.amount
+  , "commission" .= fmap (money x.currency) x.commission, "net" .= fmap (\c -> money x.currency (minus x.amount c)) x.commission, "status" .= nameIn saleStates x.state ]
+
+payoutFields :: Payout -> [(String, Json)]
+payoutFields p =
+  [ "id" .= idOf "pyt" p.id, "formattedNumber" .= formattedPayout p.number, "kind" .= nameIn payoutKinds p.kind, "status" .= nameIn payoutStates p.status, "period" .= p.period, "gross" .= money p.currency p.gross, "commission" .= money p.currency p.commission
+  , "net" .= money p.currency p.net, "payBy" .= said p.payBy, "reference" .= said p.reference, "paidOn" .= said p.paidAt, "reception" .= said p.received, "note" .= said p.note, "claim" .= said p.issue, "claimOpen" .= p.issueOpen ]
+
+payoutPageJson :: PayoutPage -> Json
+payoutPageJson x = object (payoutFields x.payout ++ ["lines" .= [object ["what" .= l.what, "codeValue" .= said l.code, "at" .= said l.at, "gross" .= money c l.gross, "commission" .= money c l.commission] | l <- x.lines]])
+  where c = x.payout.currency
+
+exportJson :: Seat -> Export -> Json
+exportJson s x = object
+  ["id" .= idOf "exp" x.id, "kind" .= x.kind, "about" .= said x.about, "fileName" .= x.name, "period" .= said x.period, "requestedBy" .= x.who, "requestedAt" .= at' s x.at, "status" .= nameIn exportStates x.status, "rows" .= x.rows, "stockLotId" .= fmap (idOf "lot") x.lot]
+
+numbersJson :: Numbers -> Json
+numbersJson n = object
+  [ "from" .= n.since, "to" .= n.until, "groupedBy" .= n.by, "sales" .= n.sales, "codes" .= n.codes, "sold" .= moneys n.total, "redemptions" .= n.redemptions, "redeemed" .= moneys n.redeemed, "reportedUses" .= n.reports
+  , "previous" .= object ["sales" .= n.salesBefore, "codes" .= n.codesBefore, "sold" .= moneys n.totalBefore, "redemptions" .= n.redemptionsBefore, "redeemed" .= moneys n.redeemedBefore, "reportedUses" .= n.reportsBefore]
+  , "medianDaysToRedeem" .= n.medianDays, "unredeemed" .= [object ["currency" .= c, "codes" .= k, "amount" .= money c m] | (c, k, m) <- n.unredeemed]
+  , "series" .= [object ["label" .= p.label, "sales" .= p.sales, "codes" .= p.codes, "sold" .= moneys p.amounts] | p <- n.series]
+  , "branches" .= [object ["name" .= name, "redemptions" .= k, "reportedUses" .= r, "redeemed" .= moneys ms] | (name, k, r, ms) <- n.byBranch] ]
+
+-- The names of what there is one of a few --------------------------------------
+
+nameIn :: Eq a => [(String, a)] -> a -> String
+nameIn names a = S.concat (take 1 [k | (k, b) <- names, b == a])
+
+kindNames' :: [(String, Kind)]
+kindNames' = [("gift_card", GiftCard), ("voucher", Voucher), ("discount", Discount)]
+
+uses :: [(String, Use)]
+uses = [("multiple", Many), ("single", Once)]
+
+productStates :: [(String, ProductStatus)]
+productStates = [("draft", Draft), ("active", Active), ("paused", Paused), ("ended", Ended)]
+
+sources :: [(String, LotKind)]
+sources = [("quantity", ByUnits), ("budget", ByBudget), ("own_codes", ByList), ("shared_code", ByAll)]
+
+places :: [(String, Place)]
+places = [("portal", Here), ("own_system", TheirSystem)]
+
+lotStates :: [(String, LotStatus)]
+lotStates = [("loading", Filling), ("selling", Selling), ("sold_out", SoldOut), ("ended", Over), ("annulled", Annulled), ("replaced", Replaced)]
+
+pubStates :: [(String, PubStatus)]
+pubStates = [("draft", PubDraft), ("in_review", InReview), ("active", PubActive), ("paused", PubPaused), ("closed", PubClosed)]
+
+wheres :: [(String, Where)]
+wheres = [("store", InStore), ("online", Online), ("both", Both)]
+
+bookings :: [(String, BookBy)]
+bookings = [("phone", ByPhone), ("whatsapp", ByWhatsApp), ("web", ByWeb)]
+
+saleStates :: [(String, SaleState)]
+saleStates = [("unused", Unused), ("partly_used", InPart), ("used", Spent), ("expired", Lapsed)]
+
+payoutKinds :: [(String, PayoutKind)]
+payoutKinds = [("payment_order", PaymentOrder), ("invoice", WithInvoice)]
+
+payoutStates :: [(String, PayoutStatus)]
+payoutStates = [("pending", Pending), ("invoiced", Invoiced), ("accepted", Accepted), ("on_the_way", OnTheWay), ("paid", Paid), ("cancelled", Rejected)]
+
+exportStates :: [(String, ExportStatus)]
+exportStates = [("queued", InLine), ("making", Making), ("ready", Ready), ("failed", Failed), ("gone", Gone)]
+
+merchantStates :: [(String, MerchantStatus)]
+merchantStates = [("in_review", Reviewing), ("approved", Approved), ("suspended", Suspended), ("closed", Closed)]
+
+bankStates :: [(String, BankStatus)]
+bankStates = [("in_review", ToVerify), ("verified", BankVerified), ("rejected", BankRejected), ("replaced", BankReplaced), ("withdrawn", Withdrawn)]
+
+vats :: [(String, Vat)]
+vats = [("registered", Registered), ("simplified", Simplified), ("exempt", Exempt), ("not_reached", NotReached)]
+
+roles :: [(String, Role)]
+roles = [("admin", Admin), ("manager", Manager), ("counter", Counter), ("accounting", Accounting), ("viewer", Viewer)]
+
+contactFor :: [(String, String)]
+contactFor = [("commercial", "Comercial"), ("claims", "Reclamos"), ("billing", "Facturación")]

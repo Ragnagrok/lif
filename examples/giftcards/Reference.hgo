@@ -1,0 +1,119 @@
+-- The reference of the API, written from its own requests: what a field is, who may
+-- ask and what is answered are what the program does, and are not told twice.
+module Reference (reference, exampleOf) where
+
+import Access
+import Account (roleName)
+import Api (Refusal (..))
+import Counter (refusalOf)
+import Data.Encoding (escapeHtml)
+import Data.Json
+import Data.List (nub)
+import qualified Data.String as S
+import Domain hiding (Place)
+import Endpoint
+import Lif.Money (units)
+import qualified Network.HTTP
+import Rest
+import Words
+
+reference :: Settings -> [Group] -> String
+reference set gs = S.concat
+  [ "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Referencia de la API, ", h set.brand, "</title><link rel=\"icon\" href=\"data:,\"><style>", style, "</style></head><body>"
+  , "<nav aria-label=\"Contenido\"><details open><summary>", h set.brand, " <span>API</span></summary><a href=\"#empezar\">Empezar</a><a href=\"#errores\">Errores</a>"
+  , S.concat ["<h2>" ++ h g.name ++ "</h2><ul>" ++ S.concat ["<li><a href=\"#" ++ anchor e ++ "\">" ++ h e.title ++ "</a></li>" | e <- g.requests] ++ "</ul>" | g <- gs]
+  , "</details></nav><main>", start set
+  , S.concat ["<section><header><h2>" ++ h g.name ++ "</h2>" ++ para g.about ++ "</header>" ++ S.concat (map (request set) g.requests) ++ "</section>" | g <- gs]
+  , errors, "</main><script>", script, "</script></body></html>" ]
+
+h :: String -> String
+h = escapeHtml
+
+para :: String -> String
+para t = if t == "" then "" else "<p>" ++ h t ++ "</p>"
+
+anchor :: Endpoint -> String
+anchor e = S.filter (/= '/') (S.replace " " "" (S.replace "/me" "" (S.replace "{" "-" (S.replace "}" "" (S.replace "/" "-" (S.toLower e.pattern))))))
+
+block :: String -> String -> String
+block what t = "<div class=\"code\"><p><span>" ++ h what ++ "</span><button type=\"button\">Copiar</button></p><pre tabindex=\"0\">" ++ h t ++ "</pre></div>"
+
+start :: Settings -> String
+start set = S.concat
+  [ "<section id=\"empezar\"><article><div><h1>La API</h1>"
+  , if set.test then "<p class=\"notice\"><strong>Ambiente de prueba.</strong> Los canjes no son de verdad, y sus claves no funcionan en producción.</p>" else ""
+  , para "Con ella tu sistema hace casi todo lo que se hace en el portal, sin que nadie entre: canjear desde tu caja, traer tus canjes y tus ventas, cargar productos y códigos."
+  , "<p>La dirección base es <code>", h set.address, "/api/v1</code>. La clave la crea un Administrador en <strong>Sistema, Desarrolladores</strong>, y va en cada pedido.</p>"
+  , "<dl><dt>Lo que respondemos</dt><dd>Viene en <code>data</code>. Si algo sale mal, en <code>error</code>, con un código que no cambia.</dd>"
+  , "<dt>Los importes</dt><dd>Son un objeto con el importe como texto, con cuatro decimales, y la moneda. Leelo como decimal exacto.</dd>"
+  , "<dt>Las fechas</dt><dd>En ISO 8601 y en UTC. Un día solo, como <code>2026-11-05</code>, es en la zona horaria de tu comercio.</dd>"
+  , "<dt>El idioma</dt><dd>Los mensajes vienen en español. Con <code>Accept-Language</code>, <code>X-Locale</code> o <code>?lang=</code> en <code>en</code> o <code>pt</code>, en inglés o portugués. El detalle de las reglas de productos, publicaciones y liquidaciones viene siempre en español.</dd>"
+  , "<dt>El límite</dt><dd>120 pedidos por minuto por persona, con todas sus claves y lo que hace en el portal. <code>X-RateLimit-Remaining</code> dice cuántos te quedan.</dd>"
+  , "<dt>Los permisos</dt><dd>Una clave de lectura sólo consulta. Ninguna puede más que el rol que hoy tiene quien la creó.</dd>"
+  , "<dt>Sólo desde el portal</dt><dd>Crear, renovar y eliminar claves, manejar el equipo y cargar o retirar cuentas bancarias: con una clave responden <code>403 API_KEY_SESSION_REQUIRED</code>.</dd></dl></div>"
+  , "<div class=\"side\">", block "Pedido" ("curl " ++ set.address ++ "/api/v1/me/branches \\\n  -H \"Authorization: Bearer $CLAVE\""), "</div></article></section>" ]
+
+request :: Settings -> Endpoint -> String
+request set e = S.concat
+  [ "<article id=\"", anchor e, "\"><div><h3>", h e.title, "</h3><p class=\"path\"><span class=\"", S.toLower method, "\">", method, "</span> <code>", h path', "</code></p>", para e.about
+  , "<p class=\"who\">Permiso de ", if e.scope == Reading then "lectura" else "escritura", ". ", h (who e.role), "</p>"
+  , if null e.fields then "" else "<table><caption>Lo que lleva</caption><tbody>" ++ S.concat (map field e.fields) ++ "</tbody></table>"
+  , "</div><div class=\"side\">", block "Pedido" (exampleOf set e), answer', "</div></article>" ]
+  where
+    (method, path') = splitPattern e
+    field f = S.concat ["<tr><th scope=\"row\"><code>", h f.name, "</code>", if f.must then "<b>obligatorio</b>" else "", "</th><td><span>", h (f.like ++ placed f.place), "</span>", para f.about, "</td></tr>"]
+    placed = \case { InPath -> ", en la dirección"; InQuery -> ", en la dirección, después de ?"; InHeader -> ", en un encabezado"; InBody -> "" }
+    given = answered set (Network.HTTP.request method (set.address ++ "/api/v1" ++ path')) e.sample
+    answer' = case e.sample of
+      Sheet {} -> "<p class=\"status\">Responde 200, con el archivo.</p>"
+      Done -> "<p class=\"status\">Responde 204, sin nada más.</p>"
+      _ -> block ("Respuesta " ++ show given.status) (either (const given.body) (\j -> encodePretty (j :: Json)) (decode given.body))
+
+who :: Maybe May -> String
+who = \case
+  Nothing -> "Cualquier rol."
+  Just may' -> case [roleName r | r <- [minBound .. maxBound], can r may'] of
+    [r] -> "Sólo " ++ r ++ "."
+    rs -> S.intercalate ", " (take (length rs - 1) rs) ++ S.concat [" o " ++ r ++ "." | r <- drop (length rs - 1) rs]
+
+splitPattern :: Endpoint -> (String, String)
+splitPattern e = let (method, rest') = S.breakOn " " e.pattern in (method, S.drop 1 rest')
+
+-- How it is asked, to copy: with the fields that it shows, or else those that it wants.
+exampleOf :: Settings -> Endpoint -> String
+exampleOf set e = S.intercalate " \\\n  " (("curl" ++ (if method == "GET" then "" else " -X " ++ method) ++ " " ++ quoted (set.address ++ "/api/v1" ++ filled' ++ query)) : "-H \"Authorization: Bearer $CLAVE\""
+    : ["-H \"" ++ f.name ++ ": " ++ plain f.sample ++ "\"" | f <- shown InHeader] ++ (if null body then [] else ["-H \"Content-Type: application/json\"", "-d '" ++ encode (object body) ++ "'"]))
+  where
+    (method, path') = splitPattern e
+    shown place = [f | f <- e.fields, f.place == place, if null e.shows then f.must else f.name `elem` e.shows]
+    filled' = foldl (\p f -> S.replace ("{" ++ f.name ++ "}") (plain f.sample) p) path' [f | f <- e.fields, f.place == InPath]
+    query = case [f.name ++ "=" ++ plain f.sample | f <- shown InQuery] of { [] -> ""; qs -> "?" ++ S.intercalate "&" qs }
+    body = [f.name .= f.sample | f <- shown InBody]
+    plain = \case { JString t -> t; j -> encode j }
+    quoted t = if S.elem '?' t then "\"" ++ t ++ "\"" else t
+
+errors :: String
+errors = S.concat
+  [ "<section id=\"errores\"><header><h2>Errores</h2><p>Programá tu sistema contra <code>code</code>, que no cambia. <code>message</code> es para mostrarlo tal cual, y puede cambiar de redacción. <code>details</code> viene cuando hay algo para resolverlo: qué campo está mal y por qué, o cuántos segundos esperar en <code>retryAfter</code>.</p></header><div class=\"wide\"><table><thead><tr><th>Código</th><th>Estado</th><th>Qué pasa</th></tr></thead><tbody>"
+  , S.concat [S.concat ["<tr><th scope=\"row\"><code>", c, "</code></th><td>", show (status :: Int), "</td><td>", h what, "</td></tr>"] | (c, status, what) <- rows]
+  , "</tbody></table></div><p>Un <code>5xx</code> al confirmar puede haber dejado el canje hecho: mandalo de nuevo con el mismo <code>Idempotency-Key</code>, o buscalo antes en tus canjes.</p></section>" ]
+  where
+    rows = [(c, status, general Es c) | (c, status) <- [("UNAUTHENTICATED", 401), ("API_KEY_OWNER_INACTIVE", 401), ("ACCOUNT_CLOSED", 401), ("API_KEY_SCOPE_MISSING", 403), ("API_KEY_SESSION_REQUIRED", 403), ("FORBIDDEN", 403), ("NOT_FOUND", 404), ("VALIDATION_FAILED", 422), ("CONFIRMATION_REQUIRED", 422), ("TOO_MANY_REQUESTS", 429)]]
+      ++ [(c, status, refusalIn Es r) | r <- [NotFound, OtherMerchant, AlreadyUsed "", Expired "", NotSold, NotHere, ForAll', WrongBranch, BranchNeeded, NotYourBranch, TooMuch (units 1), NoParts, DataMissing, NotVerified, NotAsked, Locked "15:31" 3600], let (status, c) = refusalOf r]
+
+script :: String
+script = "document.addEventListener('click',async e=>{const b=e.target.closest('.code button');if(b){try{await navigator.clipboard.writeText(b.closest('.code').querySelector('pre').textContent);b.textContent='Copiado'}catch{b.textContent='No se pudo'}setTimeout(()=>b.textContent='Copiar',1500)}});const d=document.querySelector('nav details'),s=matchMedia('(max-width:60rem)');const f=()=>{d.open=!s.matches};f();s.addEventListener('change',f);d.addEventListener('click',e=>{if(e.target.closest('a')&&s.matches)d.open=false})"
+
+style :: String
+style = S.concat
+  [ "@font-face{font-family:Archivo;src:url(/archivo.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}@font-face{font-family:Mono;src:url(/mono.woff2) format('woff2');font-weight:200 800;font-display:swap}"
+  , ":root{color-scheme:light;--stamp:#5b2c98;--deep:#34175c;--sun:#ffd23f;--ink:#221433;--muted:#63586f;--line:#e2dce9;--ground:#f5f2f8}*{box-sizing:border-box}html{scroll-padding-top:1.5rem}"
+  , "body{margin:0;display:grid;grid-template-columns:17rem minmax(0,1fr);color:var(--ink);font:1rem/1.5 Archivo,system-ui,sans-serif}h1,h2,h3,p,ul,dl,dd,pre{margin:0;padding:0}a{color:var(--stamp)}:focus-visible{outline:3px solid var(--stamp);outline-offset:2px;border-radius:4px}"
+  , "nav{background:var(--deep);color:#fff;position:sticky;top:0;height:100vh;overflow-y:auto;padding:1.5rem 0 2rem}nav summary{list-style:none;font-size:1.625rem;font-weight:800;font-stretch:80%;padding:0 1.5rem .75rem}nav summary::-webkit-details-marker{display:none}nav summary span{color:var(--sun)}nav h2{font-size:.875rem;font-weight:500;color:#cbb6e6;padding:1.125rem 1.5rem .25rem}nav ul{list-style:none}nav a{display:block;padding:.3125rem 1.5rem;color:#fff;text-decoration:none;font-size:.9375rem}nav a:hover{background:#ffffff1a}nav :focus-visible{outline-color:var(--sun);outline-offset:-3px}"
+  , "main{min-width:0;padding:0 0 6rem}section>header{padding:4rem 2.5rem 0;max-width:46rem}h1{font-size:3rem;line-height:1;font-weight:800;font-stretch:72%;margin-bottom:1rem}h2{font-size:2.25rem;line-height:1.05;font-weight:800;font-stretch:72%}header p{margin-top:.75rem;color:var(--muted)}"
+  , "article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:2.5rem;padding:2.5rem;border-bottom:1px solid var(--line)}article>div>p{margin:0 0 .75rem;max-width:62ch}h3{font-size:1.375rem;line-height:1.2;font-weight:750;font-stretch:88%;margin-bottom:.5rem}"
+  , "code,pre{font-family:Mono,ui-monospace,monospace;font-size:.875rem;overflow-wrap:anywhere}.path span{display:inline-block;font-size:.8125rem;font-weight:750;padding:.0625rem .5rem;border-radius:4px;background:#dcf1e3;color:#0f4f2e}.path .post{background:#f0e9f9;color:var(--stamp)}.path .put,.path .patch{background:#fdeecb;color:#6f4200}.path .delete{background:#fce3e0;color:#9a1f18}.who{color:var(--muted);font-size:.9375rem}"
+  , "table{border-collapse:collapse;width:100%;margin-top:1.25rem}caption{text-align:left;font-weight:700;padding-bottom:.375rem}th,td{text-align:left;vertical-align:top;padding:.5rem 1rem .5rem 0;border-top:1px solid var(--line);font-weight:400}tbody th{width:12rem}th b{display:block;font-size:.8125rem;font-weight:600;color:#8a5200}td span{color:var(--muted);font-size:.9375rem}td p{margin:0}thead th{font-weight:700}"
+  , ".side{align-self:start;position:sticky;top:1.5rem;display:grid;gap:.75rem}.side>*{min-width:0}dd code{white-space:nowrap}.code p{display:flex;justify-content:space-between;align-items:center;padding:.375rem .375rem .375rem 1.125rem;border-bottom:1px solid #4a3566;font-size:.875rem;font-weight:600}.code{background:var(--ink);color:#f3edfa;border-radius:8px}.code pre{padding:.875rem 1.125rem 1rem;overflow:auto;max-height:32rem;white-space:pre;overflow-wrap:normal;line-height:1.55;font-size:.8125rem}.code button{font:600 .8125rem Archivo,sans-serif;min-height:2rem;padding:.25rem .625rem;color:#fff;background:#4a3566;border:0;border-radius:5px;cursor:pointer}.code button:hover{background:var(--stamp)}.code :focus-visible{outline-color:var(--sun)}.status{color:var(--muted)}"
+  , "dl{display:grid;gap:.75rem;margin-top:1.5rem;max-width:62ch}dt{font-weight:700}dd{margin:0}.notice{background:#fdeecb;padding:.75rem 1rem;border-radius:6px}#errores{max-width:60rem}#errores>p,.wide{padding:0 2.5rem;margin-top:1.5rem}.wide{overflow-x:auto}#errores td:nth-child(2){font-variant-numeric:tabular-nums}#errores tbody th{width:auto}#errores th code{white-space:nowrap}"
+  , "@media(max-width:75rem){article{grid-template-columns:minmax(0,1fr)}.side{position:static}}@media(max-width:60rem){html{scroll-padding-top:5rem}body{display:block}nav{height:auto;max-height:100vh;padding:.75rem 0;z-index:1}nav summary{padding:0 1rem;cursor:pointer}nav summary::after{content:'Contenido';float:right;font-size:1rem;font-weight:600;font-stretch:100%;line-height:2.4rem;text-decoration:underline}nav a,nav h2{padding-inline:1rem}nav a{padding-block:.625rem}article{padding:2rem 1rem;gap:1.5rem}section>header{padding:3rem 1rem 0}#errores>p,.wide{padding:0 1rem}tbody th{width:9rem}}" ]

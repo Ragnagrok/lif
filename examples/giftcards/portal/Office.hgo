@@ -187,7 +187,7 @@ view env m = case m.which of
       ++ [ grid ["Nombre", "Email", "Rol", "Sucursales", ""] [(show x.id, [ text (x.name ++ (if x.you then " (vos)" else "")), text x.email, text (roleName' x.role), text (at' x.branches)
            , if m.sure == Just x.id then div [class_ "row"] [danger (Drop x.id) "Eliminar del equipo", act (Sure Nothing) "Cancelar"] else div [class_ "row"] ([mark "warn" "Invitación pendiente" | x.waiting] ++ [small' (Open (Just x.id) [("email", x.email), ("panel", "mail")]) "Reenviar invitación" | x.waiting]
                ++ [small' (Open (Just x.id) [("role", show x.role), ("panel", "role")]) "Cambiar el rol" | not x.you] ++ [small' (Open (Just x.id) [("branches", fromSeveral x.branches), ("panel", "places")]) "Editar sucursales" | not (null env.seat.branches)] ++ [small' (Sure (Just x.id)) "Eliminar" | not x.you]) ]) | x <- ms] ]
-      ++ [notice "warn" [text "Las claves de acceso que creó también dejan de funcionar. Si tus sistemas las usan, renovalas antes: pasan a tu nombre."] | isJust m.sure, env.seat.keysLeft]
+      ++ [notice "warn" [text "Las claves de acceso que creó también dejan de funcionar. Si tus sistemas las usan, renovalas antes, en Desarrolladores: pasan a tu nombre."] | isJust m.sure, env.seat.keysLeft]
       ++ concat [panel x | x <- ms, m.open == Just x.id] ))
     where
       roles = [Counter, Manager, Accounting, Viewer, Admin]
@@ -206,10 +206,10 @@ view env m = case m.which of
       ++ [notice "" [text "Tu comercio ya no tiene habilitadas las claves: podés ver y eliminar las que quedan, pero no crear ni renovar. Si las necesitás, escribinos."] | not env.seat.keysOn]
       ++ [form [onSubmit Send, novalidate True] [t "name" "Nombre" "Qué sistema la usa, como Caja del local Centro. Una distinta para cada uno" [], ending f "Crear" [act (Open Nothing []) "Cancelar"]] | isJust m.open]
       ++ once' m.keys Again (\ks -> [grid ["Nombre", "Prefijo", "Puede", "Último uso", "Vence", "Creada", ""] [(show k.id, [text k.name, codeText (k.prefix ++ "…"), text (if k.writes then "Leer y cambiar" else "Sólo leer"), text (if k.used == "" then "Nunca" else dated k.used)
-          , if k.expired then mark "bad" "Vencida" else text (if k.ends == "" then "Sin vencimiento" else dated k.ends), text (dated k.created)
+          , if k.orphan then mark "bad" "No funciona: quien la creó ya no tiene acceso" else if k.expired then mark "bad" "Vencida" else text (if k.ends == "" then "Sin vencimiento" else dated k.ends), text (dated k.created)
           , if m.sure == Just k.id then div [class_ "row"] ([danger (Drop k.id) "Eliminarla", act (Sure Nothing) "Cancelar"]) else if m.renewing == Just k.id then div [class_ "row"] [p [class_ "hint"] [text "La clave actual deja de funcionar en este momento, y la nueva queda a tu nombre."], main' (Renew k.id) "Renovar", act (Renewing Nothing) "Cancelar"]
               else div [class_ "row"] ([small' (Renewing (Just k.id)) "Renovar" | env.seat.keysOn, not k.expired] ++ [small' (Sure (Just k.id)) "Eliminar"])]) | k <- ks] | not (null ks)])
-      ++ [section [] [h2 [] [text "Probala"], pre [class_ "terms"] [text "curl -X POST https://tu-direccion/api/v1/me/redemption/validate \\\n  -H \"Authorization: Bearer $CLAVE\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{ \"code\": \"K7MQ4XR9TPWD\", \"branchId\": \"brn_1\" }'"]]])
+      ++ [section [] [h2 [] [text "Probala"], pre [class_ "terms"] [text ("curl " ++ env.person.address ++ "/api/v1/me/branches \\\n  -H \"Authorization: Bearer $CLAVE\"")], p [] [text "Si responde tus sucursales, anda. ", a [href "/docs/partner", target "_blank"] [text "Todo lo que se puede pedir, con ejemplos para copiar"]]]])
   TheShop -> screen "Integraciones" [] (trouble : once' m.shop Again (\s -> case s of
     Just x | x.connected, m.open == Nothing ->
       [ facts [("Tienda", text x.name), ("Dirección", text x.url), ("Moneda", text x.currency), ("Estado", mark "good" "Conectada"), ("Lotes que crean cupones", text (show x.lots))]

@@ -52,7 +52,8 @@ hago run Server.hgo all 8080                        # the server and its worker
 ```
 
 `ana@example.com` runs the merchant and `demo12345` is everyone's password; `Demo.hgo` has the others. With no `SMTP_URL`, mails
-are read in the platform's screen of mails.
+are read in the platform's screen of mails. What a system can ask with a key is at `/docs/partner`, a page that is
+written from the requests themselves (`Rest.hgo`, `Reference.hgo`). With `TEST=1` the installation says that it is one for trying.
 
 What is outside is played by the example itself: the shop (`FakeShop.hgo`, which speaks as Tiendanube's API does), the channel and
 the bank, whose transfers a person writes down. The portal is in Spanish only.

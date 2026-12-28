@@ -448,6 +448,18 @@ migrations =
       add "products" $ among "step" [minBound .. maxBound :: Creation]
   , migration "2026_12_29_forgotten_money" $
       add "codes" (nullable (timestamp "forgotten_at")) -- when the data of its person went
+  , migration "2026_12_29_api_staff" $ do
+      -- a key outlives whoever made it: another Administrator renews it
+      statement "alter table api_keys alter column member_id drop not null"
+      create "document_checks" $ do -- each time that a document was looked at, and never the number
+        identity
+        foreignId "merchant_id" "merchants"
+        foreignId "code_id" "codes"
+        foreignId "user_id" "users"
+        nullable (foreignId "branch_id" "branches")
+        boolean "matched"
+        timestamp "at"
+      index "document_checks" ["code_id"]
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

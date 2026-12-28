@@ -1,136 +1,499 @@
--- The API for the systems of a merchant: its till redeems with it. The rules
--- are the counter's; here is only how they are asked and said.
-module Rest (rest, owner) where
+-- The API for the systems of a merchant: what it does in the portal, done by a program
+-- with a key. The rules are those of the portal; here is only how they are asked.
+module Rest (rest, owner, Owner (..), Group (..), groups, answered) where
 
 import Access
-import Account (seatIn)
-import Api hiding (Named' (..))
+import Account
+import Api hiding (Named' (..), Line (..))
 import Catalog
 import Control.Monad
 import Counter
 import qualified Crypto.Hash as Hash
+import Data.Encoding (base64DecodeBytes)
 import Data.Json
-import Data.Maybe (isJust, isNothing, mapMaybe)
+import Data.Maybe (isJust, isNothing, listToMaybe)
 import qualified Data.String as S
-import Data.Time (Time, addSeconds, iso8601, toUnix)
-import Domain
+import Data.Time (addSeconds)
+import Domain hiding (Place)
+import Endpoint
+import Exports (exportsOf, newExport, openTo, salesOf, taken)
 import Lif.Clock
 import Lif.Money
-import Lif.Safe (limited)
-import Lif.Sql hiding ((.=), to)
+import Lif.Safe (letterDigits, limited, token)
+import Lif.Sql hiding ((.=), to, page)
 import qualified Lif.Sql as Sql
-import Network.HTTP.Server
+import Network.HTTP.Server hiding (Settings)
+import Numbers
+import Payouts (complain, payoutPage, payoutsAsked, received, sendInvoice)
+import Publications
+import Samples
 import Schema
+import Shown
 import Words
 
-failed :: Lang -> Int -> String -> [(String, Json)] -> Response
-failed lang status code details = said status code (general lang code) details
+-- Whose a key is -------------------------------------------------------
 
-said :: Int -> String -> String -> [(String, Json)] -> Response
-said status code message details = withStatus status (json (object ["error" .= object ["code" .= code, "message" .= message, "details" .= object details]]))
+-- An orphan is one whose owner has left. The rest is with the role that they have today.
+data Owner = Nobody' | Orphan | Owner ApiKeysId Bool Seat
 
-refused :: Lang -> Refusal -> Response
-refused lang r = let (status, code) = refusalOf r in said status code (refusalIn lang r) (case r of { Locked _ n -> ["retryAfter" .= (60 * n)]; _ -> [] })
-
-good :: Json -> Response
-good x = json (object ["data" .= x])
-
--- brn_12
-idOf :: String -> Int -> String
-idOf prefix n = prefix ++ "_" ++ show n
-
-numberOf :: String -> String -> Maybe Int
-numberOf prefix t = S.stripPrefix (prefix ++ "_") t >>= read
-
--- Who a key is of, with the role that they have today.
-owner :: String -> Tx e (Maybe (ApiKeysId, Bool, Maybe Seat))
+owner :: String -> Tx e Owner
 owner key = do
   now <- moment
   found <- selectOne $ do
     k <- from apiKeys
-    m <- from members
-    u <- from users
-    where_ (k.hash .== val (Hash.sha256 key) .&& m.id .== k.memberId .&& u.id .== m.userId)
-    where_ (isNull k.endsAt .|| orElse k.endsAt (val now) .> val now)
-    pure ((,,,,,) <$> col k.id <*> col k.writes <*> col u.id <*> col u.name <*> col u.email <*> col k.merchantId)
-  forM found $ \(k, writes, user, name, email, merchant) -> do
-    _ <- update apiKeys (\x -> [x.usedAt Sql..= val (Just now)]) (\x -> x.id .== val k .&& (isNull x.usedAt .|| orElse x.usedAt (val now) .< val (addSeconds (-60) now)))
-    seat <- seatIn "API" user name email merchant
-    pure (k, writes, seat)
+    where_ (k.hash .== val (Hash.sha256 key) .&& (isNull k.endsAt .|| orElse k.endsAt (val now) .> val now))
+    pure ((,,,) <$> col k.id <*> col k.writes <*> col k.merchantId <*> col k.memberId)
+  case found of
+    Nothing -> pure Nobody'
+    Just (_, _, _, Nothing) -> pure Orphan
+    Just (k, writes, merchant, Just member) -> do
+      who <- selectOne (do { m <- from members; u <- from users; where_ (m.id .== val member .&& u.id .== m.userId); pure ((,,) <$> col u.id <*> col u.name <*> col u.email) })
+      _ <- update apiKeys (\x -> [x.usedAt Sql..= val (Just now)]) (\x -> x.id .== val k .&& (isNull x.usedAt .|| orElse x.usedAt (val now) .< val (addSeconds (-60) now)))
+      maybe Orphan (Owner k writes) . join <$> traverse (\(user, name, email) -> seatIn "API" user name email merchant) who
 
--- A handler for who has a key, at most 120 requests in a minute.
-keyed :: DB -> Bool -> May -> (Lang -> Seat -> Request -> IO Response) -> Request -> IO Response
-keyed db writing may go r = case header "Authorization" r >>= S.stripPrefix "Bearer " of
+-- What is answered -----------------------------------------------------
+
+refusal :: Int -> String -> String -> [(String, Json)] -> Response
+refusal status code message details =
+  withStatus status (json (object ["error" .= object (["code" .= code, "message" .= message] ++ ["details" .= object details | details /= []])]))
+
+failed :: Lang -> Int -> String -> [(String, Json)] -> Response
+failed lang status code = refusal status code (general lang code)
+
+failing :: Lang -> Failure -> Response
+failing lang = \case
+  Refused r -> let (status, code) = refusalOf r in refusal status code (refusalIn lang r) (case r of { Locked _ n -> ["retryAfter" .= n]; _ -> [] })
+  Invalid wrongs -> failed lang 422 "VALIDATION_FAILED" [f .= [sayIn lang why] | (f, why) <- wrongs]
+  Against w | w.field == "sure" -> refusal 422 "CONFIRMATION_REQUIRED" w.why []
+            | w.field == "" -> refusal 422 "VALIDATION_FAILED" w.why []
+            | otherwise -> failed lang 422 "VALIDATION_FAILED" [named w.field .= [w.why]]
+  Missing -> failed lang 404 "NOT_FOUND" []
+
+-- The fields that have another name in the pages.
+named :: String -> String
+named f = fromMaybe f (lookup f
+  [ ("spot", "location"), ("postal", "postalCode"), ("person", "manager"), ("branches", "branchIds"), ("branch", "branchId"), ("products", "productIds"), ("short", "shortDescription"), ("long", "longDescription"), ("when", "expiresOn")
+  , ("units", "quantity"), ("stock", "source"), ("place", "redeemedAt"), ("asks", "beneficiary"), ("since", "from"), ("until", "to"), ("about", "roles"), ("offer", "amount"), ("taxId", "taxId"), ("vat", "vatStatus"), ("web", "website")
+  , ("used", "usedAt"), ("shop", "shopUrl"), ("slots", "schedule"), ("perPerson", "maxPerPerson"), ("perBuy", "maxPerPurchase"), ("file", "content"), ("photo", "content"), ("issue", "text"), ("updated", "systemUpdated"), ("ending", "endAll") ])
+
+answered :: Settings -> Request -> Reply -> Response
+answered set r = \case
+  One x -> json (object ["data" .= x])
+  Made x -> withStatus 201 (json (object ["data" .= x]))
+  Done -> noContent
+  Sheet {name, type_, content} -> case base64DecodeBytes content of
+    Right b -> withHeader "Content-Disposition" ("attachment; filename=\"" ++ S.filter (\c -> not (S.elem c "\"\\\r\n")) name ++ "\"") (bytes type_ b)
+    Left _ -> notFound
+  Page {rows, page, size, count} ->
+    let last' = max 1 (quot (count + size - 1) size)
+        link n = set.address ++ path r ++ "?page=" ++ show (n :: Int)
+     in json (object
+          [ "data" .= rows, "links" .= object ["first" .= link 1, "last" .= link last', "prev" .= (if page > 1 then Just (link (page - 1)) else Nothing), "next" .= (if page < last' then Just (link (page + 1)) else Nothing)]
+          , "meta" .= object ["current_page" .= page, "last_page" .= last', "per_page" .= size, "total" .= count] ])
+
+-- For who has a key: at most 120 requests in a minute for each person, with what they
+-- do in the portal, whatever the key that they use.
+keyed :: DB -> (Lang -> Bool -> Seat -> IO Response) -> Request -> IO Response
+keyed db go r = case header "Authorization" r >>= S.stripPrefix "Bearer " of
   Just key | S.isPrefixOf "gck_" key -> always db (owner key) >>= \case
-    Just (ApiKeysId n, writes, Just s)
+    Nobody' -> pure nobody
+    Orphan -> pure (failed lang 401 "API_KEY_OWNER_INACTIVE" [])
+    Owner _ writes s
       | s.status == Closed -> pure (failed lang 401 "ACCOUNT_CLOSED" [])
-      | otherwise -> limited db ("api/" ++ show n) 120 60 >>= \case
-        Left wait -> pure (withHeader "Retry-After" (show wait) (withHeader "X-RateLimit-Remaining" "0" (failed lang 429 "TOO_MANY_REQUESTS" ["retryAfter" .= wait])))
-        Right left' -> withHeader "X-RateLimit-Limit" "120" . withHeader "X-RateLimit-Remaining" (show left') <$>
-          if writing && not writes then pure (failed lang 403 "API_KEY_SCOPE_MISSING" ["requiredScope" .= "write"])
-            else if not (can s.role may) then pure (failed lang 403 "FORBIDDEN" [])
-            else go lang s r
-    _ -> pure (failed lang 401 "UNAUTHENTICATED" [])
-  _ -> pure (failed lang 401 "UNAUTHENTICATED" [])
-  where lang = langOf (fromMaybe "" (header "Accept-Language" r))
-
-invalid :: Lang -> [(String, String)] -> Response
-invalid lang fields = failed lang 422 "VALIDATION_FAILED" [(f, toJson [why]) | (f, why) <- fields]
-
--- The code and the branch that a body has, or what is wrong with them.
-data Body = Body {code :: String, branch :: Maybe Int, document :: String, amount :: Maybe Money, metadata :: Maybe Json}
-
-readBody :: Request -> Either [(String, String)] Body
-readBody r = case decodeWith ((,,,,) <$> fieldOr "code" "" <*> fieldOr "branchId" "" <*> fieldOr "documentNumber" "" <*> fieldOr "amount" JNull <*> fieldOr "metadata" JNull) r.body of
-  Left _ -> Left [("body", "It is not a JSON object with those fields")]
-  Right (code, branch, document, amount, metadata) ->
-    let sum' = case amount of
-          JNull -> Right Nothing
-          JString t -> cents t
-          JNumber _ -> cents (encode amount)
-          _ -> Left ()
-        problems = [("code", "Required, up to 64 characters") | S.strip code == "" || S.length code > 64] ++ [("branchId", "It is no id of a branch") | branch /= "", isNothing (numberOf "brn" branch)]
-          ++ [("documentNumber", "Up to 30 characters") | S.length document > 30] ++ [("amount", "More than 0, with two decimals at most") | Left () <- [sum']]
-          ++ [("metadata", "An object, of up to 4 KB") | not (isObject metadata) || S.length (encode metadata) > 4096]
-     in if problems /= [] then Left problems else Right (Body {code, branch = numberOf "brn" branch, document, amount = either (const Nothing) id sum', metadata = if metadata == JNull then Nothing else Just metadata})
+      | otherwise -> let UsersId n = s.user in limited db ("requests/" ++ show n) 120 60 >>= \case
+        Left wait -> pure (limit 0 (withHeader "Retry-After" (show wait) (failed lang 429 "TOO_MANY_REQUESTS" ["retryAfter" .= wait])))
+        Right left' -> limit left' <$> go lang writes s
+  _ -> pure nobody
   where
-    cents t = case (parseAmount t, S.splitOn "." t) of
-      (Just m, ws) | m > zero, S.length (S.concat (drop 1 ws)) <= 2 -> Right (Just m)
-      _ -> Left ()
-    isObject = \case { JNull -> True; JObject _ -> True; _ -> False }
+    lang = languageOf r
+    nobody = failed lang 401 "UNAUTHENTICATED" []
+    limit n = withHeader "X-RateLimit-Limit" "120" . withHeader "X-RateLimit-Remaining" (show n)
 
--- A code as the API shows it: never the data of who has it.
-codeJson :: Seat -> String -> Maybe Asking -> Tx e Json
-codeJson s value asking = do
-  found <- selectOne $ do
-    c <- from codes
-    l <- from lots
-    p <- from products
-    where_ (spelt c.value value .&& c.merchantId .== val s.merchant .&& l.id .== c.lotId .&& p.id .== l.productId)
-    pure ((,) <$> ((,,,,,,,,) <$> col c.id <*> col l.id <*> col p.id <*> col p.name <*> col c.value <*> tagged c.status <*> col c.amount <*> col c.balance <*> col c.expiresAt)
-      <*> ((,,,,) <$> readOffer p <*> col p.currency <*> col c.usedAt <*> col c.saleId <*> col c.lockedUntil))
-  pure $ case found of
-    Nothing -> JNull
-    Just ((CodesId c, LotsId l, ProductsId p, name, v, status, amount, balance, expires), (offer, currency, used, sale, locked)) ->
-      let money' m = maybe JNull (\x -> object ["amount" .= x, "currency" .= currency]) m
-          text t = if t == "" then JNull else JString t
-          (percentage, off, reward, condition) = case offer of
-             Percent n w -> (toJson n, JNull, JNull, text w)
-             Off m w -> (JNull, money' (Just m), JNull, text w)
-             Gift g w -> (JNull, JNull, text g, text w)
-             _ -> (JNull, JNull, JNull, JNull)
-       in object
-            [ "id" .= idOf "cod" c, "stockLotId" .= idOf "lot" l, "productId" .= idOf "prd" p, "productName" .= name, "balanceUsage" .= (case offer of { Card _ Many -> Just "multiple"; Card _ Once -> Just "single"; _ -> Nothing })
-            , "deliveryKind" .= "code", "codeValue" .= v, "redemptionTracked" .= True, "shared" .= False, "expiresAt" .= fmap iso8601 expires, "amount" .= money' amount, "currentBalance" .= money' balance
-            , "percentage" .= percentage, "discountAmount" .= off, "reward" .= reward, "condition" .= condition, "status" .= (case status of { Used -> "redeemed"; Sold -> "assigned"; Free -> "available" } :: String)
-            , "assignedToOrderItemId" .= fmap (\(SalesId n) -> idOf "oit" n) sale, "redeemedAt" .= fmap iso8601 used
-            , "beneficiary" .= fmap (\a -> object
-                [ "status" .= (if a.filled then "captured" else "missing"), "fields" .= ("document" : ["fullName" | a.fullName]), "documentTypes" .= a.documents, "documentCountry" .= a.country, "verified" .= a.verified
-                , "attemptsRemaining" .= a.left, "lockedUntil" .= (if a.locked == "" then Nothing else iso8601 <$> locked) ]) asking ]
+rest :: DB -> Settings -> [Route]
+rest db set =
+  [route (below e.pattern) (\r -> keyed db (asked e r) r) | g <- groups db set, e <- g.requests]
+    -- what lets others in, or says where the money goes, is not done with a key
+    ++ [ route (method ++ "/api/v1/me/" ++ what) (\r -> keyed db (\lang _ _ -> pure (failed lang 403 "API_KEY_SESSION_REQUIRED" [])) r)
+       | (methods, what) <- [("GET " : writes, "api-keys"), ("GET " : writes, "api-keys/{rest...}"), (writes, "members"), (writes, "members/{rest...}"), (writes, "bank-accounts"), (writes, "bank-accounts/{rest...}")], method <- methods ]
+    ++ [route (method ++ "/api/v1/{rest...}") (\r -> pure (failed (languageOf r) 404 "NOT_FOUND" [])) | method <- "GET " : writes] -- with their method, since the pages have GET /{path...}
+  where
+    writes = ["POST ", "PUT ", "PATCH ", "DELETE "]
+    below p = let (method, path') = S.breakOn " " p in method ++ " /api/v1" ++ S.drop 1 path'
+    asked e r lang writes' s
+      | e.scope == Writing && not writes' = pure (failed lang 403 "API_KEY_SCOPE_MISSING" ["requiredScope" .= ("write" :: String), "scopes" .= ["read" :: String]])
+      | maybe False (not . can s.role) e.role = pure (failed lang 403 "FORBIDDEN" [])
+      | otherwise = either (failing lang) (answered set r) <$> e.act s r
+
+-- The requests ----------------------------------------------------------
+
+data Group = Group {name, about :: String, requests :: [Endpoint]}
+
+-- All that there is, in the order of the reference.
+groups :: DB -> Settings -> [Group]
+groups db set =
+  [ Group {name = "Canjear", about = "Validar, verificar el documento si el producto lo pide, y confirmar. Los tres llevan el mismo código y la misma sucursal.", requests =
+      [ showing ["code", "branchId"] $ endpoint "POST /me/redemption/validate" "Validar un código" Reading (Just Redeem) ((,) <$> code <*> branch) (One (codeJson sampleNow False sampleCode)) "Dice si se puede canjear, qué es y cuánto vale. No cambia nada."
+          (\s (value, b) -> redeeming (do { f <- tryCode s (Try {code = value, branch = b}); now <- moment; maybe JNull (codeJson now (maybe False (.verified) f.asks)) <$> codeOf s value }))
+      , showing ["code", "branchId", "documentNumber"] $ endpoint "POST /me/redemption/verify-beneficiary" "Verificar el documento" Writing (Just Redeem)
+          ((,,) <$> code <*> branch <*> must' (may InBody "documentNumber" (filled 30) (JString "1.234.567") "El número como lo escribieron, con o sin puntos. No se guarda.")) (One sampleVerified)
+          "Que no coincida no es un error: responde 200 con match en false y los intentos que quedan. La verificación vale 15 minutos, para un solo canje, en la misma sucursal y con la misma persona."
+          (\s (value, b, document) -> redeeming $ do
+             v <- verify set.secret s (Verify {code = value, branch = b, document})
+             c <- selectOne (do { c <- from codes; where_ (spelt c.value value); pure ((,,) <$> col c.id <*> col c.verifiedUntil <*> col c.lockedUntil) })
+             pure (object ["codeId" .= fmap (\(CodesId n, _, _) -> idOf "cod" n) c, "match" .= v.match, "fullName" .= said v.fullName, "verifiedUntil" .= (c >>= \(_, t, _) -> stamp <$> t), "attemptsRemaining" .= v.left
+               , "lockedUntil" .= (if v.locked == "" then Nothing else c >>= \(_, _, t) -> stamp <$> t)]))
+      , showing ["code", "branchId", "amount", "metadata", "Idempotency-Key"] $ endpoint "POST /me/redemption/confirm" "Confirmar el canje" Writing (Just Redeem)
+          ((,,,,) <$> code <*> branch <*> may InBody "amount" amount (JString "35000") "Lo que se usa hoy de una gift card de varias compras. Sin él, todo el saldo. Los demás productos se canjean enteros."
+             <*> may InBody "metadata" (anObject 4096) (object ["ticket" .= ("0001-00012345" :: String)]) "Datos de tu sistema, que vuelven tal cual en el canje. No pongas datos personales."
+             <*> may InHeader "Idempotency-Key" (filled 100) (JString "caja-3-00012345") "Uno distinto para cada canje. Si lo mandás de nuevo con lo mismo, responde el canje que ya se hizo y no hace otro.")
+          (Made (usedJson sampleNow sampleUsed)) "No se puede deshacer."
+          (\s (value, b, sum', metadata, key) -> fmap (>>= \case { x : _ -> Right (Made x); [] -> Left Missing }) (refusing' (do
+             x <- confirm metadata s (Confirm {code = value, branch = b, amount = sum', key = fromMaybe "" key})
+             fst <$> usedWhere s (\y -> where_ (y.id .== val (RedemptionsId x.id))) 1 0)))
+      , showing ["codes", "branchId"] $ endpoint "POST /me/redemption/bulk/preview" "Revisar varios códigos" Reading (Just Redeem) ((,,) <$> list 500 <*> branch <*> inLanguage) (One (toJson (map (lineJson Es) sampleLines))) "Qué pasaría con cada uno. No cambia nada."
+          (\s (codes', b, lang) -> telling (map (lineJson lang) <$> tryMany s (Bulk {codes = codes', branch = b, key = ""})))
+      , showing ["codes", "branchId"] $ endpoint "POST /me/redemption/bulk/confirm" "Canjear varios" Writing (Just Redeem)
+          ((,,,) <$> list 100 <*> branch <*> may InHeader "Idempotency-Key" (filled 100) (JString "cierre-2026-11-05") "La misma con la misma lista no canjea nada dos veces." <*> inLanguage) (One (toJson (map (lineJson Es) (drop 1 sampleLines))))
+          "Cada código por su cuenta: lo que pasa con uno no toca a los demás. De uno en failed no sabemos qué pasó: mandá la misma lista de nuevo. Los que piden el documento se canjean de a uno. Los de lotes que se canjean en tu sistema quedan informados como usados."
+          (\s (codes', b, key, lang) -> do
+             let list' = Bulk {codes = codes', branch = b, key = fromMaybe (Hash.sha256 (encode (codes', b))) key}
+             ls <- confirmMany db s list'
+             pure (Right (One (toJson (map (lineJson lang) ls))))) ]}
+  , Group {name = "Canjes", about = "Lo que se canjeó por la API y en el portal, del más nuevo al más viejo. Quien tiene sucursales asignadas ve sólo lo de ellas.", requests =
+      [ showing ["from", "to", "per_page"] $ endpoint "GET /me/redemptions" "Listar tus canjes" Reading Nothing
+          ((,,,,,,) <$> since <*> until' <*> inBranch' <*> may InQuery "channel" (choice [("in_person", False), ("online", True)]) (JString "in_person") "El de la caja y el mostrador, o el de tu tienda online." <*> may InQuery "display_number" (whole 1 1000000000) (toJson (42 :: Int)) "Uno por su número: 42 para el RDM-0042." <*> perPage <*> pageAt)
+          (Page {rows = [usedJson sampleNow sampleUsed], page = 1, size = 20, count = 1}) "Para traer todo, pedí las páginas que siguen con los mismos filtros."
+          (\s (from', to', b, online, n, size', at) -> reading (do
+             let size = fromMaybe 20 size'
+                 which x = do
+                   whenJust_ (from' >>= firstOf s) (\t -> x.at .>= val t)
+                   whenJust_ (to' >>= lastOf s) (\t -> x.at .<= val t)
+                   whenJust_ b (\k -> x.branchId .== some (val (BranchesId k)))
+                   whenJust_ n (\k -> x.number .== val k)
+                   whenJust_ online (\web -> if web then x.medium .== val "Web" else x.medium ./= val "Web")
+             (rows, count) <- usedWhere s which size (size * at)
+             pure (Page {rows, page = at + 1, size, count})))
+      , endpoint "GET /me/redemptions/{id}" "Ver un canje" Reading Nothing (inPath "red" "") (One (usedJson sampleNow sampleUsed)) ""
+          (\s n -> one <$> always db (fst <$> usedWhere s (\x -> where_ (x.id .== val (RedemptionsId n))) 1 0))
+      , endpoint "GET /me/redemption/reports" "Listar los usos informados" Reading Nothing ((,,,) <$> days "from" <*> days "to" <*> inBranch' <*> pageAt) (paged reportJson sampleReport)
+          "Los códigos que se canjean en tu sistema y que informaste como usados. No son canjes."
+          (\s (from', to', b, at) -> reading (listed (reportJson s) at <$> reportsOf s (Asked {since = from', until = to', text = "", medium = "", branch = b, page = at}))) ]}
+  , Group {name = "Tu comercio", about = "", requests =
+      [ endpoint "GET /me" "Quién sos" Reading Nothing (pure ()) (One (whoJson sampleSeat)) "De quién es la clave, y qué rol tiene hoy." (\s () -> pure (Right (One (whoJson s))))
+      , endpoint "GET /me/profile" "Ver el perfil" Reading (Just SeeCatalog) (pure ()) (One (profileJson sampleSeat [GiftCard, Voucher] sampleProfile)) "" (\s () -> reading (One <$> whole' s))
+      , showing ["description", "website"] $ endpoint "PATCH /me/profile" "Cambiar el perfil" Writing (Just EditMerchant) profileFields (One (profileJson sampleSeat [GiftCard, Voucher] sampleProfile)) "Lo que no mandás queda como está."
+          (\s change -> writing (profile s >>= saveProfile set s . change >> One <$> whole' s))
+      , showing ["name", "email", "roles"] $ endpoint "POST /me/contacts" "Agregar un contacto" Writing (Just EditMerchant) contactFields (Made (contactJson sampleContact)) ""
+          (\s change -> writing (saveContact s (change noContact) >> newest contactJson . (.contacts) <$> profile s))
+      , showing ["phone"] $ endpoint "PATCH /me/contacts/{id}" "Cambiar un contacto" Writing (Just EditMerchant) ((,) <$> inPath "con" "" <*> contactFields) (One (contactJson sampleContact)) ""
+          (\s (n, change) -> let mine = find (\c -> c.id == n) . (.contacts) <$> profile s in changing (mine >>= traverse (saveContact s . change)) (fmap contactJson <$> mine))
+      , endpoint "DELETE /me/contacts/{id}" "Eliminar un contacto" Writing (Just EditMerchant) (inPath "con" "") Done "" (\s n -> writing (Done <$ deleteContact s n))
+      , endpoint "PUT /me/product-kinds/{kind}" "Activar o desactivar un tipo de producto" Writing (Just ChooseKinds)
+          ((,,) <$> must' (may InPath "kind" (choice kindNames') (JString "voucher") "") <*> must' (may InBody "active" flag (JBool True) "") <*> may InBody "endAll" flag (JBool False) "Al desactivarlo, vence los productos que quedan activos o pausados.")
+          (One (profileJson sampleSeat [GiftCard, Voucher] sampleProfile)) "" (\s (kind, on, ending) -> writing (setKind set s (SetKind {kind, on, ending = fromMaybe False ending}) >> One <$> whole' s))
+      , endpoint "GET /me/branches" "Listar tus sucursales" Reading Nothing (pure ()) (One (toJson [branchJson sampleBranch])) "Si quien creó la clave tiene sucursales asignadas, sólo ésas."
+          (\s () -> reading (One . toJson . map branchJson . filter (\b -> null s.mine || BranchesId b.id `elem` s.mine) <$> branchList s))
+      , showing ["name", "address", "city", "phone"] $ endpoint "POST /me/branches" "Crear una sucursal" Writing (Just EditBranches) branchFields (Made (branchJson sampleBranch)) "" (\s change -> writing (saveBranch s (change (noBranch s)) >>= \n -> made . map branchJson . filter (\b -> b.id == n) <$> branchList s))
+      , showing ["phone", "status"] $ endpoint "PATCH /me/branches/{id}" "Cambiar una sucursal" Writing (Just EditBranches) ((,) <$> inPath "brn" "" <*> branchFields) (One (branchJson sampleBranch)) "Lo que no mandás queda como está."
+          (\s (n, change) -> let mine = find (\b -> b.id == n) <$> branchList s in changing (mine >>= traverse (saveBranch s . change)) (fmap branchJson <$> mine))
+      , endpoint "DELETE /me/branches/{id}" "Eliminar una sucursal" Writing (Just EditBranches) (inPath "brn" "") Done "Sus canjes quedan en el historial." (\s n -> writing (Done <$ deleteBranch s n))
+      , endpoint "GET /me/members" "Ver el equipo" Reading (Just HandleTeam) (pure ()) (One (toJson [memberJson sampleMember])) "Sumar, cambiar o sacar gente se hace desde el portal." (\s () -> reading (One . toJson . map memberJson <$> team s))
+      , endpoint "GET /me/bank-accounts" "Ver las cuentas bancarias" Reading (Just SeeBank) (pure ()) (One (toJson [bankJson sampleBank])) "Nunca con el número entero. Cargarlas y retirarlas se hace desde el portal." (\s () -> reading (One . toJson . map bankJson <$> bankList s.merchant))
+      , endpoint "GET /me/history" "Ver el historial" Reading (Just SeeHistory) pageAt (paged eventJson sampleEvent) "Quién hizo qué en tu comercio." (\s at -> reading (listed (eventJson s) at <$> events s at)) ]}
+  , Group {name = "Productos", about = "Una gift card, un voucher o un descuento. Lo que no se dice en un cambio queda como está.", requests =
+      [ endpoint "GET /me/products" "Listar tus productos" Reading (Just SeeCatalog) (pure ()) (One (toJson [productJson sampleProduct])) "" (\s () -> reading (One . toJson . map productJson <$> productsOf s Nothing))
+      , endpoint "GET /me/products/{id}" "Ver un producto" Reading (Just SeeCatalog) (inPath "prd" "") (One (productJson sampleProduct)) "" (\s n -> one . map productJson <$> always db (productsOf s (Just n)))
+      , showing ["name", "kind", "amount", "balanceUsage"] $ endpoint "POST /me/products" "Crear un producto" Writing (Just EditProducts) ((,) <$> productFields <*> sure) (Made (productJson sampleProduct)) "Nace en borrador."
+          (\s (change, yes) -> either (pure . Left . Invalid) (\p -> writing (savingProduct set.brand s (yes, p) >>= \n -> made . map productJson <$> productsOf s (Just n))) (change (noProduct s)))
+      , showing ["description", "branchIds"] $ endpoint "PATCH /me/products/{id}" "Cambiar un producto" Writing (Just EditProducts) ((,,) <$> inPath "prd" "" <*> productFields <*> sure) (One (productJson sampleProduct)) "Con códigos en juego, la moneda, el tipo y el valor no cambian."
+          (\s (n, change, yes) -> always db (productsOf s (Just n)) >>= \case
+             [] -> pure (Left Missing)
+             p : _ -> either (pure . Left . Invalid) (\p' -> changing (Just <$> savingProduct set.brand s (yes, p')) (listToMaybe . map productJson <$> productsOf s (Just n))) (change p))
+      , endpoint "POST /me/products/{id}/status" "Activar o pausar un producto" Writing (Just EditProducts) ((,) <$> inPath "prd" "" <*> state [x | x@(_, to') <- productStates, to' `elem` [Active, Paused]]) (One (productJson sampleProduct)) "Si estaba pausado, pide que tu cuenta esté aprobada."
+          (\s (n, to') -> changing (Just <$> setProduct s (n, to')) (listToMaybe . map productJson <$> productsOf s (Just n)))
+      , endpoint "DELETE /me/products/{id}" "Eliminar un borrador" Writing (Just EditProducts) (inPath "prd" "") Done "" (\s n -> writing (Done <$ deleteProduct s n)) ]}
+  , Group {name = "Códigos", about = "Se cargan por lotes. Los códigos mismos se bajan con una planilla.", requests =
+      [ endpoint "GET /me/products/{id}/stock-lots" "Listar los lotes de un producto" Reading (Just SeeCatalog) (inPath "prd" "") (One (toJson [lotJson sampleSeat "UYU" 7 sampleLot])) ""
+          (\s n -> maybe (Left Missing) (Right . One . toJson . lotsJson s) <$> always db (productPage s n))
+      , endpoint "GET /me/stock-lots/{id}" "Ver un lote" Reading (Just SeeCatalog) (inPath "lot" "") (One (lotJson sampleSeat "UYU" 7 sampleLot)) "" (\s n -> maybe (Left Missing) (Right . One) <$> always db (lotOf s n))
+      , showing ["source", "quantity", "redeemedAt", "expiresInDays"] $ endpoint "POST /me/products/{id}/stock-lots" "Cargar un lote" Writing (Just LoadCodes) ((,,) <$> inPath "prd" "" <*> stockFields <*> validity) (Made (lotJson sampleSeat "UYU" 7 sampleLot))
+          "Cuántos códigos y cómo se dicen depende de source: quantity lleva quantity; budget, budget; own_codes, codes; y shared_code, code y una fecha en expiresOn."
+          (\s (product, stock, (when', until)) -> case stock of
+             Left wrongs -> pure (Left (Invalid wrongs))
+             Right stock' -> do
+               seed <- token letterDigits 30
+               writing (createLot seed s (NewLot {product, stock = stock', when = fromMaybe Forever when', sellUntil = until, coupons = ""}) >>= \n -> maybe Done Made <$> lotOf s n))
+      , showing ["action", "expiresInDays", "confirm"] $ endpoint "POST /me/stock-lots/{id}/changes" "Cambiar un lote" Writing (Just LoadCodes)
+          ((,,,,,,) <$> inPath "lot" "" <*> must' (may InBody "action" (choice [(a, a) | a <- ["extend", "set_expiry", "shorten", "replace", "annul"]]) (JString "extend") "Extender la vigencia, ponerle vencimiento, acortar la venta, pasar lo no vendido a un lote nuevo, o anularlo.") <*> validity
+             <*> may InBody "alsoSold" flag (JBool False) "Al extender, también a los ya vendidos." <*> may InBody "systemUpdated" flag (JBool True) "Al reemplazar códigos que se canjean en tu sistema: que ya cambiaste ahí la vigencia." <*> may InBody "note" (written 500) (JString "Pedido por la marca") "" <*> sure)
+          (One (object ["done" .= False, "effects" .= ["Se vende hasta: 05/11/2026 → 31/12/2026" :: String]])) "Sin confirm dice qué pasaría, en effects, y no cambia nada. Con confirm en true, lo hace."
+          (\s (lot, action, (when', until), alsoSold, updated, note', yes) -> writing $ do
+             let to' = fromMaybe Forever when'
+                 change = case action of
+                   "extend" -> Extend to' until (alsoSold == Just True)
+                   "set_expiry" -> SetExpiry to'
+                   "shorten" -> Shorten until
+                   "replace" -> Replace to' until (updated == Just True)
+                   _ -> Annul
+             effects <- changeLot s (ChangeLot {lot, change, note = fromMaybe "" note', really = yes})
+             pure (One (object ["done" .= yes, "effects" .= effects]))) ]}
+  , Group {name = "Publicaciones", about = "Cómo se ven tus productos en los canales.", requests =
+      [ endpoint "GET /me/publications" "Listar tus publicaciones" Reading (Just SeeCatalog) (pure ()) (One (toJson [pubJson set.address samplePub])) "" (\s () -> reading (One . toJson . map (pubJson set.address) <$> pubsOf s Nothing))
+      , endpoint "GET /me/publications/{id}" "Ver una publicación" Reading (Just SeeCatalog) (inPath "pub" "") (One (pubJson set.address samplePub)) "" (\s n -> one . map (pubJson set.address) <$> always db (pubsOf s (Just n)))
+      , showing ["shortDescription", "productIds"] $ endpoint "POST /me/publications" "Crear una publicación" Writing (Just Publish) pubFields (Made (pubJson set.address samplePub)) "Nace en borrador. Lleva productos del mismo tipo y la misma moneda."
+          (\s change -> writing (savePub s (change (SavePub {id = 0, name = "", short = "", long = "", products = []})) >>= \n -> made . map (pubJson set.address) <$> pubsOf s (Just n)))
+      , showing ["shortDescription"] $ endpoint "PATCH /me/publications/{id}" "Cambiar una publicación" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> pubFields) (One (pubJson set.address samplePub)) ""
+          (\s (n, change) -> changing (listToMaybe <$> pubsOf s (Just n) >>= traverse (\p -> savePub s (change (SavePub {id = n, name = p.given, short = p.short, long = p.long, products = map (.id) p.products})))) (pubNow s n))
+      , showing ["usedAt", "schedule", "booking"] $ endpoint "PATCH /me/publications/{id}/terms" "Cambiar las condiciones de uso" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> termsFields) (One (pubJson set.address samplePub)) "El texto se escribe solo con esto y con lo que ya cargaste. Quedan confirmadas."
+          (\s (n, change) -> changing (listToMaybe <$> pubsOf s (Just n) >>= traverse (\p -> saveTerms s (n, change p.terms))) (pubNow s n))
+      , endpoint "POST /me/publications/{id}/photos" "Subir una foto" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> aFile "foto.jpg" "image/jpeg") (Made (pubJson set.address samplePub)) "JPG, PNG o WebP, hasta 10."
+          (\s (n, u) -> fmap (>>= maybe (Left Missing) (Right . Made)) (told (addPhoto s (n, u) >> pubNow s n)))
+      , endpoint "DELETE /me/photos/{id}" "Sacar una foto" Writing (Just Publish) (inPath "pht" "") Done "" (\s n -> writing (Done <$ deletePhoto s n))
+      , endpoint "POST /me/publications/{id}/status" "Mandar a revisión, pausar, reanudar o dar de baja" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> state pubStates) (One (pubJson set.address samplePub)) "in_review la manda, draft la trae de vuelta, paused y active la pausan y la reanudan, y closed la da de baja."
+          (\s (n, to') -> changing (Just <$> setPub s (n, to')) (pubNow s n)) ]}
+  , Group {name = "Ventas, métricas y liquidaciones", about = "", requests =
+      [ endpoint "GET /me/sales" "Listar tus ventas" Reading (Just SeeNumbers)
+          ((,,,,) <$> days "from" <*> days "to" <*> may InQuery "kind" (choice kindNames') (JString "gift_card") "" <*> may InQuery "status" (choice saleStates) (JString "unused") "" <*> pageAt) (Page {rows = [saleJson (sampleSale, Just sampleNow)], page = 1, size = 30, count = 1})
+          "Sin comisión si todavía no hay un acuerdo confirmado."
+          (\s (from', to', kind, state', at) -> reading (do
+             l <- salesOf s (AskedSales {since = from', until = to', text = "", kind, state = state', noAgreement = False, page = at})
+             times <- select (do { x <- from sales; where_ (oneOf x.id [SalesId x'.id | x' <- l.rows]); pure ((\(SalesId k) t -> (k, t)) <$> col x.id <*> col x.at) })
+             pure (listed (\x -> saleJson (x, lookup x.id times)) at l)))
+      , showing ["from", "to", "by"] $ endpoint "GET /me/metrics" "Ver las métricas" Reading (Just SeeNumbers) ((,,,) <$> days "from" <*> days "to" <*> may InQuery "by" (choice [(k, k) | k <- ["day", "week", "month"]]) (JString "month") "Cómo se agrupa la serie." <*> inBranch') (One (numbersJson sampleNumbers))
+          "De los últimos seis meses si no decís cuándo, y de dos años a lo sumo."
+          (\s (from', to', by, b) -> reading (One . numbersJson <$> numbers s (Period {last = Nothing, since = from', until = to', by = fromMaybe "month" by, branch = b})))
+      , endpoint "GET /me/payouts" "Listar tus liquidaciones" Reading (Just SeePayouts) ((,) <$> may InQuery "status" (choice payoutStates) (JString "paid") "" <*> pageAt) (Page {rows = [object (payoutFields samplePayout.payout)], page = 1, size = 50, count = 1}) ""
+          (\s (status, at) -> reading ((\l -> Page {rows = map (object . payoutFields) l.rows, page = at + 1, size = 50, count = l.count}) <$> payoutsAsked s (AskedPayouts {month = "", kind = Nothing, status, reception = Nothing, number = "", currency = "", page = at})))
+      , endpoint "GET /me/payouts/{id}" "Ver una liquidación" Reading (Just SeePayouts) (inPath "pyt" "") (One (payoutPageJson samplePayout)) "Con cada venta que tiene." (\s n -> maybe (Left Missing) (Right . One . payoutPageJson) <$> always db (payoutPage s n))
+      , endpoint "POST /me/payouts/{id}/invoice" "Subir la factura" Writing (Just HandlePayouts) ((,) <$> inPath "pyt" "" <*> aFile "factura.pdf" "application/pdf") (One (payoutPageJson samplePayout)) "PDF, JPG, PNG o WebP." (\s (n, u) -> changing (Just <$> sendInvoice s (n, u)) (payoutNow s n))
+      , endpoint "POST /me/payouts/{id}/received" "Confirmar que llegó el pago" Writing (Just HandlePayouts) (inPath "pyt" "") (One (payoutPageJson samplePayout)) "" (\s n -> changing (Just <$> received s n) (payoutNow s n))
+      , endpoint "POST /me/payouts/{id}/claim" "Avisar que algo no cuadra" Writing (Just HandlePayouts) ((,) <$> inPath "pyt" "" <*> must' (may InBody "text" (filled 2000) (JString "Faltan dos ventas del 30/10") "Qué pasó, desde 10 caracteres.")) (One (payoutPageJson samplePayout)) ""
+          (\s (n, text') -> changing (Just <$> complain set s (n, text')) (payoutNow s n)) ]}
+  , Group {name = "Planillas", about = "Se piden, se arman solas en un momento y se bajan. Duran siete días.", requests =
+      [ showing ["kind", "from", "to", "format"] $ endpoint "POST /me/exports" "Pedir una planilla" Writing (Just Domain.Export)
+          ((,,,,) <$> must' (may InBody "kind" (choice sheetKinds) (JString "redemptions") "Atención al público sólo puede pedir la de canjes.") <*> dayIn' "from" <*> dayIn' "to" <*> may InBody "stockLotId" (ref "lot") (JString "lot_4") "Para la de códigos: de qué lote."
+             <*> may InBody "format" (choice [("xlsx", Excel), ("csv", Csv)]) (JString "csv") "Si no se dice, xlsx.") (Made (exportJson sampleSeat sampleExport)) "La de códigos crea los que el lote todavía no creó: desde ahí, sos responsable de cómo se usan."
+          (\s (kind, from', to', lot, format) -> do
+             seed <- token letterDigits 30
+             writing (newExport seed s (NewExport {kind, since = fromMaybe "" from', until = fromMaybe "" to', lot, format = fromMaybe Excel format}) >>= \n -> made . map (exportJson s) . (.rows) <$> exportsOf s (Just n, 0)))
+      , endpoint "GET /me/exports" "Listar tus planillas" Reading Nothing pageAt (paged exportJson sampleExport) "" (\s at -> reading (listed (exportJson s) at <$> exportsOf s (Nothing, at)))
+      , endpoint "GET /me/exports/{id}" "Ver si una planilla está lista" Reading Nothing (inPath "exp" "") (One (exportJson sampleSeat sampleExport)) "Lista es con status en ready." (\s n -> one . map (exportJson s) . (.rows) <$> always db (exportsOf s (Just n, 0)))
+      , endpoint "GET /me/exports/{id}/file" "Bajar una planilla" Reading Nothing (inPath "exp" "") (Sheet {name = "canjes.csv", type_ = "text/csv", content = ""}) "Responde el archivo."
+          (\s n -> maybe (Left Missing) Right <$> always db (do
+             found <- selectOne (do { x <- from exports; f <- from files; where_ (x.id .== val (ExportsId n) .&& openTo s x .&& x.fileId .== some f.id); pure ((,,) <$> col f.name <*> col f.type_ <*> col f.content) })
+             forM found (\(name, type_, content) -> Sheet {name, type_, content} <$ taken (ExportsId n)))) ]}
+  ]
+  where
+    -- how each is done, and what is answered if it is not
+    reading :: Tx () a -> IO (Either Failure a)
+    reading go = Right <$> always db go
+    told, writing :: Tx Wrong a -> IO (Either Failure a)
+    told go = either (Left . Against) Right <$> transaction db go
+    writing = told
+    telling go = fmap (One . toJson) <$> told go
+    redeeming go = fmap One <$> refusing' go
+    refusing' :: Tx Refusal a -> IO (Either Failure a)
+    refusing' go = either (Left . Refused) Right <$> transaction db go
+    -- what changes one that is there, and then how it is
+    changing :: Tx Wrong (Maybe a) -> Tx Wrong (Maybe Json) -> IO (Either Failure Reply)
+    changing go after = (>>= maybe (Left Missing) (Right . One)) <$> told (go >>= maybe (pure Nothing) (\_ -> after))
+    one = \case { x : _ -> Right (One x); [] -> Left Missing }
+    made = \case { x : _ -> Made x; [] -> Done }
+    newest f xs = made (map f (reverse xs))
+    pubNow s n = listToMaybe . map (pubJson set.address) <$> pubsOf s (Just n)
+    payoutNow s n = fmap payoutPageJson <$> payoutPage s n
+    whole' s = profileJson s <$> sells s.merchant <*> profile s
+    firstOf s = \case { OnDay d -> startOf s.zone d; At t -> Just t }
+    lastOf s = \case { OnDay d -> endOf s.zone d; At t -> Just t }
+
+listed :: (a -> Json) -> Int -> Listed a -> Reply
+listed f at l = Page {rows = map f l.rows, page = at + 1, size = 30, count = l.count}
+
+paged :: (Seat -> a -> Json) -> a -> Reply
+paged f x = Page {rows = [f sampleSeat x], page = 1, size = 30, count = 1}
+
+-- Fields that several take -------------------------------------------------
+
+code :: Takes String
+code = must' (may InBody "code" (filled 64) (JString "K7MQ4XR9TPWD") "Lo que lee el escáner, tal cual.")
+
+branch, inBranch' :: Takes (Maybe Int)
+branch = may InBody "branchId" (ref "brn") (JString "brn_1") "Dónde se canjea. Obligatorio si quien creó la clave tiene sucursales asignadas."
+inBranch' = may InQuery "branchId" (ref "brn") (JString "brn_1") "Sólo de esa sucursal."
+
+list :: Int -> Takes [String]
+list n = must' (may InBody "codes" (many n (written 64)) (toJson ["K7MQ4XR9TPWD", "9TPWDK7MQ4XR" :: String]) ("Hasta " ++ show n ++ "."))
+
+inPath :: String -> String -> Takes Int
+inPath prefix about = must' (may InPath "id" (ref prefix) (JString (idOf prefix 7)) about)
+
+since, until' :: Takes (Maybe Instant)
+since = may InQuery "from" instant (JString "2026-11-05") "Desde ese día, en la zona horaria de tu comercio, o desde ese instante."
+until' = may InQuery "to" instant (JString "2026-11-05") "Hasta ese día, entero, o hasta ese instante."
+
+days :: String -> Takes String
+days name = fromMaybe "" <$> may InQuery name day (JString "2026-11-05") (if name == "from" then "Desde ese día." else "Hasta ese día, entero.")
+
+dayIn' :: String -> Takes (Maybe String)
+dayIn' name = may InBody name day (JString "2026-11-05") (if name == "from" then "Desde ese día." else "Hasta ese día, entero.")
+
+perPage :: Takes (Maybe Int)
+perPage = may InQuery "per_page" (whole 1 100) (toJson (20 :: Int)) "Cuántos por página: 20 si no decís nada."
+
+-- From 0, as the rest counts them.
+pageAt :: Takes Int
+pageAt = maybe 0 (\n -> n - 1) <$> may InQuery "page" (whole 1 1000000) (toJson (1 :: Int)) "Qué página."
+
+sure :: Takes Bool
+sure = (== Just True) <$> may InBody "confirm" flag (JBool False) "Que ya leíste lo que avisa y está bien así."
+
+state :: [(String, a)] -> Takes a
+state names = must' (may InBody "status" (choice names) (JString (S.concat (take 1 (map fst names)))) "")
+
+aFile :: String -> String -> Takes Upload
+aFile name type_ = (\n t content -> Upload {name = n, type_ = t, content, width = 0}) <$> must' (may InBody "name" (filled 200) (JString name) "") <*> must' (may InBody "type" (filled 100) (JString type_) "") <*> must' (may InBody "content" (filled 11000000) (JString "JVBERi0xLjcK…") "El archivo en base64, hasta 8 MB.")
+
+text' :: String -> Int -> String -> String -> Takes (Maybe String)
+text' name n sample = may InBody name (written n) (JString sample)
+
+-- The fields of each thing, as what they change of it ---------------------------
+
+branchFields :: Takes (Branch -> Branch)
+branchFields = changes
+  [ text' "name" 100 "Centro" "" `sets` \v b -> b {name = v}, may InBody "status" (choice [("active", True), ("inactive", False)]) (JString "active") "" `sets` \v b -> b {active = v}
+  , text' "address" 200 "18 de Julio 1420" "" `sets` \v b -> b {address = v}, text' "city" 100 "Montevideo" "" `sets` \v b -> b {city = v}, text' "province" 100 "Montevideo" "" `sets` \v b -> b {province = v}, text' "postalCode" 20 "11200" "" `sets` \v b -> b {postal = v}
+  , text' "country" 2 "UY" "Dos letras." `sets` \v b -> b {country = v}, text' "location" 60 "-34.9058,-56.1913" "Latitud y longitud, para el mapa." `sets` \v b -> b {spot = v}, text' "phone" 40 "+598 99123456" "Un celular." `sets` \v b -> b {phone = v}
+  , text' "manager" 100 "Bruno Díaz" "Quién está a cargo." `sets` \v b -> b {person = v}, text' "notes" 1000 "De lunes a sábado" "" `sets` \v b -> b {notes = v} ]
+
+noBranch :: Seat -> Branch
+noBranch s = Branch {id = 0, name = "", address = "", city = "", province = "", postal = "", country = s.country, spot = "", phone = "", person = "", notes = "", active = True}
+
+contactFields :: Takes (Contact -> Contact)
+contactFields = changes
+  [ text' "name" 100 "Eva Ruiz" "" `sets` \v c -> c {name = v}, text' "email" 200 "eva@example.com" "" `sets` \v c -> c {email = v}, text' "phone" 40 "+598 99123456" "Un celular." `sets` \v c -> c {phone = v}
+  , may InBody "roles" (many 3 (choice contactFor)) (toJson ["commercial" :: String]) "Para qué le escribimos." `sets` \v c -> c {about = S.intercalate ", " v} ]
+
+noContact :: Contact
+noContact = Contact {id = 0, name = "", email = "", phone = "", about = ""}
+
+profileFields :: Takes (Profile -> Profile)
+profileFields = changes
+  [ text' "name" 100 "Café Aurora" "" `sets` \v p -> p {name = v}, text' "legalName" 200 "Aurora SRL" "" `sets` \v p -> p {legalName = v}, text' "taxId" 40 "219999990019" "" `sets` \v p -> p {taxId = v}
+  , may InBody "vatStatus" (choice vats) (JString "registered") "" `sets` \v p -> p {vat = Just v}, text' "address" 200 "18 de Julio 1420" "" `sets` \v p -> p {address = v}, text' "city" 100 "Montevideo" "" `sets` \v p -> p {city = v}
+  , text' "category" 100 "Gastronomía" "" `sets` \v p -> p {category = v}, text' "description" 2000 "Café de especialidad" "" `sets` \v p -> p {description = v}, text' "email" 200 "hola@example.com" "" `sets` \v p -> p {email = v}, text' "phone" 40 "+598 99123456" "Un celular." `sets` \v p -> p {phone = v}
+  , text' "website" 200 "https://example.com" "" `sets` \v p -> p {web = v}, text' "instagram" 100 "cafeaurora" "" `sets` \v p -> p {instagram = v}, text' "facebook" 200 "cafeaurora" "" `sets` \v p -> p {facebook = v}
+  , may InBody "countries" (many 30 (written 2)) (toJson ["UY" :: String]) "Dónde ofrecés tus productos." `sets` \v p -> p {countries = v} ]
+
+noProduct :: Seat -> Product
+noProduct s = Product {id = 0, name = "", description = "", offer = Gift "" "", currency = s.currency, everywhere = False, countries = [s.country], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = ""}
+
+-- What a product gives, field by field, as they are changed.
+data Parts = Parts {kind :: Kind, fixed, low, high :: Maybe Money, use :: Use, percent' :: Maybe Int, off :: Maybe Money, reward, condition :: String}
+
+productFields :: Takes (Product -> Either [(String, Said)] Product)
+productFields = (\offered others p -> (\offer -> others (p {offer})) <$> whole'' (offered (parts p.offer))) <$> offers <*> changes
+  [ text' "name" 200 "Gift card de $ 1.000" "" `sets` \v p -> p {name = v}, text' "description" 2000 "Para usar de a poco" "" `sets` \v p -> p {description = v}, text' "currency" 3 "UYU" "La de tu país, si no se dice." `sets` \v p -> p {currency = v}
+  , may InBody "everywhere" flag (JBool False) "Que se usa en cualquier país." `sets` \v p -> p {everywhere = v}, may InBody "countries" (many 30 (written 2)) (toJson ["UY" :: String]) "En qué países se usa. El tuyo, si no se dice." `sets` \v p -> p {countries = v}
+  , may InBody "branchIds" (many 500 (ref "brn")) (toJson ["brn_1" :: String]) "Dónde se canjea. Vacía es en todas." `sets` \v p -> p {branches = v}
+  , mayClear "beneficiary" (inside person) (object ["documentTypes" .= ["CI" :: String], "documentCountry" .= ("UY" :: String), "fullName" .= True]) "Que pida el documento de quien lo usa." `sets` \v p -> p {asks = v} ]
+  where
+    person = (\documents country name -> Asks {documents, country, fullName = name == Just True}) <$> must' (may InBody "documentTypes" (many 3 (choice [(d, d) | d <- ["CI", "DNI", "PASSPORT"]])) JNull "") <*> must' (may InBody "documentCountry" (filled 2) JNull "") <*> may InBody "fullName" flag JNull ""
+    offers = changes
+      [ may InBody "kind" (choice kindNames') (JString "gift_card") "Obligatorio al crear." `sets` \v p -> p {kind = v}, may InBody "amount" amount (JString "1000") "De una gift card de monto fijo o un voucher." `sets` \v p -> p {fixed = Just v, low = Nothing, high = Nothing}
+      , may InBody "minAmount" amount (JString "500") "Con maxAmount, de una gift card en la que quien compra elige cuánto." `sets` \v p -> p {low = Just v, fixed = Nothing}, may InBody "maxAmount" amount (JString "10000") "" `sets` \v p -> p {high = Just v, fixed = Nothing}
+      , may InBody "balanceUsage" (choice uses) (JString "multiple") "Si una gift card se usa en varias compras o de una sola vez." `sets` \v p -> p {use = v}
+      , may InBody "percentage" (whole 1 100) (toJson (20 :: Int)) "De un descuento: ése, discountAmount o reward." `sets` \v p -> p {percent' = Just v, off = Nothing, reward = ""}, may InBody "discountAmount" amount (JString "300") "" `sets` \v p -> p {off = Just v, percent' = Nothing, reward = ""}
+      , text' "reward" 200 "El segundo café" "Lo que se regala." `sets` \v p -> p {reward = v, percent' = Nothing, off = Nothing}, text' "condition" 200 "con la compra de uno" "Para qué vale el descuento." `sets` \v p -> p {condition = v} ]
+    parts = \case
+      Card (Fixed m) use -> none {fixed = Just m, use}
+      Card (Between a b) use -> none {low = Just a, high = Just b, use}
+      Good m -> none {kind = Voucher, fixed = Just m}
+      Percent n w -> none {kind = Discount, percent' = Just n, condition = w}
+      Off m w -> none {kind = Discount, off = Just m, condition = w}
+      Gift g w -> none {kind = Discount, reward = g, condition = w}
+    none = Parts {kind = GiftCard, fixed = Nothing, low = Nothing, high = Nothing, use = Many, percent' = Nothing, off = Nothing, reward = "", condition = ""}
+    whole'' p = case (p.kind, p.fixed, p.low, p.high) of
+      (GiftCard, Just m, _, _) -> Right (Card (Fixed m) p.use)
+      (GiftCard, _, Just a, Just b) -> Right (Card (Between a b) p.use)
+      (Voucher, Just m, _, _) -> Right (Good m)
+      (Discount, _, _, _) | Just n <- p.percent' -> Right (Percent n p.condition)
+                          | Just m <- p.off -> Right (Off m p.condition)
+                          | p.reward /= "" -> Right (Gift p.reward p.condition)
+                          | otherwise -> Left [("percentage", required)]
+      _ -> Left [("amount", required)]
+
+stockFields :: Takes (Either [(String, Said)] Stock)
+stockFields = build <$> must' (may InBody "source" (choice sources) (JString "quantity") "De dónde salen: una cantidad, un monto total, códigos tuyos, o un código para todos.")
+  <*> may InBody "redeemedAt" (choice places) (JString "portal") "Dónde se canjean los de quantity." <*> may InBody "quantity" (whole 1 1000000) (toJson (100 :: Int)) "Cuántos. De un código para todos, el tope." <*> may InBody "budget" amount (JString "50000") "El monto total, para una gift card."
+  <*> may InBody "codes" (many 10000 (written 64)) (toJson ["VERANO-001" :: String]) "Los tuyos, que se canjean en tu sistema." <*> may InBody "code" (filled 32) (JString "VERANO20") "El código para todos, de un descuento."
+  where
+    build source place n budget codes' shared = case source of
+      ByUnits -> maybe (missing "quantity") (\k -> Right (Units k (fromMaybe Here place))) n
+      ByBudget -> maybe (missing "budget") (Right . Budget) budget
+      ByList -> maybe (missing "codes") (Right . Brought) codes'
+      ByAll -> maybe (missing "code") (\c -> Right (ForAll c n)) shared
+    missing f = Left [(f, required)]
+
+-- When they expire, and until when they are sold.
+validity :: Takes (Maybe When, String)
+validity = (\n d until -> (case (d, n) of { (Just d', _) -> Just (Day d'); (_, Just k) -> Just (Days k); _ -> Nothing }, fromMaybe "" until))
+  <$> may InBody "expiresInDays" (whole 1 3650) (toJson (180 :: Int)) "Vencen tantos días después de venderse." <*> may InBody "expiresOn" day (JString "2027-05-05") "Vencen ese día. Sin ninguno de los dos, no vencen." <*> may InBody "sellUntil" day (JString "2026-12-31") "Hasta cuándo se venden."
+
+pubFields :: Takes (SavePub -> SavePub)
+pubFields = changes
+  [ text' "name" 200 "" "Si no se dice, sale de los productos." `sets` \v p -> p {name = v}, text' "shortDescription" 200 "Para regalar un café, o cincuenta." "" `sets` \v p -> p {short = v}, text' "longDescription" 5000 "Se usan de a poco." "" `sets` \v p -> p {long = v}
+  , may InBody "productIds" (many 100 (ref "prd")) (toJson ["prd_7" :: String]) "En el orden en que se ven." `sets` \v p -> p {products = v} ]
+
+termsFields :: Takes (Terms -> Terms)
+termsFields = changes
+  [ may InBody "usedAt" (choice wheres) (JString "store") "" `sets` \v t -> t {used = v}, text' "shopUrl" 200 "https://example.com" "Si es otra que la de tu perfil." `sets` \v t -> t {shop = v}, text' "steps" 2000 "" "Cómo se usa." `sets` \v t -> t {steps = v}
+  , may InBody "schedule" (many 3 (inside slot)) (toJson [object ["days" .= [1, 2, 3, 4, 5 :: Int], "from" .= ("09:00" :: String), "to" .= ("18:00" :: String)]]) "Vacía es siempre. El 1 es el lunes." `sets` \v t -> t {slots = v}, may InBody "holidays" flag (JBool True) "Si vale en feriados." `sets` \v t -> t {holidays = v}
+  , mayClear "booking" (inside booked) (object ["by" .= ("whatsapp" :: String), "contact" .= ("+598 99123456" :: String), "ahead" .= ("Un día" :: String)]) "Que hay que reservar, y cómo." `sets` \v t -> t {booking = v}, may InBody "combinable" flag (JBool False) "Si se combina con otras promociones." `sets` \v t -> t {combines = v}
+  , may InBody "severalPerPurchase" flag (JBool True) "Si se usan varios en una compra." `sets` \v t -> t {several = v}, mayClear "maxPerPerson" (whole 1 1000) (toJson (2 :: Int)) "Cuántos por persona." `sets` \v t -> t {perPerson = v}, mayClear "maxPerPurchase" (whole 1 1000) (toJson (1 :: Int)) "Cuántos por compra." `sets` \v t -> t {perBuy = v}
+  , mayClear "minimumPurchase" amount (JString "800") "Compra mínima." `sets` \v t -> t {minimum = v}, mayClear "discountCap" amount (JString "500") "Tope del descuento." `sets` \v t -> t {cap = v}
+  , text' "excludes" 500 "Bebidas con alcohol" "Qué no incluye." `sets` \v t -> t {excludes = v}, text' "refunds" 500 "" "Cambios y devoluciones." `sets` \v t -> t {refunds = v}, text' "notes" 1000 "" "Otras aclaraciones." `sets` \v t -> t {notes = v} ]
+  where
+    slot = (\days' from' to' -> Slot {days = days', from = from', to = to'}) <$> must' (may InBody "days" (many 7 (whole 1 7)) JNull "") <*> must' (may InBody "from" (filled 5) JNull "") <*> must' (may InBody "to" (filled 5) JNull "")
+    booked = (\by contact ahead -> Booking {by, contact, ahead = fromMaybe "" ahead}) <$> must' (may InBody "by" (choice bookings) JNull "") <*> must' (may InBody "contact" (filled 200) JNull "") <*> may InBody "ahead" (written 200) JNull ""
+
+sheetKinds :: [(String, String)]
+sheetKinds = [("redemptions", "canjes"), ("reported_uses", "usos"), ("sales", "ventas"), ("codes", "codigos"), ("available_codes", "disponibles"), ("payouts", "liquidaciones")]
+
+-- What is read for it ------------------------------------------------------
+
+whoJson :: Seat -> Json
+whoJson s = let { UsersId u = s.user; MerchantsId m = s.merchant } in
+  object ["user" .= object ["id" .= idOf "usr" u, "name" .= s.name, "email" .= s.email, "role" .= nameIn roles s.role, "branchIds" .= [idOf "brn" b | BranchesId b <- s.mine]], "merchant" .= object ["id" .= idOf "org" m, "name" .= s.store, "status" .= nameIn merchantStates s.status]]
+
+lotsJson :: Seat -> ProductPage -> [Json]
+lotsJson s x = map (lotJson s x.product.currency x.product.id) x.lots
+
+lotOf :: Seat -> Int -> Tx e (Maybe Json)
+lotOf s n = do
+  product <- selectOne (do { l <- from lots; p <- from products; where_ (l.id .== val (LotsId n) .&& p.id .== l.productId .&& p.merchantId .== val s.merchant); pure (col p.id) })
+  found <- maybe (pure Nothing) (\(ProductsId p) -> productPage s p) product
+  pure (found >>= \x -> listToMaybe [lotJson s x.product.currency x.product.id l | l <- x.lots, l.id == n])
+
+coded :: Codes Expr -> Lots Expr -> Products Expr -> Row Coded
+coded c l p =
+  (\(CodesId id, LotsId lot, ProductsId product, name, value, status, amount', balance, expires) (offer, currency, used, sale, wrong, locked) (asks, filled') ->
+      Coded {id, lot, product, name, value, status, amount = amount', balance, expires, offer, currency, used, sale = (\(SalesId n) -> n) <$> sale, asks, filled = filled', wrong, locked})
+    <$> ((,,,,,,,,) <$> col c.id <*> col l.id <*> col p.id <*> col p.name <*> col c.value <*> tagged c.status <*> col c.amount <*> col c.balance <*> col c.expiresAt)
+    <*> ((,,,,,) <$> readOffer p <*> col p.currency <*> col c.usedAt <*> col c.saleId <*> col c.wrong <*> col c.lockedUntil)
+    <*> ((,) <$> refine (maybe (Just Nothing) (fmap Just . fromJson')) (col c.asks) <*> col (isThere c.person))
+
+codeOf :: Seat -> String -> Tx e (Maybe Coded)
+codeOf s value = selectOne $ do
+  c <- from codes
+  l <- from lots
+  p <- from products
+  where_ (spelt c.value value .&& c.merchantId .== val s.merchant .&& l.id .== c.lotId .&& p.id .== l.productId)
+  pure (coded c l p)
 
 -- Redemptions as the API shows them, and how many there are.
-history' :: Seat -> (Redemptions Expr -> Query ()) -> Int -> Int -> Tx e ([Json], Int)
-history' s which size skip = do
+usedWhere :: Seat -> (Redemptions Expr -> Query ()) -> Int -> Int -> Tx e ([Json], Int)
+usedWhere s which size skip = do
+  now <- moment
   count <- selectOne (do { r <- those; pure (col (countOf r.id)) })
   rows <- select $ do
     r <- those
@@ -139,90 +502,24 @@ history' s which size skip = do
     p <- from products
     where_ (c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId)
     descending r.id
-    page size skip
-    pure ((,) <$> ((,,,,,,) <$> col r.id <*> col r.number <*> col c.id <*> col c.value <*> col p.name <*> tagged c.status <*> col p.currency) <*> ((,,,,,,) <$> col r.branchId <*> col r.userId <*> col r.medium <*> col r.amount <*> col r.remaining <*> col r.metadata <*> col r.at))
-  pure (map view rows, fromMaybe 0 count)
+    Sql.page size skip
+    pure ((\code' (RedemptionsId id, number, b, UsersId user, medium) (amount', remaining, metadata, at) -> Used' {id, number, merchant, user, branch = (\(BranchesId k) -> k) <$> b, medium, amount = amount', remaining, metadata, at, code = code'})
+      <$> coded c l p <*> ((,,,,) <$> col r.id <*> col r.number <*> col r.branchId <*> col r.userId <*> col r.medium) <*> ((,,,) <$> col r.amount <*> col r.remaining <*> col r.metadata <*> col r.at))
+  pure (map (usedJson now) rows, fromMaybe 0 count)
   where
-    MerchantsId m = s.merchant
+    MerchantsId merchant = s.merchant
     those = do
-      r <- from Schema.redemptions
+      r <- from redemptions
       where_ (r.merchantId .== val s.merchant)
       unless (null s.mine) (where_ (oneOf r.branchId (map Just s.mine)))
       () <- which r
       pure r
-    view ((RedemptionsId i, n, CodesId c, value, name, status, currency), (branch, UsersId u, medium, amount, remaining, metadata, at)) =
-      let money' :: Maybe Money -> Maybe Json
-          money' = fmap (\a -> object ["amount" .= a, "currency" .= (currency :: String)])
-       in object
-            [ "id" .= idOf "red" i, "displayNumber" .= n, "formattedNumber" .= formatted n, "stockCodeId" .= idOf "cod" c, "merchantId" .= idOf "org" m, "branchId" .= maybe JNull (\(BranchesId b) -> JString (idOf "brn" b)) branch
-            , "operatorUserId" .= idOf "usr" u, "channel" .= (if medium == "Web" then "online" else "in_person" :: String), "redeemedAmount" .= money' amount, "remainingBalance" .= money' remaining, "metadata" .= metadata, "redeemedAt" .= iso8601 at
-            , "stockCode" .= object ["id" .= idOf "cod" c, "codeValue" .= value, "productName" .= name, "status" .= (if status == Used then "redeemed" else "assigned" :: String)] ]
 
-rest :: DB -> Settings -> [Route]
-rest db set =
-  [ route "GET /api/v1/me/branches" $ keyed db False Redeem $ \_ s _ -> do
-      bs <- always db (select (do { b <- from Schema.branches; where_ (b.merchantId .== val s.merchant .&& isNull b.deletedAt .&& b.active); ascending b.id; pure ((,,,) <$> col b.id <*> col b.name <*> col b.address <*> col b.country) }))
-      pure (good (toJson [object ["id" .= idOf "brn" n, "name" .= name, "address" .= address, "country" .= country] | (b@(BranchesId n), name, address, country) <- bs, null s.mine || b `elem` s.mine]))
-  , route "POST /api/v1/me/redemption/validate" $ keyed db False Redeem $ \lang s r -> with lang r $ \b ->
-      transaction db (tryCode s (Try {code = b.code, branch = b.branch}) >>= \f -> codeJson s b.code f.asks) >>= pure . either (refused lang) good
-  , route "POST /api/v1/me/redemption/verify-beneficiary" $ keyed db True Redeem $ \lang s r -> with lang r $ \b ->
-      if S.strip b.document == "" then pure (invalid lang [("documentNumber", "Required")]) else
-        transaction db (do
-          v <- verify set.secret s (Verify {code = b.code, branch = b.branch, document = b.document})
-          row <- selectOne (do { c <- from codes; where_ (spelt c.value b.code); pure ((,,) <$> col c.id <*> col c.verifiedUntil <*> col c.lockedUntil) })
-          pure (object ["codeId" .= fmap (\(CodesId n, _, _) -> idOf "cod" n) row, "match" .= v.match, "fullName" .= (if v.fullName == "" then Nothing else Just v.fullName)
-            , "verifiedUntil" .= (if v.match then row >>= (\(_, t, _) -> iso8601 <$> t) else Nothing), "attemptsRemaining" .= v.left, "lockedUntil" .= (if v.locked == "" then Nothing else row >>= (\(_, _, t) -> iso8601 <$> t))]))
-          >>= pure . either (refused lang) good
-  , route "POST /api/v1/me/redemption/confirm" $ keyed db True Redeem $ \lang s r -> with lang r $ \b ->
-      transaction db (do
-        x <- confirm b.metadata s (Confirm {code = b.code, branch = b.branch, amount = b.amount, key = fromMaybe "" (header "Idempotency-Key" r)})
-        (rows, _) <- history' s (\y -> where_ (y.id .== val (RedemptionsId x.id))) 1 0
-        pure rows) >>= pure . \case
-          Left why -> refused lang why
-          Right (x : _) -> withStatus 201 (good x)
-          Right [] -> failed lang 404 "NOT_FOUND" []
-  , route "POST /api/v1/me/redemption/bulk/preview" $ keyed db False Redeem $ \lang s r -> many lang r $ \b ->
-      transaction db (tryMany s b) >>= pure . either (\w -> invalid lang [(w.field, w.why)]) (good . toJson . map (lineJson lang))
-  , route "POST /api/v1/me/redemption/bulk/confirm" $ keyed db True Redeem $ \lang s r -> many lang r $ \b ->
-      if length b.codes > 100 then pure (invalid lang [("codes", "Up to 100 at a time")]) else do
-        ls <- confirmMany db s b
-        pure (good (toJson (map (lineJson lang) ls)))
-  , route "GET /api/v1/me/redemptions" $ keyed db False Redeem $ \lang s r ->
-      let q name = fromMaybe "" (queryParam name r)
-          size = min 100 (max 1 (fromMaybe 20 (read (q "per_page"))))
-          page' = max 1 (fromMaybe 1 (read (q "page")))
-          wrongs = [(f, "A day, as 2026-11-05") | f <- ["from", "to"], q f /= "", isNothing (startOf s.zone (q f))] ++ [("branchId", "It is no id of a branch") | q "branchId" /= "", isNothing (numberOf "brn" (q "branchId"))]
-          which x = do
-            whenJust_ (startOf s.zone (q "from")) (\t -> x.at .>= val t)
-            whenJust_ (endOf s.zone (q "to")) (\t -> x.at .<= val t)
-            whenJust_ (numberOf "brn" (q "branchId")) (\n -> x.branchId .== some (val (BranchesId n)))
-            whenJust_ (read (q "display_number")) (\n -> x.number .== val n)
-            when (q "channel" == "online") (where_ (x.medium .== val "Web"))
-       in if wrongs /= [] then pure (invalid lang wrongs) else do
-            (rows, count) <- always db (history' s which size (size * (page' - 1)))
-            let lastPage = max 1 (quot (count + size - 1) size)
-                link n = set.address ++ "/api/v1/me/redemptions?page=" ++ show n
-            pure (json (object
-              [ "data" .= rows, "links" .= object ["first" .= link 1, "last" .= link lastPage, "prev" .= (if page' > 1 then Just (link (page' - 1)) else Nothing), "next" .= (if page' < lastPage then Just (link (page' + 1)) else Nothing)]
-              , "meta" .= object ["current_page" .= page', "last_page" .= lastPage, "per_page" .= size, "total" .= count] ]))
-  , route "GET /api/v1/me/redemptions/{id}" $ keyed db False Redeem $ \lang s r -> case numberOf "red" (pathValue "id" r) of
-      Nothing -> pure (failed lang 404 "NOT_FOUND" [])
-      Just n -> always db (history' s (\x -> where_ (x.id .== val (RedemptionsId n))) 1 0) >>= pure . \case
-        (x : _, _) -> good x
-        _ -> failed lang 404 "NOT_FOUND" []
-  , route "GET /api/v1/{rest...}" nothing
-  , route "POST /api/v1/{rest...}" nothing
-  ]
-  where
-    nothing r = pure (failed (langOf (fromMaybe "" (header "Accept-Language" r))) 404 "NOT_FOUND" [])
-    with lang r go = either (pure . invalid lang) go (readBody r)
-    many lang r go = case decodeWith ((,) <$> field "codes" <*> fieldOr "branchId" "") r.body of
-      Left _ -> pure (invalid lang [("codes", "A list of codes")])
-      Right (codes', branch) -> go (Bulk {codes = codes', branch = numberOf "brn" branch, key = fromMaybe (Hash.sha256 r.body) (header "Idempotency-Key" r)})
-    lineJson lang l = object (["code" .= l.code, "productName" .= l.product, "amount" .= l.amount, "currency" .= l.currency] ++ case l.result of
-      WillRedeem -> ["outcome" .= "redeem"]
-      WillReport -> ["outcome" .= "report"]
-      Redeemed i n -> ["outcome" .= "redeemed", "redemptionId" .= idOf "red" i, "formattedNumber" .= formatted n]
-      Reported -> ["outcome" .= "reported"]
-      Broke -> ["outcome" .= "failed"]
-      CannotBe why -> ["outcome" .= "rejected", "error" .= object ["code" .= snd (refusalOf why), "message" .= refusalIn lang why]])
+lineJson :: Lang -> BulkLine -> Json
+lineJson lang l = object (["code" .= l.code, "productName" .= said l.product, "amount" .= fmap (Shown.money l.currency) l.amount] ++ case l.result of
+  WillRedeem -> ["outcome" .= ("redeem" :: String)]
+  WillReport -> ["outcome" .= ("report" :: String)]
+  Redeemed i n -> ["outcome" .= ("redeemed" :: String), "redemptionId" .= idOf "red" i, "formattedNumber" .= formatted n]
+  Reported -> ["outcome" .= ("reported" :: String)]
+  Broke -> ["outcome" .= ("failed" :: String)]
+  CannotBe why -> ["outcome" .= ("rejected" :: String), "error" .= object ["code" .= snd (refusalOf why), "message" .= refusalIn lang why]])

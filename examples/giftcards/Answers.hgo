@@ -37,7 +37,7 @@ seated may go = Only (\w -> maybe False (\s -> can s.role may) w.seat) (\w a -> 
 
 portalOf :: DB -> Settings -> Portal (Answer Who)
 portalOf db set = Portal
-  { me = Signed (\w () -> always db (me set.support w))
+  { me = Signed (\w () -> always db (me set w))
   , invitation = Anyone (\t -> always db (invitation set t))
   , confirmMail = Signed (\w c -> join <$> transaction db (confirmMail set w c))
   , sendMailCode = Signed mailCode
@@ -60,8 +60,8 @@ portalOf db set = Portal
   , setMemberBranches = writing HandleTeam setMemberBranches
   , removeMember = writing HandleTeam removeMember
   , keys = reading HandleKeys (\s () -> keyList s)
-  , createKey = seated HandleKeys (\s n -> token letterDigits 40 >>= \t -> transaction db (createKey t s n))
-  , renewKey = seated HandleKeys (\s n -> token letterDigits 40 >>= \t -> transaction db (renewKey t s n))
+  , createKey = seated HandleKeys (\s n -> token letterDigits 40 >>= \t -> transaction db (createKey set t s n))
+  , renewKey = seated HandleKeys (\s n -> token letterDigits 40 >>= \t -> transaction db (renewKey set t s n))
   , deleteKey = writing HandleKeys deleteKey
   , banks = reading SeeBank (\s () -> bankList s.merchant)
   , addBank = seated EditBank (\s b -> seal set.secret (sealing b.details) >>= \sealed -> transaction db (addBank s sealed b))

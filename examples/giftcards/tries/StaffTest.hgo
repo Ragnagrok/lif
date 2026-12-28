@@ -80,7 +80,7 @@ aClosedAccountIsShut = onDatabase migrations $ \db -> do
   mute <- staffDoes db s (Close " ")
   ok <- staffDoes db s (Close "Lo pidió")
   who <- always db (whoIs "Portal" s.user Nothing)
-  page <- there "nobody" who >>= always db . me set.support
+  page <- there "nobody" who >>= always db . me trialSettings
   bought <- transaction db (buyOne "K7MQ4XR9TPWD" Nothing "Lucía" card Nothing "1" Nothing)
   again <- staffDoes db s Reopen
   back <- file db s

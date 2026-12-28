@@ -41,7 +41,8 @@ data Invitation = Invitation {store, role, name :: String, known, terms :: Bool}
 
 data Me = Me
   { name, email, lang, support, closed :: String -- where they write to, and a merchant they were in whose account is closed
-  , staff, confirmed :: Bool, merchant :: Maybe Here', others :: [(Int, String)] }
+  , staff, confirmed :: Bool, merchant :: Maybe Here', others :: [(Int, String)]
+  , test :: Bool, address :: String } -- whether what is done here is not for real, and where the API is
   deriving (Eq, Show, ToJson, FromJson)
 
 -- The merchant one is in, and as what.
@@ -89,8 +90,8 @@ data Branch = Branch {id :: Int, name, address, city, province, postal, country,
 data Member = Member {id :: Int, name, email :: String, role :: Role, branches :: [Int], waiting, you :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
--- ends is its last day, or "". One does not work if whoever made it is there no more.
-data Key = Key {id :: Int, name, prefix, used, created, ends :: String, expired, writes :: Bool}
+-- ends is its last day, or "". An orphan lets nobody in: whoever made it is there no more.
+data Key = Key {id :: Int, name, prefix, used, created, ends :: String, expired, orphan, writes :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Bank = Bank
@@ -226,7 +227,8 @@ data Asking = Asking {documents :: [String], country :: String, fullName, filled
 -- Why a code cannot be redeemed. One that is locked, until what hour and for how many minutes.
 data Refusal
   = NotFound | OtherMerchant | OtherOfYours String | AlreadyUsed String | AlreadyReported | Expired String | NotSold | NotHere | ForAll' | WrongBranch | BranchNeeded | NotYourBranch
-  | TooMuch Money | NoParts | DataMissing | DataGone | NotVerified | NotAsked | Locked String Int | NotAllowed | Repeated | Twice | AskedElsewhere
+  | TooMuch Money | NoParts | DataMissing | DataGone | NotVerified | NotAsked | Locked String Int -- until what time, and so many seconds
+  | NotAllowed | Repeated | Twice | AskedElsewhere
   deriving (Eq, Show, ToJson, FromJson)
 
 data Verify = Verify {code :: String, branch :: Maybe Int, document :: String}

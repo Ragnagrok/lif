@@ -264,6 +264,7 @@ look m = div []
       , main_ [class_ "sheet"]
           ([notice "bad" [strong [] [text "Tu cuenta está suspendida. "], text s.statusNote] | Just s <- [me.merchant], s.status == Suspended]
             ++ [notice "warn" [strong [] [text "Revisamos tu cuenta, y para aprobarla falta esto: "], text s.statusNote] | Just s <- [me.merchant], s.status == Reviewing, s.statusNote /= ""]
+            ++ [notice "warn" [text "Ambiente de prueba: los canjes no son de verdad, y las claves de acá no funcionan en producción."] | me.test]
             ++ [p [] [goes ["configuracion"] "Volver a Configuración"] | param "desde" (fromAddress m.url) == "configuracion"] ++ [inner me])
       ]
     group name' items = [h2 [] [text name'] | name' /= ""] ++ [ul [] [li [] [link (at to) ([class_ "till-link" | to == ["canjear"]] ++ [aria "current" "page" | here to items]) [text t]] | (to, t) <- items]]

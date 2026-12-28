@@ -37,7 +37,8 @@ import qualified Network.HTTP.Server as Http
 import Papers
 import Publications (onSale, termsNow)
 import Payouts (assume, closePeriod, formattedPayout, payoutPage, remind, unanswered)
-import Rest
+import Reference (reference)
+import Rest (groups, rest)
 import Schema hiding (files)
 import qualified Schema
 import qualified Shop
@@ -112,8 +113,8 @@ reminding = queue "remind-received"
 serving :: DB -> Settings -> String -> IO ()
 serving db set port = do
   shopRoutes <- fakeShop "UYU" "permiso-de-prueba" set.address
-  let calls = callRoutes (whoAsks db) (portalOf db set) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set)
-      all' = sessions db set ++ [fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
+  let calls = callRoutes (counted db) (portalOf db set) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set)
+      all' = sessions db set ++ [fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ [route "GET /docs/partner" (\_ -> pure (html (reference set (groups db set))))] ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
   listen ("localhost:" ++ port) >>= \case
     Left why -> putStrLn why >> exitWith (ExitFailure 1)
     Right l -> do
@@ -134,6 +135,14 @@ whoAsks :: DB -> Request -> IO (Maybe Who)
 whoAsks db r = case cookie session r of
   Nothing -> pure Nothing
   Just t -> always db (signedIn t >>= maybe (pure Nothing) (\n -> whoIs "Portal" (UsersId n) (cookie inMerchant r >>= read)))
+
+-- What somebody does in the portal counts for the limit of their keys. It is not
+-- what a page is refused for.
+counted :: DB -> Request -> IO (Maybe Who)
+counted db r = do
+  who <- whoAsks db r
+  forM_ who (\w -> let UsersId n = w.user in limited db ("requests/" ++ show n) 120 60)
+  pure who
 
 buyerOf :: Request -> Maybe String
 buyerOf r = cookie buyerName r

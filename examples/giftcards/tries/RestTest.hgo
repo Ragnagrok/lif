@@ -1,0 +1,304 @@
+-- The API as a system asks it, with no network between.
+module RestTest
+  ( whatTheReferenceShowsCanBeSent, theReferenceHasAll, whoAKeyIsOf, whatAKeyMayDo, noKeyLetsOthersIn, oneLimitForAPerson, aCodeAtTheTill, theDocumentIsVerified
+  , aBadBranch, aDiscountIsKept, onceWithAKey, aProductIsMade, aLotIsLoaded, aBranchIsChanged, salesAndSheets, whatIsWrongIsSaidInTheirLanguage, redemptionsAreFound ) where
+
+import Access
+import Account
+import Api
+import Control.Monad
+import Data.Json
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Data.Time (addSeconds)
+import Domain
+import Endpoint (Endpoint (..), Field (..))
+import Lif.Clock
+import Lif.Money
+import Lif.Safe
+import Lif.Sql hiding ((.=), to)
+import qualified Lif.Sql as Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Network.HTTP (request, withBody, withHeader)
+import Network.HTTP.Server (answer, notFound, route)
+import Reference
+import Rest
+import Sales (fillPerson)
+import Schema
+import Test.QuickCheck
+
+-- A key of who is in that seat, and how it is asked with.
+keyOf :: DB -> Seat -> IO String
+keyOf db s = do
+  always db (() <$ update merchants (\m -> [m.keysOn Sql..= val True]) (\m -> m.id .== val s.merchant))
+  t <- token letterDigits 40
+  does db (createKey trialSettings t s "Caja")
+
+asking :: DB -> String -> [(String, String)] -> String -> String -> [(String, Json)] -> IO (Int, Json)
+asking db key more method path body = do
+  let r = foldl (\q (k, v) -> withHeader k v q) (request method ("http://localhost/api/v1" ++ path)) (("Authorization", "Bearer " ++ key) : more)
+  a <- answer (rest db trialSettings ++ [route "GET /{path...}" (\_ -> pure notFound)]) (if body == [] then r else withBody "application/json" (encode (object body)) r)
+  pure (a.status, either (const (JString a.body)) id (decode a.body))
+
+at :: [String] -> Json -> Json
+at path j = case (path, j) of
+  ([], _) -> j
+  (k : ks, JObject xs) -> maybe JNull (at ks) (lookup k xs)
+  ("0" : ks, JArray (x : _)) -> at ks x
+  _ -> JNull
+
+codeAt :: (Int, Json) -> (Int, Json)
+codeAt (n, j) = (n, at ["error", "code"] j)
+
+str :: String -> Json
+str = JString
+
+text' :: Json -> String
+text' = \case { JString t -> t; _ -> "" }
+
+mate :: DB -> Seat -> Role -> IO (Seat, Int)
+mate db s role = do
+  mark <- token digits 10
+  does db (invite trialSettings mark s (Member {id = 0, name = "Carla", email = mark ++ "@example.com", role, branches = [], waiting = True, you = False}))
+  user <- does db (accept "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
+  theirs <- seatOf db user
+  let MembersId n = theirs.member
+  pure (theirs, n)
+
+-- Each field's example is one that it takes, and each one shown is there.
+whatTheReferenceShowsCanBeSent :: Property
+whatTheReferenceShowsCanBeSent = onDatabase migrations $ \db -> do
+  let es = [e | g <- groups db trialSettings, e <- g.requests]
+  pure (conjoin [[e.pattern ++ " " ++ f.name | e <- es, f <- e.fields, not f.good] === [], [e.pattern ++ " " ++ n | e <- es, n <- e.shows, n `notElem` map (.name) e.fields] === []])
+
+theReferenceHasAll :: Property
+theReferenceHasAll = onDatabase migrations $ \db -> do
+  let gs = groups db trialSettings
+      page = reference trialSettings gs
+      ids = [i | piece <- drop 1 (S.splitOn "<article id=\"" page), let i = fst (S.breakOn "\"" piece)]
+  pure (conjoin [counterexample e.pattern (S.isInfixOf (S.drop 1 (snd (S.breakOn " " e.pattern))) page) | g <- gs, e <- g.requests] .&&. length ids === sum (map (length . (.requests)) gs) .&&. [i | i <- ids, length (filter (== i) ids) > 1] === [])
+
+whoAKeyIsOf :: Property
+whoAKeyIsOf = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  (carla, n) <- mate db s Admin
+  key <- keyOf db carla
+  yes <- asking db key [] "GET" "/me" []
+  none <- codeAt <$> asking db "gck_nothing" [] "GET" "/me" []
+  does db (removeMember s n)
+  left' <- codeAt <$> asking db key [] "GET" "/me" []
+  listed <- map (.orphan) <$> always db (keyList s)
+  -- whoever is still there renews it, and it is theirs
+  t <- token letterDigits 40
+  k <- sum . map (.id) <$> always db (keyList s)
+  new <- does db (renewKey trialSettings t s k)
+  again <- asking db new [] "GET" "/me" []
+  always db (() <$ update merchants (\m -> [m.status Sql..= tag Closed]) (\m -> m.id .== val s.merchant))
+  closed <- codeAt <$> asking db new [] "GET" "/me" []
+  pure (conjoin [at ["data", "user", "name"] (snd yes) === str "Carla", none === (401, str "UNAUTHENTICATED"), left' === (401, str "API_KEY_OWNER_INACTIVE"), listed === [True], at ["data", "user", "name"] (snd again) === str "Ana", closed === (401, str "ACCOUNT_CLOSED")])
+
+whatAKeyMayDo :: Property
+whatAKeyMayDo = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  always db (() <$ update apiKeys (\k -> [k.writes Sql..= val False]) (\k -> k.merchantId .== val s.merchant))
+  reads <- fst <$> asking db key [] "GET" "/me/products" []
+  tries <- fst <$> asking db key [] "POST" "/me/redemption/validate" ["code" .= str "NOTHERE"]
+  (status, no) <- asking db key [] "POST" "/me/redemption/confirm" ["code" .= str "NOTHERE"]
+  (viewer, _) <- mate db s Viewer
+  theirs <- keyOf db viewer {role = Admin}
+  sees <- mapM (\p -> fst <$> asking db theirs [] "GET" p []) ["/me/branches", "/me/redemptions", "/me/products", "/me/payouts", "/me/members"]
+  redeems <- codeAt <$> asking db theirs [] "POST" "/me/redemption/validate" ["code" .= str "NOTHERE"]
+  pure (conjoin [reads === 200, tries === 404, (status, at ["error"] no) === (403, object ["code" .= str "API_KEY_SCOPE_MISSING", "message" .= str "La clave no tiene el permiso que hace falta.", "details" .= object ["requiredScope" .= str "write", "scopes" .= [str "read"]]])
+    , sees === [200, 200, 200, 403, 403], redeems === (403, str "FORBIDDEN")])
+
+noKeyLetsOthersIn :: Property
+noKeyLetsOthersIn = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  no <- forM [("GET", "/me/api-keys"), ("POST", "/me/api-keys"), ("DELETE", "/me/api-keys/key_1"), ("POST", "/me/members"), ("PATCH", "/me/members/mem_1"), ("POST", "/me/bank-accounts"), ("DELETE", "/me/bank-accounts/bnk_1")] (\(m, p) -> codeAt <$> asking db key [] m p [])
+  sees <- mapM (\p -> fst <$> asking db key [] "GET" p []) ["/me/members", "/me/bank-accounts"]
+  other <- mapM (\m -> codeAt <$> asking db key [] m "/me/nothing" []) ["GET", "DELETE"]
+  pure (conjoin [all (== (403, str "API_KEY_SESSION_REQUIRED")) no === True, sees === [200, 200], other === [(404, str "NOT_FOUND"), (404, str "NOT_FOUND")]])
+
+oneLimitForAPerson :: Property
+oneLimitForAPerson = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  keys <- mapM (\_ -> keyOf db s) [1, 2 :: Int]
+  let UsersId n = s.user
+  replicateM_ 119 (limited db ("requests/" ++ show n) 120 60)
+  answers <- mapM (\k -> asking db k [] "GET" "/me" []) keys
+  let wait = [w | (429, j) <- answers, Right w <- [fromJson (at ["error", "details", "retryAfter"] j)]] :: [Int]
+  pure (conjoin [map fst answers === [200, 429], counterexample (show wait) (all (\w -> w > 0 && w <= 60) wait && length wait == 1)])
+
+card :: Offer
+card = Card (Fixed (units 500)) Many
+
+aCodeAtTheTill :: Property
+aCodeAtTheTill = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  key <- keyOf db s
+  i <- product' db s (plainProduct "Tarjeta" card) (Units 5 Here) (Day "2099-12-31")
+  _ <- publish db s [i]
+  x <- purchase db i Nothing
+  let here = ["code" .= str (" " ++ S.toLower x.code ++ " "), "branchId" .= str ("brn_" ++ show (sum (take 1 bs)))]
+  (_, v) <- asking db key [] "POST" "/me/redemption/validate" here
+  (status, c) <- asking db key [] "POST" "/me/redemption/confirm" (here ++ ["amount" .= str "350.50", "metadata" .= object ["ticket" .= str "7"]])
+  over <- codeAt <$> asking db key [] "POST" "/me/redemption/confirm" (here ++ ["amount" .= str "150"])
+  let seen = \path -> at ("data" : path)
+      keys = \case { JObject xs -> map fst xs; _ -> [] }
+  pure (conjoin [seen ["expiresAt"] v === str "2100-01-01T02:59:59+00:00", seen ["redemptionUrl"] v === JNull, counterexample "it is told, though null" (elem "qrUrl" (keys (seen [] v))), seen ["beneficiary"] v === JNull
+    , status === 201, seen ["remainingBalance", "amount"] c === str "149.5000", seen ["metadata"] c === object ["ticket" .= str "7"], counterexample "the code whole" (keys (seen ["stockCode"] c) == keys (seen [] v)), over === (422, str "AMOUNT_EXCEEDS_BALANCE")])
+
+-- The number is never kept, each time is; and a lock has no tries left, and its seconds.
+theDocumentIsVerified :: Property
+theDocumentIsVerified = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  i <- product' db s ((plainProduct "Merienda" (Good (units 500))) {asks = Just (Asks {documents = ["CI"], country = "UY", fullName = False})}) (Units 5 Here) Forever
+  _ <- publish db s [i]
+  x <- purchase db i Nothing
+  sealed <- seal trialSettings.secret (encode (Person {document = "12345672", fullName = "Lucía Paz"}))
+  does db (fillPerson "Lucía" sealed (x.sale, Person {document = "12345672", fullName = "Lucía Paz"}))
+  code <- maybe "" id <$> always db (selectOne (do { c <- from codes; where_ (c.saleId .== some (val (SalesId x.sale))); pure (col c.value) }))
+  let verify' d = asking db key [] "POST" "/me/redemption/verify-beneficiary" ["code" .= str code, "documentNumber" .= str d]
+      valid = snd <$> asking db key [] "POST" "/me/redemption/validate" ["code" .= str code]
+  before <- valid
+  yes <- verify' "1.234.567-2"
+  no <- replicateM 5 (verify' "9999999")
+  locked <- verify' "1.234.567-2"
+  after <- valid
+  kept <- always db (select (do { d <- from documentChecks; ascending d.id; pure (col d.matched) }))
+  let left' = map (at ["data", "attemptsRemaining"] . snd) no
+      seconds = fromJson (at ["error", "details", "retryAfter"] (snd locked)) :: Either String Int
+  pure (conjoin [at ["data", "beneficiary", "fields"] before === toJson ["document"], at ["data", "match"] (snd yes) === JBool True, at ["data", "fullName"] (snd yes) === JNull, left' === map toJson [4, 3, 2, 1, 0 :: Int], codeAt locked === (429, str "BENEFICIARY_VERIFICATION_LOCKED")
+    , counterexample (show seconds) (either (const False) (\n -> n > 3500 && n <= 3600) seconds), at ["data", "beneficiary", "attemptsRemaining"] after === toJson (0 :: Int), counterexample "until when" (at ["data", "beneficiary", "lockedUntil"] after /= JNull), kept === [True, False, False, False, False, False]])
+
+aBadBranch :: Property
+aBadBranch = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  (carla, n) <- mate db s Counter
+  does db (setMemberBranches s (n, take 1 bs))
+  key <- keyOf db s
+  theirs <- keyOf db carla {role = Admin}
+  let go k b = codeAt <$> asking db k [] "POST" "/me/redemption/validate" (("code" .= str "NOTHERE") : ["branchId" .= str b | b /= ""])
+  rs <- sequence [go key "brn_999999", go key "somewhere", go key ("brn_" ++ S.replicate 40 "1"), go theirs "", go theirs ("brn_" ++ show (sum (drop 1 bs)))]
+  pure (rs === [(422, str "BRANCH_NOT_ALLOWED"), (422, str "VALIDATION_FAILED"), (422, str "VALIDATION_FAILED"), (422, str "BRANCH_REQUIRED"), (403, str "OPERATOR_BRANCH_NOT_ALLOWED")])
+
+aDiscountIsKept :: Property
+aDiscountIsKept = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  i <- product' db s (plainProduct "Tortas" (Percent 20 "en tortas")) (Units 5 Here) Forever
+  _ <- publish db s [i]
+  x <- purchase db i Nothing
+  (status, c) <- asking db key [] "POST" "/me/redemption/confirm" ["code" .= str x.code, "amount" .= str "350", "metadata" .= object ["ticket" .= str "7"]]
+  pure (conjoin [status === 201, at ["data", "redeemedAmount"] c === JNull, map (\k -> at ["data", "metadata", k] c) ["ticket", "percentage", "condition"] === [str "7", toJson (20 :: Int), str "en tortas"]])
+
+onceWithAKey :: Property
+onceWithAKey = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  i <- product' db s (plainProduct "Tarjeta" card) (Units 5 Here) Forever
+  _ <- publish db s [i]
+  x <- purchase db i Nothing
+  let go amount = asking db key [("Idempotency-Key", "caja-1")] "POST" "/me/redemption/confirm" ["code" .= str x.code, "amount" .= str amount]
+  a <- go "100"
+  b <- go "100"
+  other <- go "200"
+  pure (conjoin [at ["data", "id"] (snd a) === at ["data", "id"] (snd b), at ["data", "remainingBalance", "amount"] (snd b) === str "400.0000", codeAt other === (422, str "VALIDATION_FAILED")])
+
+-- What is not said stays as it was, and one kind of amount takes the other away.
+aProductIsMade :: Property
+aProductIsMade = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  (status, p) <- asking db key [] "POST" "/me/products" ["name" .= str "Desayuno", "kind" .= str "gift_card", "amount" .= str "500", "description" .= str "Para dos"]
+  let path = "/me/products/" ++ text' (at ["data", "id"] p)
+  (_, q) <- asking db key [] "PATCH" path ["minAmount" .= str "100", "maxAmount" .= str "900"]
+  empty <- asking db key [] "POST" "/me/products" ["name" .= str "Nada", "kind" .= str "voucher"]
+  odd <- codeAt <$> asking db key [] "POST" "/me/products" ["name" .= str "SKU-0012", "kind" .= str "voucher", "amount" .= (5 :: Int)]
+  sure <- fst <$> asking db key [] "POST" "/me/products" ["name" .= str "SKU-0012", "kind" .= str "voucher", "amount" .= (5 :: Int), "confirm" .= True]
+  (_, r) <- asking db key [] "POST" (path ++ "/status") ["status" .= str "active"]
+  gone <- codeAt <$> asking db key [] "DELETE" path []
+  (other, _) <- merchant db
+  theirs <- keyOf db other
+  hidden <- mapM (\(m, b) -> codeAt <$> asking db theirs [] m path b) [("GET", []), ("PATCH", ["name" .= str "Mío"])]
+  pure (conjoin [status === 201, at ["data", "amount", "amount"] p === str "500.0000", at ["data", "amount"] q === JNull, at ["data", "maxAmount", "amount"] q === str "900.0000", at ["data", "description"] q === str "Para dos"
+    , at ["error", "details", "amount", "0"] (snd empty) === str "Es obligatorio.", odd === (422, str "CONFIRMATION_REQUIRED"), sure === 201, at ["data", "status"] r === str "active", gone === (422, str "VALIDATION_FAILED"), hidden === [(404, str "NOT_FOUND"), (404, str "NOT_FOUND")]])
+
+aLotIsLoaded :: Property
+aLotIsLoaded = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  (_, p) <- asking db key [] "POST" "/me/products" ["name" .= str "Desayuno", "kind" .= str "voucher", "amount" .= str "500"]
+  let path = "/me/products/" ++ text' (at ["data", "id"] p) ++ "/stock-lots"
+  missing <- asking db key [] "POST" path ["source" .= str "quantity"]
+  (status, l) <- asking db key [] "POST" path ["source" .= str "quantity", "quantity" .= (30 :: Int), "sellUntil" .= str "2098-01-01"]
+  let lot = "/me/stock-lots/" ++ text' (at ["data", "id"] l)
+      shorten more = asking db key [] "POST" (lot ++ "/changes") (["action" .= str "shorten", "sellUntil" .= str "2097-01-01"] ++ more)
+  (_, seen) <- shorten []
+  (_, same) <- asking db key [] "GET" lot []
+  (_, did) <- shorten ["confirm" .= True]
+  (_, now') <- asking db key [] "GET" lot []
+  pure (conjoin [at ["error", "details", "quantity", "0"] (snd missing) === str "Es obligatorio.", status === 201, at ["data", "available"] l === toJson (30 :: Int), (at ["data", "done"] seen, at ["data", "done"] did) === (JBool False, JBool True)
+    , map (at ["data", "sellUntil"]) [same, now'] === [str "2098-01-01", str "2097-01-01"]])
+
+aBranchIsChanged :: Property
+aBranchIsChanged = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  (status, b) <- asking db key [] "POST" "/me/branches" ["name" .= str "Buceo", "address" .= str "Rivera 3000", "phone" .= str "099 123 456"]
+  let path = "/me/branches/" ++ text' (at ["data", "id"] b)
+  (_, c) <- asking db key [] "PATCH" path ["status" .= str "inactive"]
+  bad <- asking db key [] "PATCH" path ["location" .= str "por ahí"]
+  gone <- fst <$> asking db key [] "DELETE" path []
+  no <- codeAt <$> asking db key [] "PATCH" path ["name" .= str "Otra"]
+  pure (conjoin [status === 201, at ["data", "phone"] b === str "+598 99123456", (at ["data", "status"] c, at ["data", "name"] c) === (str "inactive", str "Buceo"), counterexample (show bad) (at ["error", "details", "location"] (snd bad) /= JNull), gone === 204, no === (404, str "NOT_FOUND")])
+
+salesAndSheets :: Property
+salesAndSheets = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  i <- product' db s (plainProduct "Tarjeta" card) (Units 5 Here) Forever
+  _ <- publish db s [i]
+  x <- purchase db i Nothing
+  always db (moment >>= \now -> () <$ update sales (\y -> [y.at Sql..= val (addSeconds (-86400) now)]) (\y -> y.id .== val (SalesId x.sale)))
+  sold <- always db (selectOne (do { y <- from sales; pure (col y.at) }))
+  (_, l) <- asking db key [] "GET" "/me/sales?kind=gift_card&status=unused" []
+  none <- snd <$> asking db key [] "GET" "/me/sales?status=used" []
+  (status, e) <- asking db key [] "POST" "/me/exports" ["kind" .= str "redemptions", "format" .= str "csv"]
+  file <- codeAt <$> asking db key [] "GET" ("/me/exports/" ++ text' (at ["data", "id"] e) ++ "/file") []
+  pure (conjoin [at ["data", "0", "soldAt"] l === toJson (formatIn "UTC" "2006-01-02T15:04:05-07:00" <$> sold), at ["data", "0", "net", "amount"] l === str "450.0000", at ["data", "0", "id"] l === str ("oit_" ++ show x.sale), at ["meta", "total"] l === toJson (1 :: Int), at ["meta", "total"] none === toJson (0 :: Int)
+    , (status, at ["data", "status"] e) === (201, str "queued"), file === (404, str "NOT_FOUND")])
+
+whatIsWrongIsSaidInTheirLanguage :: Property
+whatIsWrongIsSaidInTheirLanguage = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  let go headers path = at ["error"] . snd <$> asking db key headers "POST" ("/me/redemption/validate" ++ path) ["branchId" .= str "brn_1"]
+      needed j = (at ["message"] j, at ["details", "code", "0"] j)
+  es <- needed <$> go [] ""
+  others <- mapM (fmap (at ["details", "code", "0"])) [go [("Accept-Language", "pt-BR,pt;q=0.9")] "", go [("X-Locale", "en")] "", go [("Accept-Language", "pt")] "?lang=en"]
+  (_, no) <- asking db key [] "POST" "/me/redemption/validate" ["code" .= str "NOTHERE"]
+  pure (conjoin [es === (str "Hay datos que faltan o no son válidos. Revisá los campos marcados.", str "Es obligatorio."), others === map str ["É obrigatório.", "It is required.", "It is required."], counterexample "no details" (case at ["error"] no of { JObject xs -> isNothing (lookup "details" xs); _ -> False })])
+
+redemptionsAreFound :: Property
+redemptionsAreFound = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  i <- product' db s (plainProduct "Tarjeta" card) (Units 5 Here) Forever
+  _ <- publish db s [i]
+  forM_ [1, 2, 3 :: Int] $ \_ -> do
+    x <- purchase db i Nothing
+    asking db key [] "POST" "/me/redemption/confirm" ["code" .= str x.code]
+  always db (() <$ update redemptions (\r -> [r.medium Sql..= val "Web"]) (\r -> r.number .== val 2))
+  now <- always db moment
+  let total' path = at ["meta", "total"] . snd <$> asking db key [] "GET" ("/me/redemptions" ++ path) []
+      far n = formatIn "UTC" "2006-01-02T15:04:05-07:00" (addSeconds n now)
+  ns <- mapM total' ["", "?channel=in_person", "?channel=online", "?from=" ++ far (-600), "?from=" ++ S.replace "+" "%2B" (far 600), "?to=" ++ dayAt "America/Montevideo" now, "?display_number=2"]
+  (_, l) <- asking db key [] "GET" "/me/redemptions?per_page=2&page=2" []
+  bad <- codeAt <$> asking db key [] "GET" "/me/redemptions?channel=radio" []
+  pure (conjoin [ns === map toJson [3, 2, 1, 3, 0, 3, 1 :: Int], at ["data", "0", "displayNumber"] l === toJson (1 :: Int), at ["meta", "last_page"] l === toJson (2 :: Int), bad === (422, str "VALIDATION_FAILED")])

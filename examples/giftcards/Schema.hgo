@@ -33,7 +33,7 @@ instance Fresh ApiKeysId where
 
 data ApiKeys f = ApiKeys
   { id :: f ApiKeysId
-  , memberId :: f MembersId
+  , memberId :: f (Maybe MembersId)
   , merchantId :: f MerchantsId
   , name :: f String
   , prefix :: f String
@@ -223,6 +223,31 @@ instance Table Coupons where
   tableName _ = "coupons"
   columnsOf p = Coupons { id = named p "id", merchantId = named p "merchant_id", lotId = named p "lot_id", codeId = named p "code_id", value = named p "value", status = named p "status", why = named p "why", at = named p "at" }
   assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "lot_id" r.lotId, to "code_id" r.codeId, to "value" r.value, to "status" r.status, to "why" r.why, to "at" r.at]
+
+newtype DocumentChecksId = DocumentChecksId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh DocumentChecksId where
+  fresh = given
+
+data DocumentChecks f = DocumentChecks
+  { id :: f DocumentChecksId
+  , merchantId :: f MerchantsId
+  , codeId :: f CodesId
+  , userId :: f UsersId
+  , branchId :: f (Maybe BranchesId)
+  , matched :: f Bool
+  , at :: f Time
+  }
+
+documentChecks :: Named DocumentChecks
+documentChecks = theTable
+
+instance Table DocumentChecks where
+  tableName _ = "document_checks"
+  columnsOf p = DocumentChecks { id = named p "id", merchantId = named p "merchant_id", codeId = named p "code_id", userId = named p "user_id", branchId = named p "branch_id", matched = named p "matched", at = named p "at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "code_id" r.codeId, to "user_id" r.userId, to "branch_id" r.branchId, to "matched" r.matched, to "at" r.at]
 
 newtype ExportsId = ExportsId Int
   deriving (Eq, Ord, Show)

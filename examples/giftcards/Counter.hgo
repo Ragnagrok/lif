@@ -18,7 +18,7 @@ import Data.List (mapAccumL, nub)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.Set as Set
 import qualified Data.String as S
-import Data.Time (Time, addSeconds)
+import Data.Time (Time, addSeconds, diffSeconds)
 import Domain
 import Lif.Clock
 import Lif.Money
@@ -75,7 +75,8 @@ placed s branch = do
     Nothing -> refuseWhen (s.mine /= []) BranchNeeded
     Just n -> do
       there <- selectOne (do { b <- from branches; where_ (b.id .== val (BranchesId n) .&& b.merchantId .== val s.merchant .&& isNull b.deletedAt .&& b.active); pure (col b.id) })
-      refuseWhen (isNothing there || (s.mine /= [] && BranchesId n `notElem` s.mine)) NotYourBranch
+      refuseWhen (isNothing there) WrongBranch
+      refuseWhen (s.mine /= [] && BranchesId n `notElem` s.mine) NotYourBranch
 
 -- The only branches where it is redeemed, or none if it is in all.
 onlyIn :: ProductsId -> Tx e [BranchesId]
@@ -107,7 +108,7 @@ tryCode s t = do
   pure (Found
     { code = i.value, product = i.name, offer = offerText i.currency i.offer, notes = offerNotes i.offer, expires = maybe "" (dayAt s.zone) i.expires, currency = i.currency, kind = kindOf i.offer, amount = i.amount, balance = i.balance
     , use = case i.offer of { Card _ u -> Just u; _ -> Nothing }
-    , asks = (\a -> Asking {documents = a.documents, country = a.country, fullName = a.fullName, filled = isJust i.person, forgotten = isJust i.forgottenAt, verified = verifiedBy s t.branch now i, left = most - i.wrong, locked = lockedAt s now i}) <$> i.asks })
+    , asks = (\a -> Asking {documents = a.documents, country = a.country, fullName = a.fullName, filled = isJust i.person, forgotten = isJust i.forgottenAt, verified = verifiedBy s t.branch now i, left = if lockedAt s now i == "" then most - i.wrong else 0, locked = lockedAt s now i}) <$> i.asks })
 
 -- Tries at a document, before an hour with none.
 most :: Int
@@ -129,11 +130,10 @@ lacking :: Item -> Refusal
 lacking i = if isJust i.forgottenAt then DataGone else DataMissing
 
 free' :: Seat -> Time -> Item -> Tx Refusal ()
-free' s now i = forM_ i.locked (\t -> refuseWhen (t > now) (Locked (lockedAt s now i) (minutesTo t)))
-  where minutesTo t = length (takeWhile (\k -> addSeconds (fromIntegral (60 * k)) now < t) [0 .. 60])
+free' s now i = forM_ i.locked (\t -> refuseWhen (t > now) (Locked (lockedAt s now i) (ceiling (diffSeconds t now))))
 
 -- A document that is not the one is an answer and no refusal: the try stays
--- counted.
+-- counted. Each is kept, with who made it and never with what was written.
 verify :: String -> Seat -> Verify -> Tx Refusal Verified'
 verify secret s v = do
   i <- good s v.code v.branch
@@ -149,6 +149,7 @@ verify secret s v = do
       set changes = () <$ update codes changes (\c -> c.id .== val i.id)
       hour = addSeconds 3600 now
       end = addSeconds 900 now
+  insert (DocumentChecks {id = fresh, merchantId = val s.merchant, codeId = val i.id, userId = val s.user, branchId = val (BranchesId <$> v.branch), matched = val same, at = val now})
   if same then do
      set (\c -> [c.wrong .= val 0, c.verifiedUntil .= val (Just end), c.verifiedFor .= val (here s v.branch)])
      pure (Verified' {match = True, fullName = if maybe False (.fullName) i.asks then person.fullName else "", until = formatIn s.zone "15:04" end, left = most, locked = ""})
@@ -177,19 +178,30 @@ confirm metadata s c = if c.key == "" then act else once Repeated (let UsersId u
            refuseWhen (asks <= zero || asks > balance) (TooMuch balance)
            refuseWhen (use == Once && asks /= balance) NoParts
            pure (Just asks)
-        (_, balance) -> do
-           refuseWhen (isJust c.amount && c.amount /= balance) NoParts
-           pure balance
+        -- the others are redeemed whole, whatever the amount says
+        (_, balance) -> pure balance
       let rest = minus <$> i.balance <*> taken
           over = maybe True isZero rest
       n <- nextNumber s.merchant redemptions (.merchantId) (.number)
       _ <- update codes (\x -> [x.balance .= val rest, x.verifiedUntil .= val Nothing] ++ [y | over, y <- [x.status .= tag Used, x.usedAt .= val (Just now)]]) (\x -> x.id .== val i.id)
       new <- insertGet (Redemptions
         { id = fresh, merchantId = val s.merchant, number = val n, codeId = val i.id, branchId = val (BranchesId <$> c.branch), userId = val s.user, medium = val s.medium
-        , amount = val taken, remaining = val rest, metadata = val metadata, at = val now, payoutId = val Nothing }) (\r -> col r.id)
+        , amount = val taken, remaining = val rest, metadata = val (promised i.currency i.offer metadata), at = val now, payoutId = val Nothing }) (\r -> col r.id)
       redemptionsWhere s anyOf {one = Just new} >>= \case
         r : _ -> pure r
         [] -> broken "a redemption that was just made is not there"
+
+-- A discount leaves no amount: what the code promised is kept with its redemption, beside
+-- what the till sent, which stays as it was.
+promised :: String -> Offer -> Maybe Json -> Maybe Json
+promised currency offer sent = case offer of
+  Percent n w -> with (("percentage" Json..= n) : condition w)
+  Off m w -> with (("discountAmount" Json..= Json.object ["amount" Json..= m, "currency" Json..= currency]) : condition w)
+  Gift g w -> with (("reward" Json..= g) : condition w)
+  _ -> sent
+  where
+    condition w = ["condition" Json..= w | w /= ""]
+    with those' = let own = case sent of { Just (Json.JObject xs) -> xs; _ -> [] } in Just (Json.object (own ++ [x | x <- those', fst x `notElem` map fst own]))
 
 -- What is looked for in the history.
 data Which = Which {one :: Maybe RedemptionsId, number :: Maybe Int, since, until, medium :: String, branch :: Maybe Int, size, skip :: Int}
