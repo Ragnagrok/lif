@@ -45,7 +45,7 @@ go build -o "$tmp/sql" "$tmp/databases.go"
 all=$DATABASE_URL
 finish() {
   code=$?
-  [ ! -f "$tmp/pid" ] || kill "$(cat "$tmp/pid")" 2>/dev/null || true
+  for f in "$tmp"/*.pid; do [ ! -f "$f" ] || kill "$(cat "$f")" 2>/dev/null || true; done
   for d in "${databases[@]}"; do DATABASE_URL=$all "$tmp/sql" "drop database if exists $d with (force)" || true; done
   rm -rf "$tmp"
   exit $code
@@ -64,6 +64,10 @@ go test ./...
 go run ./cmd/lif new "$tmp/app" -replace "$here"
 n=lif_check_$$
 for t in queue crowd line away till money demo; do database "${n}_$t"; done
+# each journey of the portal has a copy of the demonstration for itself, made in its time
+journeys="portal portal-money portal-staff portal-products"
+databases+=("${n}_web")
+for t in $journeys; do databases+=("${n}_${t//-/_}"); done
 
 # The parts do not depend on each other, and go at once: each says all when it ends
 flows() { hago test -i . tries/FlowTest.hgo && hago test -i . tries/SheetTest.hgo; }
@@ -91,21 +95,34 @@ portal() {
   (cd ../vef && go build -o "$tmp/bin/vef" ./cmd/vef)
   cd examples/giftcards
   export SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef DATABASE_URL=$(at "${n}_demo")
+  both() { for pid in "$@"; do wait "$pid"; done; }
+  vef web portal -i . -base / -o web & made=$!
+  hago build Server.hgo -o "$tmp/server" & built=$!
   hago build Demo.hgo -o "$tmp/demo"
   "$tmp/demo"
-  vef web portal -i . -base / -o web
-  hago build Server.hgo -o "$tmp/server"
+  both $made $built
   port=${PORT:-18190}
-  "$tmp/server" all "$port" >"$tmp/log" 2>&1 &
-  echo $! >"$tmp/pid"
-  for _ in $(seq 100); do curl -sfo /dev/null "http://localhost:$port/" && break; sleep 0.1; done
-  hago run -i . tries/Web.hgo "http://localhost:$port"
+  copy web "$port"
+  hago run -i . tries/Web.hgo "http://localhost:$port" & going=($!)
   if [ -n "${PLAYWRIGHT:-}" ] || [ -d ../../node_modules/playwright ]; then
-    node tries/portal.cjs "http://localhost:$port"
-    node tries/portal-money.cjs "http://localhost:$port"
-    node tries/portal-staff.cjs "http://localhost:$port"
-    node tries/portal-products.cjs "http://localhost:$port"
+    for t in $journeys; do
+      port=$((port + 1))
+      copy "${t//-/_}" "$port"
+      node "tries/$t.cjs" "http://localhost:$port" >"$tmp/$t.says" 2>&1 & going+=($!)
+    done
   fi
+  bad=
+  for pid in "${going[@]}"; do wait "$pid" || bad=yes; done
+  for t in $journeys; do [ ! -f "$tmp/$t.says" ] || { echo "- $t"; cat "$tmp/$t.says"; }; done
+  [ -z "$bad" ]
+}
+# A server at a port, with a copy of the demonstration
+copy() {
+  DATABASE_URL=$all "$tmp/sql" "create database ${n}_$1 template ${n}_demo"
+  DATABASE_URL=$(at "${n}_$1") "$tmp/server" all "$2" >"$tmp/$1.log" 2>&1 &
+  echo $! >"$tmp/$1.pid"
+  for _ in $(seq 200); do curl -sfo /dev/null "http://localhost:$2/" && return; sleep 0.1; done
+  echo "the server did not begin:"; tail -5 "$tmp/$1.log"; return 1
 }
 failed=
 running=()
