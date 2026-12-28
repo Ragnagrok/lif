@@ -1,0 +1,180 @@
+# Líf
+
+Líf makes servers in Hago that go on after a crash: tables, transactions, work for later and
+processes that take weeks, over a Postgres and nothing else. The program is one binary, and
+who writes it says what has to happen, and not what to do if the machine dies in the middle.
+
+In the Edda, *Líf* is who lives through Ragnarök, hidden in the wood of the tree. It is *life*, too.
+
+## A process from beginning to end
+
+An order that is held for ten minutes, until somebody pays it:
+
+```haskell
+purchase :: Int -> Flow ()
+purchase n = within 600 (await paid) >>= \case
+  Nothing -> step "expire" (expire n)
+  Just card -> do
+    answer <- outside "charge" (\key -> charge key card)
+    step "charged" (charged n answer)
+    pause 86400
+    step "remind" (enqueue mails n)
+```
+
+It reads as if nothing could go wrong. What it does for that:
+
+- **`step` is done once.** It is a transaction, and its result is saved in it.
+- **`outside` asks others until they answer,** with the same key each time, so that a payment asked for
+  twice is one.
+- **`await` and `pause` take no memory.** Whoever waits is a row in a table, for ten minutes or for a year.
+- **If the process dies, another goes on from there.** The function runs again from its beginning,
+  and what already has a result is not done again.
+
+That last one needs the function to do the same with the same results. In other languages it is a
+rule to remember: no clock, no network and nothing random between the steps. Here a `Flow` has no
+`IO` but in `outside`, so breaking it does not compile.
+
+## A transaction has no IO
+
+```haskell
+sell :: Int -> Int -> Tx Problem Order
+sell item quantity = do
+  (name, stock) <- selectOr NoSuchItem $ do
+    i <- from items
+    where_ (i.id .== val (ItemsId item))
+    pure ((,) <$> col i.name <*> col i.stock)
+  sold <- soldOf item
+  refuseWhen (sold + quantity > stock) SoldOut
+  insertOrder item name quantity
+```
+
+`Tx Problem Order` gives an order, or refuses with a `Problem` and undoes it all. There is no way to
+send a mail in it, or to ask another server, so running it again is always safe. That is why
+Líf runs it as if it were alone in the database (`serializable`), and again when it was not: nobody
+writes a lock, and two people do not buy the last seat.
+
+Two hundred tills used the same gift card at once, with money for a hundred. A hundred passed. The same
+program, with the transactions that Postgres gives if nothing is said, let two hundred through.
+
+What is asked twice, because the answer was lost on the way, is done once:
+
+```haskell
+buy key new = once OtherRequest key new (placed new) >>= order
+```
+
+## Work for later
+
+A job is written in the transaction that asks for it, so there is no order without its mail, nor a
+mail of an order that was undone. There is no other program to install for it:
+
+```haskell
+pay n = do
+  update orders (\o -> [o.status .= tag Paid]) (\o -> o.id .== val (OrdersId n))
+  enqueue mails n
+
+main = race_ (work db 100 handlers) (serve address (api db))
+```
+
+When a process dies, the rest take its jobs at once. What fails is tried again, each time later,
+and `keep` does what has its hour, as closing the day at nine, once among all the servers.
+
+## The tables are the database's
+
+A migration says what a table is, and Líf writes from it a module with its types. The types of the
+program do not have to look like it: three columns can be one type, or two tables.
+
+```haskell
+migration "2027_01_01_shop" $
+  create "items" $ do
+    identity
+    string "name"
+    money "price"
+    integer "stock"
+    unique ["name"]
+```
+
+A column that is renamed or dropped breaks at compile time each place that used it. One that is
+left out of an insert does not compile either.
+
+## Trying what goes wrong
+
+A test has a database of its own, which is gone when it ends. `pass` makes the time go by, and
+`survives` runs the test again and again, killing who does the work at a different step each time:
+
+```haskell
+paidOnce :: Property
+paidOnce = survives migrations $ \db work -> do
+  always db (buy 7)
+  work handlers
+  always db (pay 7 "a card")
+  work handlers
+  (=== ["order-7/charge"]) <$> chargesOf db
+```
+
+The property has to be right every time. It takes seconds, with no server and no waiting. The flows and
+the queue of Líf are tested so, and fourteen mistakes planted in them were all found.
+
+## Its pages
+
+The page can be written in Hago too, with [Vef](https://hago.ragnagrok.com/en/vef). Server and page
+share a module that says which calls there are, so one that is missing does not compile.
+[`examples/giftcards`](https://github.com/Ragnagrok/lif/tree/main/examples/giftcards) is a whole
+application so: merchants who sell gift cards, the counter that redeems them, payouts and their
+invoices, a team with roles, an API with keys, and the portal.
+
+## Against Laravel Go
+
+Six agents wrote the same server, a box office: seats that are held for ten minutes, charges, refunds,
+mails, and processes that are killed in the middle. Three had Líf and three Laravel Go. Then each
+one was changed: sections with their prices, and a line for who waits. The averages of three:
+
+| | Líf | Laravel Go |
+| --- | --- | --- |
+| to write it, in thousands of tokens | 566 | 1,536 |
+| to change it | 573 | 786 |
+| lines of the program at the end | 700 | 1,700 |
+| orders in a second, with four hundred buyers | 700 to 1,400 | 1,800 to 4,300 |
+
+All of them passed every check, so what Líf gives here is less to write and to read, and what it costs is
+speed. They are few, of one task, made by who makes Líf, and Líf's agents had a version of it that had
+been corrected after a first round. None of them used `Flow`, which they saw: they wrote it with jobs.
+[How it was measured](https://github.com/Ragnagrok/lif/blob/main/bench/agents/README.md).
+
+## What there is
+
+| Module | |
+| --- | --- |
+| `Lif.Migration`, `Lif.Schema`, `Lif.Commands` | migrations, and the types that come from them |
+| `Lif.Sql` | queries and transactions |
+| `Lif.Queue`, `Lif.Mail` | work for later |
+| `Lif.Flow` | processes that take long |
+| `Lif.Schedule` | what is done at its hour |
+| `Lif.Safe` | passwords, secrets, sessions and limits |
+| `Lif.Money`, `Lif.Clock` | exact amounts, and days as they are in a zone |
+| `Lif.Test` | tests with a database, and with crashes |
+
+The server over HTTP, JSON and the logs are those of
+[Hago's library](https://hago.ragnagrok.com/en/guide/http-servers).
+
+## What there is not
+
+Líf is young, and nobody has a business on it yet. It works with Postgres only. It has no parts of a flow
+at the same time (several flows can be started, and waited for), no command that makes a panel of
+administration, and no way in with Google or the like.
+
+## Using it
+
+It needs [`hago`](https://hago.ragnagrok.com/en#install), Go 1.27 or later, and a Postgres:
+
+```sh
+go run github.com/Ragnagrok/lif/cmd/lif@latest new shop
+cd shop
+docker run -d --name shop-pg -e POSTGRES_PASSWORD=secret -p 127.0.0.1:5432:5432 postgres:18
+export DATABASE_URL=postgres://postgres:secret@127.0.0.1:5432/postgres PORT=8080
+hago run Server.hgo
+```
+
+That is a server of notes, with its table, its job and its tests, to change into yours.
+[`AGENTS.md`](https://github.com/Ragnagrok/lif/blob/main/AGENTS.md) is the guide, one page for people and
+for agents, and [`docs/design.md`](https://github.com/Ragnagrok/lif/blob/main/docs/design.md) says why Líf is
+as it is and what each trial showed.

@@ -7,6 +7,7 @@
 
 A backend framework for [Hago](https://hago.ragnagrok.com), in a functional style: what Laravel Go solves, the resources
 declared in code of Encore, and programs that go on after a crash. In the Edda, Líf is who lives through Ragnarök.
+[Its page](https://hago.ragnagrok.com/lif) shows it, with a process to kill.
 
 It is an experiment: one application is written with it, and nothing runs on it. [docs/design.md](docs/design.md) says why it
 is as it is, and what each trial showed.

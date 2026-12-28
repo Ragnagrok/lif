@@ -62,3 +62,26 @@ repository.
 Three chains of Líf only, with the same specifications, prompt, model and judge. Between the two there is `Flow` with its section of the guide, and what is said above that changed. The example whose orders are
 flows is not in what they are given, and the guide's own flow is a trial of a service, not an order. What is asked: do they find `Flow` and use it, is it still right, and what does it cost. The guide is longer by
 4 KB, so a run that does not use `Flow` should cost a little more; one that does should write less code. Those of Laravel Go are not run again, and the numbers of the two days are of the same model.
+
+### What came out
+
+**The six sessions are right:** 177 of 177 with one seed after the first (one chain with another too), and 271 of 271 with two seeds after the second. The averages of three chains; the lines are counted
+anew and the same way for the two of Líf, without tests nor `Schema.hgo`:
+
+| | Líf before, 1 | Líf now, 1 | Líf before, 2 | Líf now, 2 |
+| --- | --- | --- | --- | --- |
+| cost, in thousands of tokens of input | 710 | 566 | 570 | 573 |
+| turns | 22 | 16 | 16 | 15 |
+| minutes | 17 | 10 | 11 | 12 |
+| lines of the program | 550 | 499 | 769 | 694 |
+
+- **To begin costs a fifth less, and to change it the same.** What went are the locks: the three of before left the transactions that need none, and now the three keep them for all that a request writes.
+- **Nobody used `Flow`,** so this says nothing of what it is worth. The three saw it and gave the same reasons: the guide said that a job is enough for one thing apart, and a charge, a refund and a mail looked like that;
+  the state had to be in the order's row, so a flow seemed a second copy of it; and they feared a thousand orders whose time ends at once. That last one is not so (3000 in 2.6 s). The guide
+  was corrected between the two sessions, but the second one goes on with a program made of jobs, and nobody wrote it again for that. The first session with the guide of today has not been run.
+- **What the three still wrote by hand** is a loop that looks for what is late, in one statement, with its lock.
+
+What it changed: two `work` in one program took each other's jobs for lost, which an agent saw by reading; a new constructor changed a migration that had run, and there is `nowOneOf`, which the three used in the
+second session; and what they looked for in the sources is in the guide.
+
+The second session began with Líf and its guide corrected so, and the first one without that.
