@@ -24,6 +24,7 @@ is as it is, and what each trial showed.
 | `Lif.Watch`, `Lif.Alarm` | a page of the server, behind your own check, that shows the work in the background, says what is wrong first, and commands it; and who is told when there is too much |
 | `Lif.Schedule` | what is done at its hour, once, by one of the servers, also if nobody was there then |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
+| `Lif.Words`, `Lif.Spelling` | what people read, each in their language: the text in the program is the key, and a test finds what is not translated |
 | `Lif.Money`, `Lif.Clock` | exact amounts, which a page can use too, and days as they are in a zone |
 
 The server, the typed calls between a page and it, and logs are those of Hago and Vef.
@@ -59,7 +60,8 @@ commanded at `/trabajo` by who works in the platform, who gets a mail if it is l
 written from the requests themselves (`Rest.hgo`, `Reference.hgo`). With `TEST=1` the installation says that it is one for trying.
 
 What is outside is played by the example itself: the shop (`FakeShop.hgo`, which speaks as Tiendanube's API does), the channel and
-the bank, whose transfers a person writes down. The portal is in Spanish only.
+the bank, whose transfers a person writes down. The portal, the mails, the sheets and what the API
+answers are in Spanish, Portuguese and English (`en.txt`, `pt.txt`).
 
 ## Its checks
 

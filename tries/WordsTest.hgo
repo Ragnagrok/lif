@@ -1,0 +1,58 @@
+-- What is told in several languages, and what finds a text that lacks one: hago test -i . tries/WordsTest.hgo
+module WordsTest (saysInEachLanguage, choosesByTheNumber, writesNumbersAndDays, leavesPlacesToOthers, isKeptAndRead, whatHasNoTranslationIsSaidAsItIs, findsWhatIsNotTranslated, readsASource) where
+
+import qualified Data.String as S
+import Lif.Money
+import Lif.Spelling
+import Lif.Words
+import Test.QuickCheck
+
+spanish, english, portuguese :: Words
+spanish = wordsFrom "es" ""
+english = wordsFrom "en" catalogue
+portuguese = wordsFrom "pt" "Vendiste {n:una tarjeta|{n} tarjetas} de {shop}\n= {shop}: você vendeu {n:um cartão|{n} cartões}\n"
+
+catalogue :: String
+catalogue = "# a note\n\nVendiste {n:una tarjeta|{n} tarjetas} de {shop}\n= You sold {n:one card|{n} cards} of {shop}\n\nHola\\n{name}\n= Hello\\n{name}\n"
+
+sold :: Int -> Say
+sold n = saying "Vendiste {n:una tarjeta|{n} tarjetas} de {shop}" [("n", Count n), ("shop", As "La {n}")]
+
+-- Another language has another order, and what is put in a place is not read again.
+saysInEachLanguage :: Property
+saysInEachLanguage = [inWords w (sold 1200) | w <- [spanish, english, portuguese]] === ["Vendiste 1.200 tarjetas de La {n}", "You sold 1,200 cards of La {n}", "La {n}: você vendeu 1.200 cartões"]
+  .&&. inWords english (saying "Hola\n{name}" [("name", As "Ana")]) === "Hello\nAna"
+
+choosesByTheNumber :: Property
+choosesByTheNumber = map (inWords english . sold) [0, 1, 2] === ["You sold 0 cards of La {n}", "You sold one card of La {n}", "You sold 2 cards of La {n}"]
+
+writesNumbersAndDays :: Property
+writesNumbersAndDays = conjoin
+  [ map (inWords spanish) them === ["$ 1.234,50", "UYU 1.234,50", "1.234,50", "12,5 %", "7 %", "28/12/2026", "05/01/2026 14:05", "a, b"]
+  , map (inWords english) them === ["$1,234.50", "UYU 1,234.50", "1,234.50", "12.5%", "7%", "28 Dec 2026", "5 Jan 2026 14:05", "a, b"]
+  , inWords english (Price "$" (minus zero (units 50))) === "-$50" ]
+  where
+    money = fromMaybe zero . parseAmount
+    them = [Price "$" (money "1234.50"), Price "UYU" (money "1234.50"), Price "" (money "1234.50"), Points 1250, Points 700, Dated "2026-12-28", Dated "2026-01-05 14:05", Joined ", " [As "a", As "b"]]
+
+leavesPlacesToOthers :: Property
+leavesPlacesToOthers = woven spanish "Escribinos a {mail}, {n:hoy|en {n} días}." [("n", Count 3)] === [Right "Escribinos a ", Left "mail", Right ", ", Right "en ", Right "3", Right " días", Right "."]
+
+isKeptAndRead :: Property
+isKeptAndRead = map (recall . keep) [sold 3, say "Hola", As "Ana"] === [sold 3, say "Hola", As "Ana"] .&&. recall "de antes" === As "de antes" .&&. recall "{ no" === As "{ no"
+
+whatHasNoTranslationIsSaidAsItIs :: Property
+whatHasNoTranslationIsSaidAsItIs = inWords english (say "Chau") === "Chau"
+
+findsWhatIsNotTranslated :: Property
+findsWhatIsNotTranslated = conjoin
+  [ wrongs "Hola\n= Hello\n\n{n} de {x}\n= {x}: {n}\n\nLunes\n= Monday\n" === []
+  , wrongs "Hola\n= Hello\n\nLunes\n= Monday\n" === ["en lacks «{n} de {x}»"]
+  , wrongs "Hola\n= Hello\n\n{n} de {x}\n= {n}\n\nLunes\n\nChau\n= Bye\n" === ["en has one that nobody says «Chau»", "en says nothing for «Lunes»", "en has other places in «{n} de {x}»"]
+  , said reading {strict = [("Page.hgo", "title = \"Hola\"\n  , class_ \"Two words\"\n  , \"id\" \"GitHub\"")]} ["Lunes"] [] === ["Page.hgo:1: nobody translates «Hola»"] ]
+  where
+    wrongs file = said reading ["Lunes"] [("en", file)]
+    reading = Reading {takers = ["say", "saying"], others = ["class_"], same = ["GitHub"], strict = [], loose = [("A.hgo", "a = say \"Hola\"\nb = saying \"{n} de {x}\" []\nc = \"other\"")]}
+
+readsASource :: Property
+readsASource = texts "f' = say \"a \\\"b\\\"\\n\" -- \"no\"\n{- \"no\"\n-} g '\"' (tell \"c\")" === [("say", "a \"b\"\n", 1), ("tell", "c", 3)]

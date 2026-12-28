@@ -1,0 +1,80 @@
+-- Finds what a program says that its catalogues do not, for a test that reads the sources:
+--
+--   said (Reading {takers = ["say", "saying"], others = ["class_"], same = ["Zoom"], strict = [...], loose = [...]}) more [("en", english), ("pt", portuguese)]
+--
+-- A text is a key where a word that takes one goes just before it, as say does. In what is strict, one that
+-- looks as written for a person and has none of them before is wrong too, since nobody would translate it.
+module Lif.Spelling (Reading (..), said, texts) where
+
+import Data.Char (isAlpha, isAlphaNum, isLower, isUpper)
+import qualified Data.List as L
+import qualified Data.Set as Set
+import qualified Data.String as S
+import Lif.Words (entries, upTo)
+
+-- takers go before a text that is translated, and others before one that is not for people; same is the texts that
+-- are so in every language, or that look as if they were for people and are not. Each source is its name and what it has.
+data Reading = Reading {takers, others, same :: [String], strict, loose :: [(String, String)]}
+
+-- What is wrong, a line for each. more is the keys that the program has elsewhere, as the names of a table.
+said :: Reading -> [String] -> [(String, String)] -> [String]
+said r more catalogues =
+  [name ++ ":" ++ show line ++ ": nobody translates «" ++ t ++ "»" | (name, source) <- r.strict, (before, t, line) <- texts source, before `notElem` r.takers, before `notElem` r.others, prose t, not (Set.member t known)]
+    ++ concat [wrongs lang file | (lang, file) <- catalogues]
+  where
+    keys = Set.fromList (more ++ [t | (_, source) <- r.strict ++ r.loose, (before, t, _) <- texts source, before `elem` r.takers])
+    known = Set.fromList (more ++ r.same)
+    wrongs lang file =
+      let es = entries file
+          there = Set.fromList (map fst es)
+       in [lang ++ " lacks «" ++ k ++ "»" | k <- Set.toList keys, not (Set.member k there)]
+            ++ [lang ++ " has one that nobody says «" ++ k ++ "»" | (k, _) <- es, not (Set.member k keys)]
+            ++ [lang ++ " has twice «" ++ k ++ "»" | k : _ : _ <- L.group (L.sort (map fst es))]
+            ++ [lang ++ " says nothing for «" ++ k ++ "»" | (k, "") <- es]
+            ++ [lang ++ " has other places in «" ++ k ++ "»" | (k, t) <- es, t /= "", places k /= places t]
+
+-- The names of its places. Those of a form may be in the other language in both or in one.
+places :: String -> [String]
+places = L.nub . L.sort . go
+  where
+    go t = case S.breakOn "{" t of
+      (_, "") -> []
+      (_, rest) -> let (inside, after) = upTo '}' (S.drop 1 rest)
+                       (name, forms) = S.breakOn ":" inside
+                    in name : go forms ++ go after
+
+-- Whether it is written for a person: some words, or one that begins as a sentence.
+prose :: String -> Bool
+prose t = S.any (`S.elem` "áéíóúñÁÉÍÓÚÑ¿¡«…") t || length [w | w <- words t, S.any isAlpha w] > 1 || (case S.uncons t of
+  Just (c, rest) -> isUpper c && S.length rest > 1 && S.all isLower rest
+  Nothing -> False)
+
+-- The texts of a source of Hago, each with the word before it and its line.
+texts :: String -> [(String, String, Int)]
+texts = go "" 1
+  where
+    go before line source = case S.uncons source of
+      Nothing -> []
+      Just ('\n', rest) -> go before (line + 1) rest
+      Just ('"', rest) -> let (t, after) = quoted "" rest in (before, t, line) : go "" line after
+      Just ('{', _) | S.isPrefixOf "{-" source -> let (comment, after) = S.breakOn "-}" source in go before (line + S.count "\n" comment) (S.drop 2 after)
+      Just ('-', _) | S.isPrefixOf "--" source, not (S.isPrefixOf "-->" source) -> go before line (S.dropWhile (/= '\n') source)
+      Just ('\'', rest) | Just after <- character rest -> go "" line after
+      Just (c, rest)
+        | word c -> let w = S.takeWhile word source in go w line (S.drop (S.length w) source)
+        | c == ' ' -> go before line rest
+        | otherwise -> go (S.take 1 source) line rest
+    word c = isAlphaNum c || c == '_' || c == '\'' || c == '.'
+    -- 'x' and '\n', and not the end of a name
+    character rest = case S.uncons rest of
+      Just ('\\', more) -> case S.breakOn "'" (S.drop 1 more) of { (_, "") -> Nothing; (_, after) -> Just (S.drop 1 after) }
+      Just (_, more) -> S.stripPrefix "'" more
+      Nothing -> Nothing
+    quoted done source = case S.break (\c -> c == '"' || c == '\\') source of
+      (a, rest)
+        | S.isPrefixOf "\"" rest || rest == "" -> (done ++ a, S.drop 1 rest)
+        | otherwise -> quoted (done ++ a ++ escaped (S.take 1 (S.drop 1 rest))) (S.drop 2 rest)
+    escaped c = case c of
+      "n" -> "\n"
+      "t" -> "\t"
+      _ -> c
