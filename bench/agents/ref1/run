@@ -1,0 +1,8 @@
+#!/bin/sh
+# ./run build, once, and then ./run start
+cd "$(dirname "$0")" || exit 1
+case "$1" in
+build) exec go build -o boxoffice . ;;
+start) exec ./boxoffice ;;
+*) echo "usage: ./run build|start" >&2; exit 2 ;;
+esac
