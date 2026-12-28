@@ -1,0 +1,69 @@
+-- How a mail looks. What it says is written once, as text, and its page is made
+-- of that text as it is sent: so both say the same, and who writes a mail does
+-- not think of how it looks. What the page makes of the text, whose parts have
+-- an empty line between them:
+--
+--   Ver la liquidación: https://…   a button, alone in its line; the others after it are links
+--   - Neto: $ 1.000                 a table, of the lines that are so
+--   482913                          a code, when it is all that a part has
+--   anything else                   a paragraph
+module Letters (page) where
+
+import Access (Settings (..))
+import qualified Data.List as L
+import qualified Data.String as S
+import Lif.Mail
+
+data Part = Says [String] | Table [(String, String)] | Goes [(String, String)] | Code String
+  deriving (Eq, Show)
+
+parts :: String -> [Part]
+parts = concatMap part . filter (/= []) . map (filter (/= "") . map S.strip . lines) . S.splitOn "\n\n"
+  where
+    part ls = case ls of
+      [c] | S.length c == 6, S.all (`S.elem` "0123456789") c -> [Code c]
+      _ -> grouped ls
+    grouped [] = []
+    grouped ls@(l : rest)
+      | Just _ <- goes l = let (these, others) = spanJust goes ls in Goes these : grouped others
+      | Just _ <- row l = let (these, others) = spanJust row ls in Table these : grouped others
+      | otherwise = let (these, others) = L.span (\x -> goes x == Nothing && row x == Nothing) rest in Says (l : these) : grouped others
+    goes l = case S.breakOn "http" l of
+      (label, to) | to /= "", not (S.elem ' ' to), S.isPrefixOf "http://" to || S.isPrefixOf "https://" to ->
+        if label == "" then Just ("Abrir el portal", to) else (\x -> (x, to)) <$> S.stripSuffix ": " label
+      _ -> Nothing
+    row l = S.stripPrefix "- " l >>= \x -> case S.breakOn ": " x of
+      (_, "") -> Nothing
+      (name, value) -> Just (name, S.drop 2 value)
+
+spanJust :: (a -> Maybe b) -> [a] -> ([b], [a])
+spanJust f = \case
+  x : xs | Just y <- f x -> let (ys, others) = spanJust f xs in (y : ys, others)
+  xs -> ([], xs)
+
+-- As the portal: the violet of the stamp, the yellow of the counter, and a sheet
+-- whose edge has the holes of a ticket. A program of mails knows tables and
+-- styles in each element, and little more.
+page :: Settings -> Mail -> String
+page set m = S.concat
+  [ "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"color-scheme\" content=\"light\"><title>", escaped m.subject, "</title></head>"
+  , "<body style=\"margin:0;padding:0;background:#f5f2f8\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f5f2f8\"><tr><td align=\"center\" style=\"padding:24px 12px\">"
+  , "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;font-family:Archivo,'Helvetica Neue',Arial,sans-serif;font-size:16px;line-height:1.5;color:#221433;text-align:left\">"
+  , "<tr><td style=\"background:#34175c;border-radius:8px 8px 0 0;padding:18px 28px;color:#fff;font-size:20px;font-weight:800\"><span style=\"display:inline-block;width:26px;height:16px;background:#ffd23f;border-radius:3px;vertical-align:-1px;margin-right:10px\"></span>", escaped set.brand, "</td></tr>"
+  , "<tr><td style=\"background:#fff;border-top:3px dotted #f5f2f8;border-radius:0 0 8px 8px;padding:28px\">"
+  , "<h1 style=\"margin:0 0 16px;font-size:26px;line-height:1.15;font-weight:800\">", escaped m.subject, "</h1>"
+  , S.concat (map part (parts m.body))
+  , "</td></tr><tr><td style=\"padding:18px 28px;font-size:14px;color:#63586f\">¿Dudas? Escribinos a <a href=\"mailto:", escaped set.support, "\" style=\"color:#5b2c98\">", escaped set.support, "</a>.</td></tr></table></td></tr></table></body></html>" ]
+  where
+    part = \case
+      Says ls -> "<p style=\"margin:0 0 16px\">" ++ S.intercalate "<br>" (map escaped ls) ++ "</p>"
+      Table rs -> "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:0 0 16px;border-collapse:collapse\">"
+        ++ S.concat ["<tr><td style=\"padding:8px 16px 8px 0;border-bottom:1px solid #e2dce9;color:#63586f;vertical-align:top\">" ++ escaped k ++ "</td><td style=\"padding:8px 0;border-bottom:1px solid #e2dce9;font-weight:600;text-align:right\">" ++ escaped v ++ "</td></tr>" | (k, v) <- rs] ++ "</table>"
+      Code c -> "<p style=\"margin:0 0 16px;padding:14px;background:#ffd23f;border-radius:6px;font-family:Menlo,Consolas,monospace;font-size:32px;font-weight:700;letter-spacing:8px;text-align:center\">" ++ escaped c ++ "</p>"
+      Goes ls -> case ls of
+        [] -> ""
+        (label, to) : others -> "<p style=\"margin:0 0 16px\"><a href=\"" ++ escaped to ++ "\" style=\"display:inline-block;background:#5b2c98;color:#fff;padding:12px 20px;border-radius:6px;font-weight:700;text-decoration:none\">" ++ escaped label ++ "</a>"
+          ++ S.concat [" &nbsp; <a href=\"" ++ escaped to' ++ "\" style=\"display:inline-block;padding:12px 0;color:#5b2c98;font-weight:600\">" ++ escaped label' ++ "</a>" | (label', to') <- others] ++ "</p>"
+
+escaped :: String -> String
+escaped = S.replace "\"" "&quot;" . S.replace ">" "&gt;" . S.replace "<" "&lt;" . S.replace "&" "&amp;"

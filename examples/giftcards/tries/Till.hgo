@@ -33,7 +33,7 @@ main = do
   db <- connect url
   _ <- migrate db migrations >>= must "migrate"
   mark <- token digits 8
-  let set = Settings {secret = "a secret for a trial, of 32 or so", address = "http://localhost", brand = "Regalos"}
+  let set = trialSettings
       form = SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Panadería " ++ mark, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True}
   hash <- hashPassword form.password
   invited <- token letterDigits 8

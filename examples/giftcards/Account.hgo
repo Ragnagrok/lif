@@ -12,7 +12,7 @@ import qualified Data.String as S
 import Data.Time (addSeconds, toUnix)
 import Domain
 import Lif.Clock
-import Lif.Mail
+import Lif.Mail (Mail (..))
 import Lif.Money
 import Lif.Safe
 import Lif.Sql
@@ -74,7 +74,7 @@ sendCode :: Settings -> UsersId -> String -> String -> Tx e ()
 sendCode set user email code = do
   now <- moment
   _ <- update users (\u -> [u.emailCode .= val (Just (Hash.sha256 code)), u.emailCodeUntil .= val (Just (addSeconds 1800 now)), u.emailCodeTries .= val 0]) (\u -> u.id .== val user)
-  mail (Mail {to = email, subject = "Tu código es " ++ code, body = "Escribí " ++ code ++ " en " ++ set.brand ++ " para confirmar tu email. Vale por 30 minutos."})
+  letter Nothing True (Mail {to = email, subject = "Confirmá tu email", body = "Este es tu código para confirmar tu email en " ++ set.brand ++ ":\n\n" ++ code ++ "\n\nVale por 30 minutos. Si no fuiste vos, no hagas nada."})
 
 confirmMail :: Settings -> Who -> String -> Tx Wrong (Either Wrong ())
 confirmMail set who code = do
@@ -197,7 +197,7 @@ approveIfReady set merchant = do
     when (lacks land kinds p == []) $ do
       _ <- update merchants (\m -> [m.status .= tag Approved, m.statusNote .= val ""]) (\m -> m.id .== val merchant)
       noteAs merchant set.brand "Aprobó la cuenta"
-      tell merchant [Admin] "Tu cuenta está aprobada" ("La cuenta de " ++ name ++ " ya está aprobada: podés avisar que tus publicaciones están listas.\n\n" ++ set.address)
+      tell merchant [Admin] "Tu cuenta está aprobada" ("La cuenta de " ++ name ++ " ya está aprobada: podés avisar que tus publicaciones están listas.\n\nIr al portal: " ++ set.address)
 
 -- To read what is a merchant's, for the platform.
 plainSeat :: MerchantsId -> Seat
@@ -402,7 +402,7 @@ invite set t s m = do
   note s ("Invitó a " ++ m.name ++ " como " ++ roleName m.role)
 
 sendInvitation :: Settings -> Seat -> String -> String -> Tx e ()
-sendInvitation set s email t = mail (Mail {to = email, subject = s.store ++ " te invitó a " ++ set.brand, body = s.name ++ " te sumó al equipo de " ++ s.store ++ ". Entrá por acá para empezar:\n\n" ++ set.address ++ "/invitacion?t=" ++ t})
+sendInvitation set s email t = letter (Just s.merchant) True (Mail {to = email, subject = s.store ++ " te invitó a " ++ set.brand, body = s.name ++ " te sumó al equipo de " ++ s.store ++ ". Si ya usás " ++ set.brand ++ ", entrás con la contraseña que tenés; si no, la creás ahí.\n\nSumarme al equipo: " ++ set.address ++ "/invitacion?t=" ++ t})
 
 putBranches :: Seat -> MembersId -> [Int] -> Tx Wrong ()
 putBranches s member bs = do

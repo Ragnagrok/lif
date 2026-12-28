@@ -21,7 +21,13 @@ data Seat = Seat
 data Who = Who {user :: UsersId, name, email, lang :: String, staff, confirmed :: Bool, seat :: Maybe Seat}
 
 -- What the program is told when it starts.
-data Settings = Settings {secret, address, brand :: String}
+-- What is told to people is signed by the brand, and support is where they write
+-- to. sends is whether mails leave, and test whether what happens here is not for real.
+data Settings = Settings {secret, address, brand, support :: String, sends, test :: Bool}
+
+-- Those of a trial, to say only what matters of them.
+trialSettings :: Settings
+trialSettings = Settings {secret = "a secret for a trial, of 32 or so", address = "http://localhost", brand = "Regalos", support = "ayuda@example.com", sends = False, test = True}
 
 when_ :: String -> Time -> String
 when_ zone = formatIn zone "2006-01-02 15:04"
@@ -43,6 +49,20 @@ orWrong why t = t >>= maybe (refuse (wrong why)) pure
 needs :: String -> String -> Bool -> Tx Wrong ()
 needs field why ok = unless ok (refuse (Wrong {field, why}))
 
+-- A mail, of which the platform keeps what it says. One that lets in whoever has it,
+-- as a code or an invitation, is private: its staff does not read it.
+letter :: Maybe MerchantsId -> Bool -> Mail -> Tx e ()
+letter merchant private m = do
+  now <- moment
+  insert (Letters {id = fresh, merchantId = val merchant, address = val m.to, subject = val m.subject, body = val m.body, private = val private, at = val now})
+  mail m
+
+-- To everyone of the platform.
+tellStaff :: String -> String -> Tx e ()
+tellStaff subject body = do
+  who <- select (do { u <- from users; where_ u.staff; pure (col u.email) })
+  forM_ who (\address -> letter Nothing False (Mail {to = address, subject, body}))
+
 -- To everyone of a merchant whose role is one of these.
 tell :: MerchantsId -> [Role] -> String -> String -> Tx e ()
 tell merchant roles subject body = do
@@ -51,7 +71,7 @@ tell merchant roles subject body = do
     u <- from users
     where_ (m.userId .== u.id .&& m.merchantId .== val merchant .&& isNull m.invitation .&& oneOf m.role (map show roles))
     pure (col u.email)
-  forM_ who (\address -> mail (Mail {to = address, subject, body}))
+  forM_ who (\address -> letter (Just merchant) False (Mail {to = address, subject, body}))
 
 saveFile :: Upload -> Tx Wrong FilesId
 saveFile u = do

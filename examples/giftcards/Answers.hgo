@@ -100,7 +100,7 @@ portalOf db set bill = Portal
   , payout = reading SeePayouts (\s n -> payoutPage s bill n)
   , sendInvoice = writing HandlePayouts sendInvoice
   , received = writing HandlePayouts received
-  , complain = writing HandlePayouts complain
+  , complain = writing HandlePayouts (complain set)
   , exports = reading Domain.Export (\s () -> exportsOf s)
   , newExport = seated Domain.Export (\s e -> token letterDigits 30 >>= \seed -> transaction db (newExport seed s e))
   , shop = reading SeeCatalog (\s () -> shopOf' s)
@@ -160,7 +160,7 @@ staffOf db set = Staff
   , closePeriods = Only (.staff) (\_ day -> do
       all' <- always db Staff.everyone
       concat <$> forM all' (\m -> map formattedPayout <$> always db (closePeriod set day m)))
-  , mail = reading (\() -> Staff.mailsSent)
+  , mail = reading (\() -> Staff.mailsSent set)
   }
   where
     reading :: (a -> Tx () b) -> Answer Who a b

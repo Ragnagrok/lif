@@ -21,7 +21,8 @@ import Domain
 import qualified Exports
 import FakeShop
 import Lif.Clock
-import Lif.Mail (mails)
+import Letters (page)
+import Lif.Mail (mailsAs)
 import Lif.Migration (migrate)
 import Lif.Queue
 import Lif.Safe
@@ -55,7 +56,9 @@ main = do
     putStrLn "It wants DATABASE_URL, and in SECRET at least 24 characters that nobody knows"
     exitWith (ExitFailure 1)
   db <- connect url
-  let set = Settings {secret, address, brand}
+  support <- env "SUPPORT" "ayuda@example.com"
+  test <- isJust <$> lookupEnv "TEST"
+  let set = Settings {secret, address, brand, support, sends = isJust smtp, test}
       work' = working db set (fmap (\s -> (s, sender)) smtp)
       serve' = serving db set port
   case args of
@@ -68,7 +71,7 @@ main = do
 
 working :: DB -> Settings -> Maybe (String, String) -> IO ()
 working db set smtp = do
-  let handlers = mails smtp : Exports.handler : doing closing closeOf : doing assuming (assume set . PayoutsId) : Shop.handlers db set.secret
+  let handlers = mailsAs (page set) smtp : Exports.handler : doing closing closeOf : doing assuming (assume set . PayoutsId) : Shop.handlers db set.secret
   -- several at once: a shop that does not answer does not hold the mails
   _ <- forkIO (work db 3 handlers)
   keep db

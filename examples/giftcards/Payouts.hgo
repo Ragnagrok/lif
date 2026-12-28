@@ -88,7 +88,7 @@ closePeriod set today merchant = do
     _ -> pure []
 
 link :: Settings -> Int -> String
-link set i = set.address ++ "/liquidaciones/" ++ show i
+link set i = "Ver la liquidación: " ++ set.address ++ "/liquidaciones/" ++ show i
 
 put' :: Maybe PayoutsId -> Due -> Tx e ()
 put' to' d = do
@@ -182,14 +182,15 @@ received s n = do
   change n (\x -> [x.receivedAt .= val (Just now), x.receivedBy .= val s.name, x.issueOpen .= val False])
   note s ("Confirmó que recibió la " ++ formattedPayout p.number)
 
-complain :: Seat -> (Int, String) -> Tx Wrong ()
-complain s (n, text) = do
+complain :: Settings -> Seat -> (Int, String) -> Tx Wrong ()
+complain set s (n, text) = do
   p <- mineOne s n
   needs "issue" "Contanos qué pasó, entre 10 y 2.000 caracteres" (let k = S.length (S.strip text) in k >= 10 && k <= 2000)
   needs "" "Ese pago ya figura como recibido" (p.status == Paid && not p.received)
   needs "" "Ya nos avisaste: lo estamos revisando" (not p.issueOpen)
   change n (\x -> [x.issue .= val (S.strip text), x.issueOpen .= val True])
   note s ("Avisó que algo no cuadra en la " ++ formattedPayout p.number)
+  tellStaff (s.store ++ " avisó que algo no cuadra en la " ++ formattedPayout p.number) (S.strip text ++ "\n\nMientras no se resuelva, el pago no se da por recibido.\n\nVer la liquidación: " ++ set.address ++ "/plataforma/liquidaciones")
 
 -- What the platform does ------------------------------------------------------
 

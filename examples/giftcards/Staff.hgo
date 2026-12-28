@@ -40,7 +40,7 @@ does set (n, what) = do
         _ -> pure ()
       put' (\x -> [x.status .= tag Approved, x.statusNote .= val ""])
       note' "Aprobó la cuenta"
-      tell m [Admin] "Tu cuenta está aprobada" ("La cuenta de " ++ name ++ " ya está aprobada.\n\n" ++ set.address)
+      tell m [Admin] "Tu cuenta está aprobada" ("La cuenta de " ++ name ++ " ya está aprobada.\n\nIr al portal: " ++ set.address)
     Suspend why -> do
       needs "why" "Falta el motivo" (why /= "")
       put' (\x -> [x.status .= tag Suspended, x.statusNote .= val why])
@@ -66,7 +66,7 @@ judgeBank set (n, why) = do
      tell m [Admin, Accounting] "Verificamos tu cuenta bancaria" ("Desde ahora te pagamos en " ++ currency ++ " a tu cuenta de " ++ bank ++ ".")
     else do
       _ <- update bankAccounts (\b -> [b.status .= tag BankRejected, b.note .= val why]) (\b -> b.id .== val (BankAccountsId n))
-      tell m [Admin, Accounting] "No pudimos verificar tu cuenta bancaria" (why ++ "\n\n" ++ set.address ++ "/banco")
+      tell m [Admin, Accounting] "No pudimos verificar tu cuenta bancaria" (why ++ "\n\nCargar de nuevo: " ++ set.address ++ "/banco")
 
 seatOf :: PublicationsId -> Tx Wrong Seat
 seatOf p = do
@@ -107,12 +107,16 @@ seenPub set (n, why) = do
   if why /= "" then () <$ update publications (\x -> [x.hidden .= val (Just why)]) (\x -> x.id .== val this) else do
     first <- update publications (\x -> [x.seenAt .= val (Just now)]) (\x -> x.id .== val this .&& isNull x.seenAt)
     _ <- update publications (\x -> [x.hidden .= val Nothing]) (\x -> x.id .== val this)
-    when (first == 1) (tell s.merchant [Admin, Manager] "Tu publicación ya está visible" (p.name ++ " ya se ve en el canal.\n\n" ++ set.address ++ "/publicaciones/" ++ show n))
+    when (first == 1) (tell s.merchant [Admin, Manager] "Tu publicación ya está visible" (p.name ++ " ya se ve en el canal.\n\nVer la publicación: " ++ set.address ++ "/publicaciones/" ++ show n))
 
 everyone :: Tx e [MerchantsId]
 everyone = select (do { m <- from merchants; ascending m.id; pure (col m.id) })
 
-mailsSent :: Tx e [(String, String, String, String)]
-mailsSent = sql [T "select address, subject, body, to_char(at, 'YYYY-MM-DD HH24:MI') from lif_mail order by id desc limit 100"] >>= pure . concatMap (\case
-  [a, b, c, d] | Just a' <- get a, Just b' <- get b, Just c' <- get c, Just d' <- get d -> [(a', b', c', d')]
-  _ -> [])
+-- The mails that went out, the last first. What lets in whoever has it is only of who
+-- receives it; where no mail leaves, there is no other place to read it.
+mailsSent :: Settings -> Tx e [(String, String, String, String)]
+mailsSent set = select $ do
+  m <- from letters
+  descending m.id
+  page 100 0
+  pure ((\to subject body private at -> (to, subject, if private && set.sends then "Lleva un código o un link que es sólo de quien lo recibe." else body, when_ "UTC" at)) <$> col m.address <*> col m.subject <*> col m.body <*> col m.private <*> col m.at)

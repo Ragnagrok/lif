@@ -353,6 +353,17 @@ migrations =
         string "why"
         timestamp "at"
         unique ["lot_id", "value"]
+
+  , migration "2026_12_29_letters_staff" $ do
+      create "letters" $ do -- the mails that went out
+        identity
+        nullable (foreignId "merchant_id" "merchants")
+        string "address"
+        string "subject"
+        string "body"
+        boolean "private" -- it lets in whoever has it
+        timestamp "at"
+      index "letters" ["merchant_id", "id"]
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

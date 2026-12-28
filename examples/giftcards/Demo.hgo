@@ -54,7 +54,7 @@ main = do
   when (there /= Nothing) (putStrLn "The demonstration is already there" >> exitWith ExitSuccess)
   now <- getCurrentTime
   hash <- hashPassword "demo12345"
-  let set = Settings {secret, address = "http://localhost:8080", brand}
+  let set = trialSettings {secret, address = "http://localhost:8080", brand}
       zone = "America/Montevideo"
       today = dayAt zone now
       ok what t = transaction db t >>= must what
