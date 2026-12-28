@@ -96,7 +96,9 @@ require('./people.cjs')(({ trial, buy }) => [
     await fabian.click('Canjear $ 400'); await fabian.see('Se usaron $ 400. Le quedan $ 600.'); await fabian.page.locator('.today tr', { hasText: 'Gift card' }).first().waitFor(); await fabian.picture('counter-done');
     // from any page the key / comes here, and the branch is still the one that was chosen
     await fabian.follow('Ver todos'); await fabian.page.locator('tr', { hasText: code }).waitFor(); if (await fabian.page.getByLabel('Sucursal', { exact: true }).inputValue() === '') throw new Error('the branch is not filtered');
-    await fabian.pick('Medio', 'Tu sistema, por la API'); await fabian.see('No hay canjes con esos filtros.'); await fabian.click('Limpiar filtros'); await fabian.page.locator('tr', { hasText: code }).waitFor(); await fabian.picture('redeemed');
+    await fabian.pick('Medio', 'Tu sistema, por la API'); await fabian.see('No hay canjes con esos filtros.'); await fabian.click('Limpiar filtros');
+    // in Centro there are a hundred more by now, of the trial that goes beside this one
+    await fabian.pick('Sucursal', 'Pocitos'); await fabian.page.locator('tr', { hasText: code }).waitFor(); await fabian.picture('redeemed');
     await fabian.page.locator('h1').click(); await fabian.page.keyboard.press('/'); await fabian.page.locator('#code:focus').waitFor(); await fabian.see('Historial reciente');
     if (await fabian.page.getByLabel('Estás en').evaluate(s => s.selectedOptions[0].text) !== 'Pocitos') throw new Error('the branch was forgotten');
     await fabian.page.keyboard.type('a/b'); if (await fabian.page.locator('#code').inputValue() !== 'a/b') throw new Error('one cannot write a /');
