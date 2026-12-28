@@ -1,6 +1,6 @@
 module BoxOfficeTest
   ( isRefused, seatsAreCounted, neverSellsWhatIsNotThere, aKeyIsOneOrder, aRefusedKeyIsFree
-  , goesOnlyWhereItMay, emails
+  , goesOnlyWhereItMay, emails, numbersGoOnWithoutTheSequence
   ) where
 
 import BoxOffice
@@ -92,3 +92,12 @@ goesOnlyWhereItMay = withSeats 10 $ \db -> do
 
 emails :: Property
 emails = map isEmail ["a@b", "a@b@c", "@b", "a@", "ab", "", "@", "a@ "] === [True, True, False, False, False, False, False, False]
+
+-- Lif remembers which sequence numbers a table, and it may be another by then.
+numbersGoOnWithoutTheSequence :: Property
+numbersGoOnWithoutTheSequence = onDatabase migrations $ \db -> do
+  let open = fmap (.id) <$> run db (newEvent (NewEvent {name = "Hamlet", price = 1, capacity = 1}))
+  before <- replicateM 3 open
+  _ <- always db (sql [T "alter sequence events_id_seq rename to of_events"])
+  after <- replicateM 4 open
+  pure (sequence (before ++ after) === Right [1 .. 7])

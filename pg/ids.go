@@ -14,6 +14,7 @@ type ids struct {
 	mu    sync.Mutex
 	used  map[string]map[string]int // by the first statement of the transaction, how many of each table
 	spare map[string][]spare
+	seqs  map[string]string // the sequence of a table, which takes Postgres longer to find than to use
 }
 
 type spare struct {
@@ -26,13 +27,16 @@ type fresh struct {
 	answer *Answer
 	have   []string
 	wanted int
+	seq    string // the sequence it was asked of, if it was known
 }
 
 const (
 	mostIds = 200
 	// older ones would put what is new among what is old
 	idsLast = time.Second
-	nextIds = "select nextval(pg_get_serial_sequence($1, $2)) from generate_series(1, $3::bigint)"
+	nextIds = "select nextval(s), s from (select pg_get_serial_sequence($1, $2)::text s offset 0) q, generate_series(1, $3::bigint)"
+	// nothing, and not an error, if it is not there any more
+	nextOf = "select nextval(to_regclass($1)) from generate_series(1, $2::bigint)"
 )
 
 // Fresh gives an id for a row of a table, or "" if the insert has to be waited for.
@@ -97,7 +101,11 @@ func (t *Talk) askIds() {
 			continue
 		}
 		table, column, _ := strings.Cut(key, " ")
-		f.answer = &Answer{sql: nextIds, args: []string{"=" + table, "=" + column, "=" + strconv.Itoa(n)}}
+		if f.seq = b.seqs[key]; f.seq != "" {
+			f.answer = &Answer{sql: nextOf, args: []string{"=" + f.seq, "=" + strconv.Itoa(n)}}
+		} else {
+			f.answer = &Answer{sql: nextIds, args: []string{"=" + table, "=" + column, "=" + strconv.Itoa(n)}}
+		}
 		t.say(f.answer)
 	}
 }
@@ -111,7 +119,7 @@ func (t *Talk) leaveIds() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.used == nil {
-		b.used, b.spare = map[string]map[string]int{}, map[string][]spare{}
+		b.used, b.spare, b.seqs = map[string]map[string]int{}, map[string][]spare{}, map[string]string{}
 	}
 	used := b.used[t.first]
 	if used == nil {
@@ -126,8 +134,15 @@ func (t *Talk) leaveIds() {
 					f.have = append(f.have, row[0])
 				}
 			}
-			if len(f.answer.rows) > 0 && f.answer.rows[0][0] == "" {
-				f.wanted = -1
+			if rows := f.answer.rows; len(rows) > 0 {
+				switch {
+				case rows[0][0] == "" && f.seq != "":
+					delete(b.seqs, key)
+				case rows[0][0] == "":
+					f.wanted = -1
+				case f.seq == "":
+					b.seqs[key] = strings.TrimPrefix(rows[0][1], "=")
+				}
 			}
 		}
 		// one that refused before its inserts says nothing of how many there are

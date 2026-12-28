@@ -245,7 +245,7 @@ start :: ToJson a => Flows a -> a -> Tx e Bool
 start (Flows name hidden) x = do
   surely $ not . null <$> sql
     [ T "with new as (insert into lif_flows (name, input, hidden, job) select ", P ("=" ++ name), T "::text, ", P ("=" ++ encode x), T "::text, ", P (put hidden)
-    , T "::boolean, nextval(pg_get_serial_sequence('lif_jobs', 'id')) on conflict do nothing returning job, input, hidden) insert into lif_jobs (id, queue, payload, hidden) overriding system value select job, "
+    , T "::boolean, nextval('lif_jobs_id_seq') on conflict do nothing returning job, input, hidden) insert into lif_jobs (id, queue, payload, hidden) overriding system value select job, "
     , P ("=" ++ queueOf name), T "::text, input, hidden from new returning id, ", T bell
     ]
 
