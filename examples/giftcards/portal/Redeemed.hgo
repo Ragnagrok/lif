@@ -52,7 +52,7 @@ view env m
        , form [class_ "filters", onSubmit Look']
            ([typed Wrote f "text" (if m.reported then tell "Código" else tell "Número del canje") "" [type_ "search", placeholder (if m.reported then "" else "RDM-0042")], typed Wrote f "since" (tell "Desde") "" [type_ "date"], typed Wrote f "until" (tell "Hasta") "" [type_ "date"]]
              ++ [chosen Wrote f "branch" (tell "Sucursal") "" (("", tell "Todas") : [(show b.id, b.name) | b <- bs]) | bs@(_ : _ : _) <- [branchesOf env]]
-             ++ [chosen Wrote f "medium" (tell "Medio") "" [("", tell "Todos"), (tell "Portal", tell "El portal"), ("API", tell "Tu sistema, por la API")] | not m.reported]
+             ++ [chosen Wrote f "medium" (tell "Medio") "" [("", tell "Todos"), ("Portal", tell "El portal"), ("API", tell "Tu sistema, por la API")] | not m.reported]
              ++ [act Clean (tell "Limpiar filtros") | filtered]) ]
         ++ (if m.reported then once' m.reports Again (\l ->
               if null l.rows then [empty' (if filtered then tell "No hay usos informados con esos filtros." else tell "Todavía no hay usos informados. Acá aparece lo que se usa en tu sistema o en tu tienda online.") []] else

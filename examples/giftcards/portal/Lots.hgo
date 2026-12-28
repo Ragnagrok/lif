@@ -230,7 +230,7 @@ loadForm env x m label' others = case [l | l <- x.lots, l.kind == ByAll, l.statu
 
 quickForm :: Env -> Bool -> Model -> [Html Msg] -> Html Msg
 quickForm env noPlace m others = form [onSubmit Load', novalidate True]
-  ([picks Wrote f "used" (tell "¿Dónde lo usa tu cliente?") [("InStore", tell "En mi local", ""), (tell "Online", tell "Online", "")]]
+  ([picks Wrote f "used" (tell "¿Dónde lo usa tu cliente?") [("InStore", tell "En mi local", ""), ("Online", tell "Online", "")]]
     ++ (if noPlace && f # "used" == "InStore" then [] else
          [typed Wrote f "shop" (tell "Dirección de tu tienda") (tell "Con https://") [type_ "url"] | f # "used" == "Online"]
            ++ [picks Wrote f "mode" (tell "¿Cómo son los códigos?") [("person", tell "Uno por persona", tell "Cada uno se usa una vez"), ("all", tell "Uno para todos", tell "El mismo, como PROMO20, para cada cliente")]]
