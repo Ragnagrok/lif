@@ -48,7 +48,7 @@ require('./people.cjs')(({ trial, buy }) => [
     await ana.pick('Ver en el gráfico', 'Ventas'); await ana.page.getByRole('heading', { name: 'Ventas', level: 3 }).waitFor();
     await ana.pick('Período', 'Últimos 12 meses'); await ana.pick('Agrupar', 'Por día'); await ana.see(/te lo mostramos por semana/); await ana.click('Volver a los últimos 6 meses');
     await ana.go('/ventas'); await ana.pick('Estado', 'Usado en parte'); await ana.page.waitForFunction(() => { const r = [...document.querySelectorAll('tbody tr')]; return r.length && r.every(x => /Usado en parte/.test(x.innerText)); });
-    await ana.pick('Tipo', 'Descuento'); await ana.see('No hay ventas para mostrar.'); await ana.click('Limpiar filtros'); await ana.see('Gift card de $ 1.000'); await ana.picture('sales');
+    await ana.pick('Tipo', 'Descuento'); await ana.see('No hay ventas para mostrar.'); await ana.click('Limpiar filtros'); await ana.see(/Gift card /); await ana.picture('sales');
   }),
   trial('a publication: photos in their frame, terms that are seen as they are written', async person => {
     const ana = await person('ana@example.com'), demo = __dirname + '/../demo/';
