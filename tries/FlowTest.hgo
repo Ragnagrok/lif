@@ -1,6 +1,6 @@
 -- Flows, with who does them killed in every place: hago test -i . tries/FlowTest.hgo
 module FlowTest
-  ( isPaid, expires, isPaidLate, comesBack, tellsApart, startsOnce, toldBefore, noticesAnotherProgram, givesUpInTime, passesInTurn, neverTwiceAtOnce, staysLate, wakesToGiveUp, jobsAreDone, countsFromItsStart, passesToTheOther, takesOneMore
+  ( isPaid, expires, isPaidLate, comesBack, tellsApart, startsOnce, toldBefore, noticesAnotherProgram, givesUpInTime, passesInTurn, neverTwiceAtOnce, staysLate, wakesToGiveUp, jobsAreDone, countsFromItsStart, passesToTheOther, takesNoneOfTheOther, takesOneMore
   ) where
 
 import Control.Concurrent
@@ -272,6 +272,24 @@ passesToTheOther = onDatabase migrations $ \db -> do
   r <- timeout 3000000 (takeMVar done)
   cancel second
   pure (r === Just 1)
+
+-- One that could not ask for jobs lets go of what it may have taken, and not of what
+-- the other is doing.
+takesNoneOfTheOther :: Property
+takesNoneOfTheOther = onDatabase migrations $ \db -> do
+  times <- newIORef (0 :: Int)
+  let slow = queue "slow" :: Queue Int
+      does = [telling slow (\_ _ -> atomicModifyIORef' times (\n -> (n + 1, ())) >> threadDelay 1500000 >> pure (Right ()))]
+      named old new = always db (() <$ sql [T ("alter table " ++ old ++ " rename to " ++ new)])
+  always db (enqueue slow 1)
+  both <- async (mapConcurrently_ (\_ -> work db 1 does) [1, 2 :: Int])
+  threadDelay 400000
+  named "lif_jobs" "gone"
+  threadDelay 400000
+  named "gone" "lif_jobs"
+  threadDelay 2000000
+  cancel both
+  (=== 1) <$> readIORef times
 
 -- A column that takes one more, and the migration that ran as it was.
 takesOneMore :: Property

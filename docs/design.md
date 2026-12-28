@@ -138,7 +138,7 @@ which others leave to discipline (no clock, no network, nothing random): here it
 | | |
 | --- | --- |
 | `examples/boxoffice`, whose orders are flows, in the hands of `bench/agents/judge.py` | the 177 checks pass, with four seeds |
-| `tries/FlowTest.hgo`: who does it is killed at each step | 17 tests pass; 14 mistakes planted, when they were 15, in `Flow` and in the queue are all noticed |
+| `tries/FlowTest.hgo`: who does it is killed at each step | 18 tests pass; 14 mistakes planted, when they were 15, in `Flow` and in the queue are all noticed |
 | `tries/away.sh`: the database away for two seconds, with 60 flows and 500 jobs | each step and each job is done once, and none is left |
 
 | 3000 orders of one event whose time ends in the same moment, each a transaction that writes the event's row | 2.6 s until the last, with 20 connections |
