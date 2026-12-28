@@ -5,7 +5,7 @@ module Page (program, Model, Msg) where
 import Accounts
 import Api
 import Books
-import Browser (forget, holding)
+import Browser (forget, holding, inItsLanguage, reload)
 import Bulk
 import qualified Confirm
 import Control.Concurrent (threadDelay)
@@ -17,6 +17,7 @@ import Domain
 import Entering
 import Help (help)
 import Home
+import Lif.Words
 import Look
 import Market
 import Metrics
@@ -28,6 +29,7 @@ import Publishing
 import Redeemed
 import Selling
 import Sheets
+import Speech
 import Till
 import qualified Topics
 import Vef
@@ -64,9 +66,11 @@ data Msg
   | Left' (Either Error Done)
   | Change String
   | Changed (Either Error Done)
+  | Speak String
+  | Spoke (Either Error Done)
 
 brand :: String
-brand = "Regalos"
+brand = tell "Regalos"
 
 program :: Server -> Pages Model Msg
 program server = Pages {start = begin server, update = step server, subscriptions = listening, title = titleOf, view = look, moved = Moved}
@@ -165,9 +169,10 @@ step' server msg m = case msg of
     let approving = case me.merchant of { Just s | s.status == Reviewing -> Just s.id; _ -> Nothing }
         m' = m {who = Got (Just me), approving}
         (m'', cs) = if settled m.screen' then (m', []) else open server here m'
+        cs' = perform_ (inItsLanguage me.lang) : cs
      in case me.merchant of
-          Just s | s.status == Approved, m.approving == Just s.id -> say "Tu cuenta está aprobada" m'' cs
-          _ -> (m'', cs)
+          Just s | s.status == Approved, m.approving == Just s.id -> toasted (tell "Tu cuenta está aprobada") m'' cs'
+          _ -> (m'', cs')
   Who (Left (BadStatus 401 _)) -> open server here m {who = Got Nothing}
   Who (Left e) -> (m {who = case loaded (Left e) of { Lost why -> Lost why; _ -> Waiting }}, [])
   InEntering x | Entering' s <- m.screen' -> case Entering.update server x s of
@@ -196,6 +201,10 @@ step' server msg m = case msg of
   Silence n | n == m.told -> (m {toast = ""}, [])
   Leave -> (m, [perform_ forget, perform (Left' <$> postJson "/salir" ())])
   Left' _ -> (m {who = Got Nothing, screen' = Blank}, [goTo (at ["entrar"])])
+  -- the browser asks before, if something written would be lost
+  Speak lang -> (m, [perform (Spoke <$> postJson "/idioma" lang)])
+  Spoke (Left _) -> toasted (tell "No pudimos cambiar el idioma. Probá de nuevo.") m []
+  Spoke (Right _) -> (m, [perform_ reload])
   Change n -> (m, [perform (Changed <$> postJson "/comercio" (fromMaybe (0 :: Int) (read n)))])
   Changed _ -> (m {screen' = Blank, who = Waiting}, [goToInstead (at []), whoAsk server])
   -- an answer to a page that is not there any more
@@ -212,27 +221,33 @@ step' server msg m = case msg of
           cs' = map (fmap i) cs
        in case what of
             Quiet -> (m', cs')
-            Say t -> say t m' cs'
-            Anew t -> say t m' (whoAsk server : cs')
-    say t m' cs = let n = m.told + 1 in (m' {toast = t, told = n}, cs ++ [perform (Silence n <$ threadDelay 5000000)])
+            Toast t -> toasted t m' cs'
+            Anew t -> toasted t m' (whoAsk server : cs')
+    toasted t m' cs = let n = m.told + 1 in (m' {toast = t, told = n}, cs ++ [perform (Silence n <$ threadDelay 5000000)])
 
 -- A view asks nothing, so it has nobody to ask.
 noServer :: Server
 noServer = Server (\_ _ -> pure (Left (NoAnswer "")))
 
+-- Each by its own name, for who does not read the one that is there.
+languages :: Html Msg
+languages = select [class_ "languages", aria "label" (tell "Idioma"), value spoken, onInput Speak]
+  [option [value code, lang' code] [text name'] | (code, name') <- [("es", "Español"), ("pt", "Português"), ("en", "English")]]
+  where lang' = attribute "lang"
+
 titleOf :: Model -> String
 titleOf m = (case (fromAddress m.url).path of
   [] -> ""
   x : _ -> maybe "" (++ " · ") (lookup x titles)) ++ brand
-  where titles = [("confirmar", "Confirmá tu email"), ("elegir", "Elegí el comercio"), ("ayuda", "Ayuda"), ("terminos", "Términos y Condiciones"), ("canjear", "Canjear"), ("canjes", "Canjes"), ("catalogo", "Catálogo"), ("publicaciones", "Publicaciones"), ("ventas", "Ventas"), ("metricas", "Métricas"), ("exportaciones", "Exportaciones"), ("liquidaciones", "Liquidaciones"), ("perfil", "Perfil"), ("banco", "Datos bancarios"), ("sucursales", "Sucursales"), ("equipo", "Equipo"), ("historial", "Historial"), ("configuracion", "Configuración"), ("desarrolladores", "Desarrolladores"), ("integraciones", "Integraciones"), ("plataforma", "Plataforma"), ("canal", "Beneficios"), ("entrar", "Entrar"), ("crear-cuenta", "Crear cuenta")]
+  where titles = [("confirmar", tell "Confirmá tu email"), ("elegir", tell "Elegí el comercio"), ("ayuda", tell "Ayuda"), ("terminos", tell "Términos y Condiciones"), ("canjear", tell "Canjear"), ("canjes", tell "Canjes"), ("catalogo", tell "Catálogo"), ("publicaciones", tell "Publicaciones"), ("ventas", tell "Ventas"), ("metricas", tell "Métricas"), ("exportaciones", tell "Exportaciones"), ("liquidaciones", tell "Liquidaciones"), ("perfil", tell "Perfil"), ("banco", tell "Datos bancarios"), ("sucursales", tell "Sucursales"), ("equipo", tell "Equipo"), ("historial", tell "Historial"), ("configuracion", tell "Configuración"), ("desarrolladores", tell "Desarrolladores"), ("integraciones", tell "Integraciones"), ("plataforma", tell "Plataforma"), ("canal", tell "Beneficios"), ("entrar", tell "Entrar"), ("crear-cuenta", tell "Crear cuenta")]
 
 -- The parts of Office, with those of money that are beside them.
 office, business, system :: Env -> [([String], String, Bool)]
 office env = business env ++ system env
-business env = [(["perfil"], "Perfil del comercio", may env SeeCatalog), (["banco"], "Datos bancarios", may env SeeBank && env.seat.money), (["sucursales"], "Sucursales", may env SeeCatalog), (["equipo"], "Equipo", may env HandleTeam)]
+business env = [(["perfil"], tell "Perfil del comercio", may env SeeCatalog), (["banco"], tell "Datos bancarios", may env SeeBank && env.seat.money), (["sucursales"], tell "Sucursales", may env SeeCatalog), (["equipo"], tell "Equipo", may env HandleTeam)]
 system env =
-  [ (["integraciones"], "Integraciones", may env SeeCatalog), (["desarrolladores"], "Desarrolladores", may env HandleKeys && (env.seat.keysOn || env.seat.keysLeft)), (["historial"], "Historial", may env SeeHistory && env.seat.money)
-  , (["configuracion"], "Configuración", may env EditMerchant) ]
+  [ (["integraciones"], tell "Integraciones", may env SeeCatalog), (["desarrolladores"], tell "Desarrolladores", may env HandleKeys && (env.seat.keysOn || env.seat.keysLeft)), (["historial"], tell "Historial", may env SeeHistory && env.seat.money)
+  , (["configuracion"], tell "Configuración", may env EditMerchant) ]
 
 look :: Model -> Html Msg
 look m = div []
@@ -242,37 +257,42 @@ look m = div []
       Confirming f -> confirming f
       Help' ["terminos"] -> main_ [class_ "alone wide"] [p [class_ "brand"] [text brand], Topics.view "" ["terminos"]]
       Choosing | Got (Just me) <- m.who -> main_ [class_ "alone"]
-        [ p [class_ "brand"] [text brand], h1 [] [text "¿Con qué comercio entrás?"]
-        , ul [class_ "shops"] [li [] [button [type_ "button", onClick (Change (show n))] [text name']] | (n, name') <- me.others], act Leave "Salir" ]
+        [ p [class_ "brand"] [text brand], h1 [] [text (tell "¿Con qué comercio entrás?")]
+        , ul [class_ "shops"] [li [] [button [type_ "button", onClick (Change (show n))] [text name']] | (n, name') <- me.others], act Leave (tell "Salir") ]
       _ -> case m.who of
         Got (Just me) -> shell me
-        Lost why -> main_ [class_ "alone"] [notice "bad" [p [] [text why], a [class_ "button", href "/"] [text "Probar de nuevo"]]]
-        _ -> main_ [class_ "alone"] [p [role "status", class_ "waiting"] [text "Cargando…"]]
+        Lost why -> main_ [class_ "alone"] [notice "bad" [p [] [text why], a [class_ "button", href "/"] [text (tell "Probar de nuevo")]]]
+        _ -> main_ [class_ "alone"] [p [role "status", class_ "waiting"] [text (tell "Cargando…")]]
+  , case m.screen' of
+      Entering' _ -> languages
+      Market' _ -> languages
+      Help' ["terminos"] -> languages
+      _ -> nothing
   , div [] (if isNothing m.leaving then [] else [div [class_ "ask", role "alertdialog", aria "modal" "true", aria "labelledby" "leaving"]
-      [ div [] [ h2 [id_ "leaving", tabindex (-1)] [text (if many then "¿Salir con la tanda a medias?" else "¿Salir sin guardar?")], p [] [text (if many then "Lo que ya se procesó quedó hecho. Si volvés con Atrás, podés seguir con los pendientes." else "Lo que cambiaste acá se pierde.")]
-               , div [class_ "row"] [act (Go False) "Quedarme", danger (Go True) (if many then "Salir igual" else "Salir sin guardar")] ] ]])
+      [ div [] [ h2 [id_ "leaving", tabindex (-1)] [text (if many then tell "¿Salir con la tanda a medias?" else tell "¿Salir sin guardar?")], p [] [text (if many then tell "Lo que ya se procesó quedó hecho. Si volvés con Atrás, podés seguir con los pendientes." else tell "Lo que cambiaste acá se pierde.")]
+               , div [class_ "row"] [act (Go False) (tell "Quedarme"), danger (Go True) (if many then tell "Salir igual" else tell "Salir sin guardar")] ] ]])
   , div [class_ "toast", role "status"] [span [] [text m.toast] | m.toast /= ""]
   ]
   where
     many = case m.screen' of { Bulk' _ -> True; _ -> False }
     path' = (fromAddress m.url).path
     confirming f = main_ [class_ "alone"]
-      ([p [class_ "brand"] [text brand], h1 [] [text "Confirmá tu email"]] ++ map (fmap InConfirm) (Confirm.code (case m.who of { Got (Just me) -> me.email; _ -> "tu email" }) "Verificar y continuar" f) ++ [act Leave "Salir"])
+      ([p [class_ "brand"] [text brand], h1 [] [text (tell "Confirmá tu email")]] ++ map (fmap InConfirm) (Confirm.code (case m.who of { Got (Just me) -> me.email; _ -> tell "tu email" }) (tell "Verificar y continuar") f) ++ [act Leave (tell "Salir")])
     shell me = div [class_ (if m.menu then "shell open" else "shell")]
-      [ header [class_ "bar"] [p [class_ "brand"] [text brand], button [type_ "button", class_ "plain", aria "expanded" (if m.menu then "true" else "false"), aria "controls" "menu", onClick (Menu (not m.menu))] [text (if m.menu then "Cerrar" else "Menú")]]
-      , nav [id_ "menu", class_ "side", aria "label" "Portal"]
+      [ header [class_ "bar"] [p [class_ "brand"] [text brand], button [type_ "button", class_ "plain", aria "expanded" (if m.menu then "true" else "false"), aria "controls" "menu", onClick (Menu (not m.menu))] [text (if m.menu then tell "Cerrar" else tell "Menú")]]
+      , nav [id_ "menu", class_ "side", aria "label" (tell "Portal")]
           ([p [class_ "brand"] [text brand]]
-            ++ [select [aria "label" "Comercio", class_ "store", value (maybe "" (show . (.id)) me.merchant), onInput Change] [option [value (show n)] [text name'] | (n, name') <- me.others] | length me.others > 1]
+            ++ [select [aria "label" (tell "Comercio"), class_ "store", value (maybe "" (show . (.id)) me.merchant), onInput Change] [option [value (show n)] [text name'] | (n, name') <- me.others] | length me.others > 1]
             ++ [p [class_ "store"] [text s.name] | Just s <- [me.merchant], length me.others <= 1]
             ++ concat [group name' items | (name', items) <- maybe [] (\seat -> groups (Env {server = noServer, person = me, seat})) me.merchant, not (null items)]
-            ++ (if me.staff then group "Plataforma" [(["plataforma"], "Lo que espera"), (["plataforma", "comercios"], "Comercios"), (["plataforma", "publicaciones"], "Publicaciones"), (["plataforma", "liquidaciones"], "Liquidaciones"), (["plataforma", "facturacion"], "A quién se factura"), (["plataforma", "correos"], "Correos"), (["plataforma", "equipo"], "Equipo"), (["plataforma", "historial"], "Historial")] ++ [ul [] [li [] [a [href "/trabajo", target "_blank"] [text "Trabajo de fondo"]]]] else [])
-            ++ [ul [class_ "helps"] [li [] [Topics.how (Topics.about (fromAddress m.url)) "Sobre esta pantalla"], li [] [goes ["ayuda"] "Ayuda"], li [] [a [href ("mailto:" ++ me.support)] [text "Escribinos"]]]]
-            ++ [div [class_ "me"] [span [] [text me.name], span [class_ "hint"] [text (maybe "" (roleName' . (.role)) me.merchant)], small' Leave "Salir"]])
+            ++ (if me.staff then group (tell "Plataforma") [(["plataforma"], tell "Lo que espera"), (["plataforma", "comercios"], tell "Comercios"), (["plataforma", "publicaciones"], tell "Publicaciones"), (["plataforma", "liquidaciones"], tell "Liquidaciones"), (["plataforma", "facturacion"], tell "A quién se factura"), (["plataforma", "correos"], tell "Correos"), (["plataforma", "equipo"], tell "Equipo"), (["plataforma", "historial"], tell "Historial")] ++ [ul [] [li [] [a [href "/trabajo", target "_blank"] [text (tell "Trabajo de fondo")]]]] else [])
+            ++ [ul [class_ "helps"] [li [] [Topics.how (Topics.about (fromAddress m.url)) (tell "Sobre esta pantalla")], li [] [goes ["ayuda"] (tell "Ayuda")], li [] [a [href ("mailto:" ++ me.support)] [text (tell "Escribinos")]]]]
+            ++ [div [class_ "me"] [span [] [text me.name], span [class_ "hint"] [text (maybe "" (roleName' . (.role)) me.merchant)], small' Leave (tell "Salir"), languages]])
       , main_ [class_ "sheet"]
-          ([notice "bad" [strong [] [text "Tu cuenta está suspendida. "], text s.statusNote] | Just s <- [me.merchant], s.status == Suspended]
-            ++ [notice "warn" [strong [] [text "Revisamos tu cuenta, y para aprobarla falta esto: "], text s.statusNote] | Just s <- [me.merchant], s.status == Reviewing, s.statusNote /= ""]
-            ++ [notice "warn" [text "Ambiente de prueba: los canjes no son de verdad, y las claves de acá no funcionan en producción."] | me.test]
-            ++ [p [] [goes ["configuracion"] "Volver a Configuración"] | param "desde" (fromAddress m.url) == "configuracion"] ++ [inner me])
+          ([notice "bad" [strong [] [text (tell "Tu cuenta está suspendida.")], text (" " ++ s.statusNote)] | Just s <- [me.merchant], s.status == Suspended]
+            ++ [notice "warn" [strong [] [text (tell "Revisamos tu cuenta, y para aprobarla falta esto:")], text (" " ++ s.statusNote)] | Just s <- [me.merchant], s.status == Reviewing, s.statusNote /= ""]
+            ++ [notice "warn" [text (tell "Ambiente de prueba: los canjes no son de verdad, y las claves de acá no funcionan en producción.")] | me.test]
+            ++ [p [] [goes ["configuracion"] (tell "Volver a Configuración")] | param "desde" (fromAddress m.url) == "configuracion"] ++ [inner me])
       ]
     group name' items = [h2 [] [text name'] | name' /= ""] ++ [ul [] [li [] [link (at to) ([class_ "till-link" | to == ["canjear"]] ++ [aria "current" "page" | here to items]) [text t]] | (to, t) <- items]]
     -- the longest of them that the address begins with
@@ -281,14 +301,14 @@ look m = div []
     -- a product is under its kind
     there = case m.screen' of { Selling' s | u@(_ : _) <- Selling.under s -> u; Creating' s | Just k <- s.kind' -> Selling.kindPath (Just k); _ -> path' }
     groups env =
-      [ ("", [([], "Inicio")] ++ [(["canjear"], "Canjear") | may env Redeem])
-      , ("Catálogo", if may env SeeCatalog then [(Selling.kindPath (Just k), snd (kindNames k)) | k <- [Discount, GiftCard, Voucher], k `elem` env.seat.kinds] ++ [(["publicaciones"], "Publicaciones")] else [])
-      , ("Actividad", [(["canjes"], "Canjes")] ++ [(["ventas"], "Ventas") | may env SeeNumbers, env.seat.money] ++ [(["metricas"], "Métricas") | may env SeeNumbers] ++ [(["exportaciones"], "Exportaciones")] ++ [(["liquidaciones"], "Liquidaciones") | may env SeePayouts, env.seat.money])
-      , ("Mi comercio", [(to, t) | (to, t, True) <- business env]), ("Sistema", [(to, t) | (to, t, True) <- system env]) ]
+      [ ("", [([], tell "Inicio")] ++ [(["canjear"], tell "Canjear") | may env Redeem])
+      , (tell "Catálogo", if may env SeeCatalog then [(Selling.kindPath (Just k), snd (kindNames k)) | k <- [Discount, GiftCard, Voucher], k `elem` env.seat.kinds] ++ [(["publicaciones"], tell "Publicaciones")] else [])
+      , (tell "Actividad", [(["canjes"], tell "Canjes")] ++ [(["ventas"], tell "Ventas") | may env SeeNumbers, env.seat.money] ++ [(["metricas"], tell "Métricas") | may env SeeNumbers] ++ [(["exportaciones"], tell "Exportaciones")] ++ [(["liquidaciones"], tell "Liquidaciones") | may env SeePayouts, env.seat.money])
+      , (tell "Mi comercio", [(to, t) | (to, t, True) <- business env]), (tell "Sistema", [(to, t) | (to, t, True) <- system env]) ]
     inner me = case (m.screen', me.merchant) of
       (Platform' s, _) -> InPlatform <$> Platform.view s
       (Messages, _) -> help (case m.who of { Got (Just me) -> me.support; _ -> "" })
-      (Blank, _) -> p [role "status", class_ "waiting"] [text "Cargando…"]
+      (Blank, _) -> p [role "status", class_ "waiting"] [text (tell "Cargando…")]
       (s', Just seat) -> let env = Env {server = noServer, person = me, seat} in case s' of
          Home' s -> InHome <$> Home.view env s
          Till' s -> InTill <$> Till.view env s
@@ -308,6 +328,6 @@ look m = div []
          _ -> nowhere
       _ -> nowhere
     nowhere = case m.who of
-      Got (Just me) | me.closed /= "", Nothing <- me.merchant -> screen ("La cuenta de " ++ me.closed ++ " está de baja") [] [p [] [text "Ya no se puede entrar a este comercio. Lo que tenga para cobrar se paga igual. Si no sabés por qué, respondé el mail que te mandamos."]]
+      Got (Just me) | me.closed /= "", Nothing <- me.merchant -> screen (telling "La cuenta de {name} está de baja" [("name", As me.closed)]) [] [p [] [text (tell "Ya no se puede entrar a este comercio. Lo que tenga para cobrar se paga igual. Si no sabés por qué, respondé el mail que te mandamos.")]]
       _ -> missing
-    missing = screen "Esta página no está" [] [p [] [text "Puede que tu rol no la vea, o que la dirección haya cambiado."], goesAct [] "Ir al inicio"]
+    missing = screen (tell "Esta página no está") [] [p [] [text (tell "Puede que tu rol no la vea, o que la dirección haya cambiado.")], goesAct [] (tell "Ir al inicio")]

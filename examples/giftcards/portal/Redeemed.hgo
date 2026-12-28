@@ -6,6 +6,7 @@ import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust)
 import Domain
 import Look
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
@@ -38,30 +39,30 @@ update env msg m = case msg of
 
 view :: Env -> Model -> Html Msg
 view env m
-  | isJust m.one = screen "Canje" [goesAct ["canjes"] "Todos los canjes"] (once' m.this Again (\case
-    Nothing -> [empty' "Ese canje no está, o es de otra sucursal." []]
+  | isJust m.one = screen (tell "Canje") [goesAct ["canjes"] (tell "Todos los canjes")] (once' m.this Again (\case
+    Nothing -> [empty' (tell "Ese canje no está, o es de otra sucursal.") []]
     Just r ->
       [ div [class_ "ticket flat used"]
-        [ div [class_ "stub"] [p [class_ "stamp"] [span [] [text "Canjeado"], strong [] [text (rdm r.number)], span [] [text (dated r.at)]]]
-        , div [class_ "body"] [facts ([("Código", codeText r.code), ("Producto", text r.product), ("Valor", text r.offer)] ++ [("Se usó", text (cash r.currency r.amount)) | isJust r.amount] ++ [("Quedó", text (cash r.currency r.remaining)) | isJust r.remaining]
-          ++ [("Sucursal", text (if r.branch == "" then "Sin sucursal" else r.branch)), ("Lo canjeó", text r.who), ("Por", text (by r.medium)), ("Cuándo", text (dated r.at))]) ] ] ]))
-  | otherwise = screen "Canjes" [goesMain ["canjear"] "Canjear" | may env Redeem]
-      ([ nav [class_ "tabs", aria "label" "Qué ver"]
-           [link (at ["canjes"]) [aria "current" "page" | not m.reported] [text "Canjeados acá"], link (at ["canjes"] |> withParam "ver" "usos") [aria "current" "page" | m.reported] [text "Usos informados"]]
+        [ div [class_ "stub"] [p [class_ "stamp"] [span [] [text (tell "Canjeado")], strong [] [text (rdm r.number)], span [] [text (dated r.at)]]]
+        , div [class_ "body"] [facts ([(tell "Código", codeText r.code), (tell "Producto", text r.product), (tell "Valor", text (told r.offer))] ++ [(tell "Se usó", text (cash r.currency r.amount)) | isJust r.amount] ++ [(tell "Quedó", text (cash r.currency r.remaining)) | isJust r.remaining]
+          ++ [(tell "Sucursal", text (if r.branch == "" then tell "Sin sucursal" else r.branch)), (tell "Lo canjeó", text r.who), (tell "Por", text (by r.medium)), (tell "Cuándo", text (dated r.at))]) ] ] ]))
+  | otherwise = screen (tell "Canjes") [goesMain ["canjear"] (tell "Canjear") | may env Redeem]
+      ([ nav [class_ "tabs", aria "label" (tell "Qué ver")]
+           [link (at ["canjes"]) [aria "current" "page" | not m.reported] [text (tell "Canjeados acá")], link (at ["canjes"] |> withParam "ver" "usos") [aria "current" "page" | m.reported] [text (tell "Usos informados")]]
        , form [class_ "filters", onSubmit Look']
-           ([typed Wrote f "text" (if m.reported then "Código" else "Número del canje") "" [type_ "search", placeholder (if m.reported then "" else "RDM-0042")], typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"]]
-             ++ [chosen Wrote f "branch" "Sucursal" "" (("", "Todas") : [(show b.id, b.name) | b <- bs]) | bs@(_ : _ : _) <- [branchesOf env]]
-             ++ [chosen Wrote f "medium" "Medio" "" [("", "Todos"), ("Portal", "El portal"), ("API", "Tu sistema, por la API")] | not m.reported]
-             ++ [act Clean "Limpiar filtros" | filtered]) ]
+           ([typed Wrote f "text" (if m.reported then tell "Código" else tell "Número del canje") "" [type_ "search", placeholder (if m.reported then "" else "RDM-0042")], typed Wrote f "since" (tell "Desde") "" [type_ "date"], typed Wrote f "until" (tell "Hasta") "" [type_ "date"]]
+             ++ [chosen Wrote f "branch" (tell "Sucursal") "" (("", tell "Todas") : [(show b.id, b.name) | b <- bs]) | bs@(_ : _ : _) <- [branchesOf env]]
+             ++ [chosen Wrote f "medium" (tell "Medio") "" [("", tell "Todos"), (tell "Portal", tell "El portal"), ("API", tell "Tu sistema, por la API")] | not m.reported]
+             ++ [act Clean (tell "Limpiar filtros") | filtered]) ]
         ++ (if m.reported then once' m.reports Again (\l ->
-              if null l.rows then [empty' (if filtered then "No hay usos informados con esos filtros." else "Todavía no hay usos informados. Acá aparece lo que se usa en tu sistema o en tu tienda online.") []] else
-                [ grid ["Cuándo", "Código", "Producto", "Sucursal", "Quién lo informó"] [(r.code ++ r.at, [text (dated r.at), codeText r.code, text r.product, text r.branch, text r.origin]) | r <- l.rows]
+              if null l.rows then [empty' (if filtered then tell "No hay usos informados con esos filtros." else tell "Todavía no hay usos informados. Acá aparece lo que se usa en tu sistema o en tu tienda online.") []] else
+                [ grid [tell "Cuándo", tell "Código", tell "Producto", tell "Sucursal", tell "Quién lo informó"] [(r.code ++ r.at, [text (dated r.at), codeText r.code, text r.product, text r.branch, text (told r.origin)]) | r <- l.rows]
                 , pager 30 m.page' l.count To ])
             else once' m.list Again (\l ->
-              if null l.rows then [empty' (if not filtered then "Todavía no canjeaste ningún código." else "No hay canjes con esos filtros.") []] else
-                [ grid ["Número", "Cuándo", "Código", "Producto", "Usó", "Sucursal", "Quién"] [(show r.id, [goes ["canjes", show r.id] (rdm r.number), text (dated r.at), codeText r.code, text r.product, text (maybe r.offer (price r.currency) r.amount), text r.branch, text r.who]) | r <- l.rows]
+              if null l.rows then [empty' (if not filtered then tell "Todavía no canjeaste ningún código." else tell "No hay canjes con esos filtros.") []] else
+                [ grid [tell "Número", tell "Cuándo", tell "Código", tell "Producto", tell "Usó", tell "Sucursal", tell "Quién"] [(show r.id, [goes ["canjes", show r.id] (rdm r.number), text (dated r.at), codeText r.code, text r.product, text (maybe (told r.offer) (priced r.currency) r.amount), text r.branch, text r.who]) | r <- l.rows]
                 , pager 30 m.page' l.count To ])))
   where
     f = m.form
     filtered = any (\k -> f # k /= "") ["text", "since", "until", "branch", "medium"]
-    by = \case { "Portal" -> "El portal"; "API" -> "Tu sistema, por la API"; x -> x }
+    by = \case { "Portal" -> tell "El portal"; "API" -> tell "Tu sistema, por la API"; x -> x }

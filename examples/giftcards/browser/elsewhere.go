@@ -11,7 +11,9 @@ func Download(string)          {}
 func Remember(string, string)  {}
 func Remembered(string) string { return "" }
 func Forget()                  {}
+func Spoken(part int) string   { return []string{"es", ""}[part] }
 func Holding(bool)             {}
+func Reload()                  {}
 func Release(string)           {}
 
 func Hold(string) ([]string, error) { return nil, errors.New("this needs a browser") }

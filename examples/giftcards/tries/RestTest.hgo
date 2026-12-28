@@ -28,6 +28,7 @@ import Rest
 import Sales (fillPerson)
 import Schema
 import Test.QuickCheck
+import Words
 
 -- A key of who is in that seat, and how it is asked with.
 keyOf :: DB -> Seat -> IO String
@@ -62,7 +63,7 @@ mate :: DB -> Seat -> Role -> IO (Seat, Int)
 mate db s role = do
   mark <- token digits 10
   does db (invite trialSettings mark s (Member {id = 0, name = "Carla", email = mark ++ "@example.com", role, branches = [], waiting = True, you = False}))
-  user <- does db (accept "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
+  user <- does db (accept Es "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
   theirs <- seatOf db user
   let MembersId n = theirs.member
   pure (theirs, n)

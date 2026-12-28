@@ -3,7 +3,7 @@
 module Creation where
 
 import Access
-import Account (kindName)
+import Account (kindsWord)
 import Api
 import Catalog
 import Control.Monad
@@ -11,13 +11,14 @@ import Data.Json (toJson)
 import qualified Data.String as S
 import Domain
 import Lif.Sql
+import Lif.Words
 import Publications
 import Schema
 
 theProduct :: Seat -> Int -> Tx Wrong Product
 theProduct s n = productsOf s (Just n) >>= \case
   p : _ -> pure p
-  [] -> refuse (wrong "Ese producto no está")
+  [] -> refuse (wrong (say "Ese producto no está"))
 
 -- One that goes back to a step does not lose those that were done after it.
 keepStep :: Seat -> (Int, Creation) -> Tx Wrong ()
@@ -35,10 +36,10 @@ firstLot :: String -> Seat -> (Wanted, NewLot) -> Tx Wrong Int
 firstLot seed s (w, l) = do
   _ <- theProduct s l.product
   case w.used of
-    Online -> needs "shop" "Escribí la dirección de tu tienda, con https://" (S.isPrefixOf "https://" (S.strip w.shop) && S.length (S.strip w.shop) > 10)
+    Online -> needs "shop" (say "Escribí la dirección de tu tienda, con https://") (S.isPrefixOf "https://" (S.strip w.shop) && S.length (S.strip w.shop) > 10)
     _ -> do
       open <- select (do { b <- from branches; where_ (b.merchantId .== val s.merchant .&& isNull b.deletedAt .&& b.active); pure (col b.id) })
-      needs "used" "Para usarlo en tu local, necesitás al menos una sucursal activa" (open /= [])
+      needs "used" (say "Para usarlo en tu local, necesitás al menos una sucursal activa") (open /= [])
   _ <- update products (\x -> [x.wanted .= val (Just (toJson w))]) (\x -> x.id .== val (ProductsId l.product))
   createLot seed s l
 
@@ -47,7 +48,7 @@ firstLot seed s (w, l) = do
 offerIn :: Seat -> (Int, Offering) -> Tx Wrong ()
 offerIn s (n, to') = do
   p <- theProduct s n
-  needs "" "El alta de ese producto ya terminó" (p.status == Draft)
+  needs "" (say "El alta de ese producto ya terminó") (p.status == Draft)
   let was = case p.publication of { Just x | x.joined -> Just x.id; _ -> Nothing }
       joining k = () <$ update products (\x -> [x.joins .= val k]) (\x -> x.id .== val (ProductsId n))
   joining Nothing
@@ -72,8 +73,8 @@ offerIn s (n, to') = do
         when (was /= Just k) (() <$ savePub s (SavePub {id = k, name = there.given, short = there.short, long = there.long, products = map (.id) there.products ++ [n]}))
         setStep s (n, AtTerms)
        else do
-         needs "publication" "Esa publicación está dada de baja" (there.status /= PubClosed)
-         needs "publication" ("Esa publicación es de " ++ S.toLower (kindName there.kind) ++ " en " ++ there.currency) (there.kind == kindOf p.offer && there.currency == p.currency)
+         needs "publication" (say "Esa publicación está dada de baja") (there.status /= PubClosed)
+         needs "publication" (saying "Esa publicación es de {kinds} en {currency}" [("kinds", kindsWord there.kind), ("currency", As there.currency)]) (there.kind == kindOf p.offer && there.currency == p.currency)
          joining (Just (PublicationsId k))
          setStep s (n, AtSummary)
   where
@@ -89,7 +90,7 @@ offerIn s (n, to') = do
 joinPub :: Seat -> Int -> Tx Wrong ()
 joinPub s n = do
   p <- theProduct s n
-  needs "" "Activá antes el producto" (p.status /= Draft)
+  needs "" (say "Activá antes el producto") (p.status /= Draft)
   case p.publication of
     Just x | not x.joined -> do
       there <- mineIs s x.id

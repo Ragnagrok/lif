@@ -1,102 +1,62 @@
--- What the API says, in three languages.
-module Words (Lang (..), Said (..), langOf, sayIn, refusalIn, refusalText, general) where
+-- The languages of the example, and who has which. Its texts are in Spanish in the
+-- code, and en.txt and pt.txt have them in the other two.
+module Words (Lang (..), langs, nameOf, langNamed, langOf, catalogueOf, inLang, general) where
 
-import Api (Refusal (..))
 import qualified Data.String as S
+import Lif.Words
 
-data Lang = Es | En | Pt
+foreign import go embed "en.txt" english :: String
+foreign import go embed "pt.txt" portuguese :: String
+
+data Lang = Es | Pt | En
   deriving (Eq, Show)
 
--- The same in Spanish, in English and in Portuguese.
-data Said = Said String String String
+-- As they are called in an address, a header and in the table of the users.
+langs :: [(String, Lang)]
+langs = [("es", Es), ("pt", Pt), ("en", En)]
 
-sayIn :: Lang -> Said -> String
-sayIn lang (Said es en pt) = case lang of
-  Es -> es
-  En -> en
-  Pt -> pt
+nameOf :: Lang -> String
+nameOf l = fst (fromMaybe ("es", Es) (find ((== l) . snd) langs))
 
--- The first that it asks for and there is.
-langOf :: String -> Lang
-langOf header = case [l | part <- S.splitOn "," header, Just l <- [lookup (S.toLower (S.take 2 (S.strip part))) [("es", Es), ("en", En), ("pt", Pt)]]] of
-  l : _ -> l
-  [] -> Es
+langNamed :: String -> Lang
+langNamed name = fromMaybe Es (lookup name langs)
 
-refusalIn :: Lang -> Refusal -> String
-refusalIn lang r = case lang of
-  Es -> refusalText r
-  En -> fst (both r)
-  Pt -> snd (both r)
+-- The first that a header asks for and there is.
+langOf :: String -> Maybe Lang
+langOf header = head [l | part <- S.splitOn "," header, Just l <- [lookup (S.toLower (S.take 2 (S.strip part))) langs]]
 
-refusalText :: Refusal -> String
-refusalText = \case
-  NotFound -> "No encontramos ese código. Revisá que esté bien escrito."
-  OtherMerchant -> "Este código es de otro comercio y no se puede canjear acá."
-  OtherOfYours store -> "Este código es de " ++ store ++ ", otro comercio en el que tenés acceso. Cambiá de comercio para canjearlo."
-  AlreadyUsed _ -> "Este código ya se canjeó."
-  AlreadyReported -> "Este código ya se informó como usado."
-  Expired _ -> "Este código está vencido."
-  NotSold -> "Este código todavía no se vendió, así que no se puede canjear."
-  NotHere -> "Este código se canjea en tu sistema (tu caja o tu tienda online). Canjealo ahí."
-  ForAll' -> "Es un código para todos: no se canjea acá. Se usa en tu caja o tu tienda online."
-  WrongBranch -> "Este producto no se canjea en la sucursal elegida."
-  BranchNeeded -> "Elegí en qué sucursal estás para poder canjear."
-  NotYourBranch -> "No podés canjear en esta sucursal. Hablá con un encargado."
-  TooMuch _ -> "El monto supera el saldo que le queda a la gift card. Validá el código de nuevo para ver el saldo actual."
-  NoParts -> "Se usa de una sola vez: no se puede canjear una parte. Si el cliente lo usa, se cobra todo el saldo."
-  DataMissing -> "Faltan los datos de quien usa el código. La persona tiene que completarlos donde lo recibió. Hasta entonces no se puede canjear."
-  DataGone -> "Los datos de este código ya se borraron. La persona tiene que volver a completarlos donde lo recibió. Hasta entonces no se puede canjear."
-  NotVerified -> "La verificación del documento venció o ya se usó en otro canje. Verificá el documento de nuevo."
-  NotAsked -> "Este código no pide documento: canjealo sin verificar."
-  Locked at _ -> "El documento no coincidió varias veces seguidas. La verificación de este código queda bloqueada. Podés volver a intentar a las " ++ at ++ "."
-  NotAllowed -> "Tu rol no puede canjear. Hablá con el Administrador de tu comercio."
-  Repeated -> "Ese pedido ya se usó para otra cosa."
-  Twice -> "El mismo código está más arriba en la lista. Cuenta una sola vez."
-  AskedElsewhere -> "Pide verificar el documento: canjealo de a uno."
+-- What a page needs to say all in a language that is not that of the code.
+catalogueOf :: Lang -> String
+catalogueOf = \case
+  Es -> ""
+  En -> english
+  Pt -> portuguese
 
--- Of so many seconds, those that begin too.
-minutes :: Int -> String
-minutes n = show (quot (n + 59) 60)
+inLang :: Lang -> Say -> String
+inLang = \case
+  Es -> inWords spanish
+  En -> inWords inEnglish
+  Pt -> inWords inPortuguese
 
-both :: Refusal -> (String, String)
-both = \case
-  NotFound -> ("We could not find that code. Check how it is written.", "Não encontramos esse código. Verifique se está bem escrito.")
-  OtherMerchant -> ("This code belongs to another merchant and cannot be redeemed here.", "Este código é de outro estabelecimento e não pode ser usado aqui.")
-  OtherOfYours store -> ("This code belongs to " ++ store ++ ", another merchant you have access to. Switch to it to redeem the code.", "Este código é de " ++ store ++ ", outro estabelecimento ao qual você tem acesso. Troque de estabelecimento para usá-lo.")
-  AlreadyUsed _ -> ("This code has already been redeemed.", "Este código já foi usado.")
-  AlreadyReported -> ("This code was already reported as used.", "O uso deste código já foi informado.")
-  Expired _ -> ("This code has expired.", "Este código está vencido.")
-  NotSold -> ("This code has not been sold yet, so it cannot be redeemed.", "Este código ainda não foi vendido, então não pode ser usado.")
-  NotHere -> ("This code is redeemed in your own system (your till or your online shop). Redeem it there.", "Este código é usado no seu sistema (seu caixa ou sua loja online). Use-o lá.")
-  ForAll' -> ("This is one code for everyone: it is not redeemed here, but in your till or your online shop.", "É um código para todos: não é usado aqui, e sim no seu caixa ou na sua loja online.")
-  WrongBranch -> ("This product is not redeemed at the chosen branch.", "Este produto não é usado na filial escolhida.")
-  BranchNeeded -> ("Choose which branch you are at to redeem.", "Escolha em qual filial você está para poder usar.")
-  NotYourBranch -> ("You cannot redeem at this branch. Talk to a manager.", "Você não pode usar códigos nesta filial. Fale com um gerente.")
-  TooMuch _ -> ("The amount is more than what the gift card has left. Validate the code again to see its balance.", "O valor é maior que o saldo do gift card. Valide o código de novo para ver o saldo.")
-  NoParts -> ("It is used all at once: a part of it cannot be redeemed.", "É usado de uma só vez: não é possível usar só uma parte.")
-  DataMissing -> ("The details of the person using the code are missing. They have to fill them in where they got it.", "Faltam os dados de quem usa o código. A pessoa precisa preenchê-los onde o recebeu.")
-  DataGone -> ("The details of the person using the code were already deleted. They have to fill them in again where they got it.", "Os dados de quem usa o código já foram apagados. A pessoa precisa preenchê-los de novo onde o recebeu.")
-  NotVerified -> ("The document check has expired or was used for another redemption. Verify the document again.", "A verificação do documento venceu ou já foi usada. Verifique o documento de novo.")
-  NotAsked -> ("This code does not ask for a document: redeem it directly.", "Este código não pede documento: use-o diretamente.")
-  Locked _ n -> ("The document did not match several times in a row. Try again in " ++ minutes n ++ " minutes.", "O documento não coincidiu várias vezes seguidas. Tente de novo em " ++ minutes n ++ " minutos.")
-  NotAllowed -> ("Your role cannot redeem codes. Talk to your merchant's administrator.", "Seu perfil não pode usar códigos. Fale com o administrador.")
-  Repeated -> ("That request was already used for something else.", "Esse pedido já foi usado para outra coisa.")
-  Twice -> ("The same code is further up in the list. It counts once.", "O mesmo código está mais acima na lista. Conta uma só vez.")
-  AskedElsewhere -> ("It asks for a document: redeem it on its own.", "Pede documento: use-o individualmente.")
+spanish, inEnglish, inPortuguese :: Words
+spanish = wordsFrom "es" ""
+inEnglish = wordsFrom "en" english
+inPortuguese = wordsFrom "pt" portuguese
 
-general :: Lang -> String -> String
-general lang code = case lookup code texts of
-  Just (es, en, pt) -> case lang of { Es -> es; En -> en; Pt -> pt }
-  Nothing -> code
+-- What the API says of each code of its own.
+general :: String -> Say
+general code = case lookup code texts of
+  Just t -> t
+  Nothing -> As code
   where
     texts =
-      [ ("UNAUTHENTICATED", ("Falta la clave o no es válida.", "The key is missing or not valid.", "A chave está faltando ou não é válida."))
-      , ("API_KEY_OWNER_INACTIVE", ("Quien creó la clave ya no tiene acceso a tu comercio. Renovala desde el portal, o creá otra.", "Whoever created the key has no access to your merchant any more. Renew it in the portal, or create another.", "Quem criou a chave não tem mais acesso ao seu estabelecimento. Renove-a no portal, ou crie outra."))
-      , ("CONFIRMATION_REQUIRED", ("Hay algo para revisar antes de hacerlo.", "There is something to check before doing it.", "Há algo para verificar antes de fazer isso."))
-      , ("ACCOUNT_CLOSED", ("La cuenta del comercio está dada de baja.", "The merchant's account is closed.", "A conta do estabelecimento foi encerrada."))
-      , ("FORBIDDEN", ("El rol de quien creó la clave no puede hacer eso.", "The role of whoever created the key cannot do that.", "O perfil de quem criou a chave não pode fazer isso."))
-      , ("API_KEY_SCOPE_MISSING", ("La clave no tiene el permiso que hace falta.", "The key lacks the needed permission.", "A chave não tem a permissão necessária."))
-      , ("API_KEY_SESSION_REQUIRED", ("Eso se hace sólo desde el portal.", "That can only be done in the portal.", "Isso só pode ser feito no portal."))
-      , ("NOT_FOUND", ("No existe lo que pediste.", "What you asked for does not exist.", "O que você pediu não existe."))
-      , ("VALIDATION_FAILED", ("Hay datos que faltan o no son válidos. Revisá los campos marcados.", "Some data is missing or not valid. Check the marked fields.", "Há dados que faltam ou não são válidos. Verifique os campos marcados."))
-      , ("TOO_MANY_REQUESTS", ("Hiciste demasiados pedidos seguidos. Esperá un rato y probá de nuevo.", "Too many requests. Wait a moment.", "Pedidos demais. Espere um momento.")) ]
+      [ ("UNAUTHENTICATED", say "Falta la clave o no es válida.")
+      , ("API_KEY_OWNER_INACTIVE", say "Quien creó la clave ya no tiene acceso a tu comercio. Renovala desde el portal, o creá otra.")
+      , ("CONFIRMATION_REQUIRED", say "Hay algo para revisar antes de hacerlo.")
+      , ("ACCOUNT_CLOSED", say "La cuenta del comercio está dada de baja.")
+      , ("FORBIDDEN", say "El rol de quien creó la clave no puede hacer eso.")
+      , ("API_KEY_SCOPE_MISSING", say "La clave no tiene el permiso que hace falta.")
+      , ("API_KEY_SESSION_REQUIRED", say "Eso se hace sólo desde el portal.")
+      , ("NOT_FOUND", say "No existe lo que pediste.")
+      , ("VALIDATION_FAILED", say "Hay datos que faltan o no son válidos. Revisá los campos marcados.")
+      , ("TOO_MANY_REQUESTS", say "Hiciste demasiados pedidos seguidos. Esperá un rato y probá de nuevo.") ]

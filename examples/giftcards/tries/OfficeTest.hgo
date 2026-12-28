@@ -26,6 +26,7 @@ import Publications (itemsOf)
 import Rest (Owner (..), owner)
 import Schema
 import Test.QuickCheck
+import Words
 
 fixed :: Offer
 fixed = Card (Fixed (units 500)) Many
@@ -35,7 +36,7 @@ mate :: DB -> Seat -> Role -> [Int] -> IO (Seat, Int)
 mate db s role branches = do
   mark <- token digits 10
   does db (invite set mark s (Member {id = 0, name = "Carla", email = mark ++ "@example.com", role, branches, waiting = True, you = False}))
-  user <- does db (accept "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
+  user <- does db (accept Es "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
   theirs <- seatOf db user
   let MembersId n = theirs.member
   pure (theirs, n)
@@ -71,7 +72,7 @@ whoOnlyWorkedThereIsNotEverywhere = onDatabase migrations $ \db -> do
   then' <- seatOf db carla.user
   yes <- transaction db (tryCode then' (Try {code = "NONE", branch = Just two}))
   told <- take 1 . map (.what) . (.rows) <$> always db (events s 0)
-  pure (conjoin [either Just (const Nothing) no === Just NotYourBranch, either Just (const Nothing) yes === Just NotFound, told === ["Puso a Carla en Pocitos"]])
+  pure (conjoin [either Just (const Nothing) no === Just NotYourBranch, either Just (const Nothing) yes === Just NotFound, map es told === ["Puso a Carla en Pocitos"]])
 
 -- And a phone that was there before stays as it is while the rest changes.
 aBranchHasAMobile :: Property
@@ -97,7 +98,7 @@ whatIsDoneToABranchIsKept = onDatabase migrations $ \db -> do
   does db (deleteBranch s b.id)
   told <- take 4 . map (.what) . (.rows) <$> always db (events s 0)
   other <- transaction db (saveBranch s b)
-  pure (conjoin [told === ["Eliminó la sucursal Centro", "Cambió la sucursal Centro", "Activó la sucursal Centro", "Desactivó la sucursal Centro"], why other === "Esa sucursal no está"])
+  pure (conjoin [map es told === ["Eliminó la sucursal Centro", "Cambió la sucursal Centro", "Activó la sucursal Centro", "Desactivó la sucursal Centro"], why other === "Esa sucursal no está"])
 
 aKeyThatEndedLetsNobodyIn :: Property
 aKeyThatEndedLetsNobodyIn = onDatabase migrations $ \db -> do
@@ -115,7 +116,7 @@ aKeyThatEndedLetsNobodyIn = onDatabase migrations $ \db -> do
   where keysLeftOf db s = always db (whoIs "Portal" s.user Nothing) >>= \w -> maybe (pure Nothing) (\x -> fmap (.keysLeft) . (.merchant) <$> always db (me trialSettings x)) w
 
 lets :: DB -> String -> IO Bool
-lets db key = (\case { Owner {} -> True; _ -> False }) <$> always db (owner key)
+lets db key = (\case { Owner {} -> True; _ -> False }) <$> always db (owner Es key)
 
 -- A key does what its owner may today, and goes with them.
 theirRolesOfToday :: Property
@@ -124,7 +125,7 @@ theirRolesOfToday = onDatabase migrations $ \db -> do
   always db (() <$ update merchants (\m -> [m.keysOn .= val True]) (\m -> m.id .== val s.merchant))
   (carla, n) <- mate db s Admin []
   key <- does db (createKey trialSettings "abcdefghijklmnopqrstuvwxyz" carla "Caja")
-  let role = always db (owner key) >>= \o -> pure (case o of { Owner _ _ seat -> Just seat.role; _ -> Nothing })
+  let role = always db (owner Es key) >>= \o -> pure (case o of { Owner _ _ seat -> Just seat.role; _ -> Nothing })
   first <- role
   does db (setRole s (n, Viewer))
   second <- role

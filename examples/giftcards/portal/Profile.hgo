@@ -11,10 +11,12 @@ import qualified Data.String as S
 import Domain
 import Entering (vats)
 import Inviting
+import Lif.Words
 import Look
 import qualified Office
 import Phone
 import qualified Photos
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
@@ -84,7 +86,7 @@ onlyDiscounts env = env.seat.kinds == [Discount]
 
 stepWord, stepName :: Step -> String
 stepWord = \case { Taxes -> "fiscales"; Brand -> "marca"; Reach -> "contacto"; Places -> "sucursales"; People -> "contactos"; Summary -> "resumen" }
-stepName = \case { Taxes -> "Datos fiscales"; Brand -> "Tu marca"; Reach -> "Contacto"; Places -> "Sucursales"; People -> "Contactos"; Summary -> "Resumen" }
+stepName = \case { Taxes -> tell "Datos fiscales"; Brand -> tell "Tu marca"; Reach -> tell "Contacto"; Places -> tell "Sucursales"; People -> tell "Contactos"; Summary -> tell "Resumen" }
 
 stepAt :: Step -> Url
 stepAt s = at ["perfil", "pasos", stepWord s]
@@ -92,18 +94,18 @@ stepAt s = at ["perfil", "pasos", stepWord s]
 -- What each step lacks of what is needed: a branch and a person to talk to can wait.
 lacking :: Env -> Profile -> Step -> [String]
 lacking env p' s = case s of
-  Taxes -> [t | (t, "") <- [("Razón social", p'.legalName), (tax env, p'.taxId)]] ++ [w | p'.taxId /= "", Just w <- [wrongTax env.seat.country p'.taxId]] ++ ["Domicilio fiscal" | pays env, p'.address == "" || p'.city == ""] ++ ["Condición frente al IVA" | pays env, env.seat.country == "AR", isNothing p'.vat]
-  Brand -> [t | (t, "") <- [("Rubro", p'.category), ("Descripción", p'.description)]] ++ ["Logo" | isNothing p'.logo]
-  Reach -> [t | (t, "") <- [("Mail de contacto", p'.email), ("Celular de contacto", p'.phone)]]
-  Places -> ["Todavía no cargaste ninguna" | null [b | b <- env.seat.branches, b.active]]
-  People -> ["Sumá al menos un contacto Comercial" | null [c | c <- p'.contacts, S.isInfixOf "Comercial" c.about]]
+  Taxes -> [t | (t, "") <- [(tell "Razón social", p'.legalName), (tax env, p'.taxId)]] ++ [w | p'.taxId /= "", Just w <- [told <$> wrongTax env.seat.country p'.taxId]] ++ [(tell "Domicilio fiscal") | pays env, p'.address == "" || p'.city == ""] ++ [(tell "Condición frente al IVA") | pays env, env.seat.country == "AR", isNothing p'.vat]
+  Brand -> [t | (t, "") <- [(tell "Rubro", p'.category), (tell "Descripción", p'.description)]] ++ [(tell "Logo") | isNothing p'.logo]
+  Reach -> [t | (t, "") <- [(tell "Mail de contacto", p'.email), (tell "Celular de contacto", p'.phone)]]
+  Places -> [(tell "Todavía no cargaste ninguna") | null [b | b <- env.seat.branches, b.active]]
+  People -> [(tell "Sumá al menos un contacto Comercial") | null [c | c <- p'.contacts, "Comercial" `elem` S.splitOn ", " c.about]]
   Summary -> []
 
 pays :: Env -> Bool
 pays env = any paid env.seat.kinds
 
 tax :: Env -> String
-tax env = maybe "Identificación fiscal" (.tax) (country env.seat.country)
+tax env = maybe (tell "Identificación fiscal") (tell . (.tax)) (country env.seat.country)
 
 -- Of a form in a page that has another with fields of the same names: its own are called
 -- after it, so that a label is of one field alone.
@@ -131,13 +133,13 @@ update env msg m = case msg of
                     | otherwise -> (m {profile = Got p'}, [], Quiet)
   Profile' l -> (m {profile = l}, [], Quiet)
   Save after | m.form.sending -> (m, [], Quiet)
-             | Photos.going m.logo -> (m {problem = "Terminá de recortar el logo, o cancelalo"}, [focus "logo"], Quiet)
+             | Photos.going m.logo -> (m {problem = tell "Terminá de recortar el logo, o cancelalo"}, [focus "logo"], Quiet)
              | after /= Leaves, w : _ <- asked' -> let f' = f {wrong = Just w} in (m {form = f'}, toWrong f', Quiet)
              | Got p' <- m.profile, touched -> (m {form = sent f, after, problem = ""}, [ask env.server portal.saveProfile (on' f "sure" || m.taken == Just (f # "taxId"), fromForm f p') Saved], Quiet)
              | otherwise -> onwards m {after}
   Saved r -> case answered r f of
-    Right () | m.after == Remain -> (m {form = f {sending = False}, saved = f {sending = False}}, load env m, Anew "Guardado")
-             | otherwise -> case onwards m {saved = f} of (m', cs, _) -> (m', cs, Anew "Guardado")
+    Right () | m.after == Remain -> (m {form = f {sending = False}, saved = f {sending = False}}, load env m, Anew (tell "Guardado"))
+             | otherwise -> case onwards m {saved = f} of (m', cs, _) -> (m', cs, Anew (tell "Guardado"))
     Left f' -> (m {form = f'}, toWrong f', Quiet)
   Skip -> onwards m {saved = f, after = Next}
   InLogo x ->
@@ -149,20 +151,20 @@ update env msg m = case msg of
   SaveContact | Just n <- m.contact ->
     (m {person = sent m.person}, [ask env.server portal.saveContact (Contact {id = n, name = m.person # "contact-name", email = m.person # "contact-email", phone = phoneOf m.person "contact-phone", about = S.intercalate ", " [r | (i, r) <- zip [0 :: Int ..] contactRoles, i `elem` several m.person "contact-about"]}) ContactSaved], Quiet)
   ContactSaved r -> case answeredIn "contact-" r m.person of
-    Right () -> (m {contact = Nothing, person = blank}, load env m, Say "Guardado")
+    Right () -> (m {contact = Nothing, person = blank}, load env m, Toast (tell "Guardado"))
     Left f' -> (m {person = f'}, toWrong f', Quiet)
   Dropping n -> (m {dropping = n, problem = ""}, [], Quiet)
-  DropContact n -> (m {dropping = Nothing}, [ask env.server portal.deleteContact n (Changed "Contacto borrado")], Quiet)
+  DropContact n -> (m {dropping = Nothing}, [ask env.server portal.deleteContact n (Changed (tell "Contacto borrado"))], Quiet)
   OpenKind k -> (m {kind = k, problem = "", asks = case m.profile of { Got p' -> formOf [("kind-address", p'.address), ("kind-city", p'.city), ("kind-province", p'.province), ("kind-postal", p'.postal), ("kind-vat", maybe "" show p'.vat)]; _ -> blank }}, [focus "kind-asks" | isJust k], Quiet)
   WroteKind k v -> (m {asks = wrote k v m.asks}, [], Quiet)
-  Change c -> (m {asks = sent m.asks}, [ask env.server portal.setKind c (Changed (case c of { Sell k _ _ -> snd (kindNames k) ++ ": ya podés crear el primero"; EraseDrafts _ -> "Borradores borrados"; SellNoMore k _ -> "Dejaste de vender " ++ S.toLower (snd (kindNames k)) }))], Quiet)
+  Change c -> (m {asks = sent m.asks}, [ask env.server portal.setKind c (Changed (case c of { Sell k _ _ -> telling "{kinds}: ya podés crear el primero" [("kinds", As (snd (kindNames k)))]; EraseDrafts _ -> tell "Borradores borrados"; SellNoMore k _ -> telling "Dejaste de vender {kinds}" [("kinds", As (manyOf k))] }))], Quiet)
   Changed said r -> case answeredIn "kind-" r m.asks of
     -- with its drafts gone, what is left of that kind is still to be told
-    Right () -> let still = said == "Borradores borrados" in (m {kind = if still then m.kind else Nothing, asks = if still then m.asks {sending = False} else blank, problem = ""}, load env m, Anew said)
+    Right () -> let still = said == tell "Borradores borrados" in (m {kind = if still then m.kind else Nothing, asks = if still then m.asks {sending = False} else blank, problem = ""}, load env m, Anew said)
     Left f' | isJust m.kind -> (m {asks = f'}, toWrong f', Quiet)
-            | otherwise -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+            | otherwise -> (m {problem = maybe "" (told . (.why)) f'.wrong}, [], Quiet)
   Copy t -> (m, [perform (Copied <$> copy t)], Quiet)
-  Copied r -> either (\_ -> (m {problem = "No pudimos copiarlo: seleccionalo y copialo a mano"}, [], Quiet)) (\_ -> (m, [], Say "Copiado")) r
+  Copied r -> either (\_ -> (m {problem = tell "No pudimos copiarlo: seleccionalo y copialo a mano"}, [], Quiet)) (\_ -> (m, [], Toast (tell "Copiado"))) r
   _ -> (m, [], Quiet)
   where
     f = m.form
@@ -178,8 +180,8 @@ update env msg m = case msg of
     -- what a step does not let go on without
     asked' = case m.which of
       Whole -> []
-      _ -> [Wrong {field = k, why = fromMaybe "Falta este dato" (lookup k missing')} | k <- fields, S.strip (f # k) == "", k /= "email" && k /= "phone" || m.which /= Single || m.saved # k == ""]
-    missing' = [("legalName", "Falta la razón social"), ("taxId", "Falta el " ++ tax env), ("address", "Falta la calle y el número"), ("city", "Falta la ciudad"), ("vat", "Elegí tu condición frente al IVA"), ("name", "Falta el nombre comercial"), ("category", "Elegí tu rubro"), ("description", "Escribí una descripción"), ("email", "Falta el mail"), ("phone", "Falta el celular")]
+      _ -> [Wrong {field = k, why = fromMaybe (say "Falta este dato") (lookup k missing')} | k <- fields, S.strip (f # k) == "", k /= "email" && k /= "phone" || m.which /= Single || m.saved # k == ""]
+    missing' = [("legalName", say "Falta la razón social"), ("taxId", saying "Falta el {number}" [("number", As (tax env))]), ("address", say "Falta la calle y el número"), ("city", say "Falta la ciudad"), ("vat", say "Elegí tu condición frente al IVA"), ("name", say "Falta el nombre comercial"), ("category", say "Elegí tu rubro"), ("description", say "Escribí una descripción"), ("email", say "Falta el mail"), ("phone", say "Falta el celular")]
     onwards m' = (m', [goTo to], Quiet)
       where to = case (m'.after, m'.which) of
               (Next, Single) -> at ["catalogo", "nuevo"] |> withParam "tipo" (show Discount)
@@ -199,25 +201,25 @@ fromForm f p' = p' {name = f # "name", legalName = f # "legalName", taxId = f # 
 
 view :: Env -> Model -> Html Msg
 view env m = case m.which of
-  Whole -> screen "Perfil del comercio" ([goesAct ["perfil", "pasos"] "Completar paso a paso" | Got h <- [m.home], h.missing /= [], edits] ++ [goesAct ["banco"] "Datos bancarios" | env.seat.money, may env SeeBank])
+  Whole -> screen (tell "Perfil del comercio") ([goesAct ["perfil", "pasos"] (tell "Completar paso a paso") | Got h <- [m.home], h.missing /= [], edits] ++ [goesAct ["banco"] (tell "Datos bancarios") | env.seat.money, may env SeeBank])
     (trouble : once' m.profile Again (\p' ->
-      [ section [] ([h2 [] [text "Información"], status p'] ++ (if edits then [whole p'] else [readOnly p']))
+      [ section [] ([h2 [] [text (tell "Información")], status p'] ++ (if edits then [whole p'] else [readOnly p']))
       , sells p'
-      , section [] (h2 [] [text "Contactos"] : contacts p')
+      , section [] (h2 [] [text (tell "Contactos")] : contacts p')
       , inviting env Copy (case m.home of { Got h -> h.invited; _ -> 0 }) ]))
-  Single -> screen (if m.welcome then "¡Tu cuenta está lista!" else "Tu comercio") [] (trouble : once' m.profile Again (\p' ->
-    [ p [class_ "lead"] [text "Contanos de tu comercio. Con estos datos, tu logo y tu mail confirmado, tu cuenta se aprueba sola."]
+  Single -> screen (if m.welcome then tell "¡Tu cuenta está lista!" else tell "Tu comercio") [] (trouble : once' m.profile Again (\p' ->
+    [ p [class_ "lead"] [text (tell "Contanos de tu comercio. Con estos datos, tu logo y tu mail confirmado, tu cuenta se aprueba sola.")]
     , form [onSubmit (Save Next), novalidate True]
         (taxes ++ [category, description] ++ [mail | m.saved # "email" == ""] ++ [phone | m.saved # "phone" == ""]
-          ++ [p [class_ "hint"] [text "El logo lo subís después, junto con las fotos de tu descuento."], ending f "Guardar y crear mi descuento" [act (Save Leaves) "Guardar y salir"]]) ]))
-  Guided -> screen "Los datos de tu comercio" [] (once' m.profile Again (const []))
-  At s -> screen (if m.welcome then "¡Tu cuenta está lista!" else "Los datos de tu comercio") [] (trouble : once' m.profile Again (\p' ->
-    [p [class_ "lead"] [text "Cargá los datos de tu comercio, paso a paso. Cada paso se guarda al seguir, y lo que lleva * es lo que necesitamos para aprobarte."] | m.welcome || s == Taxes]
+          ++ [p [class_ "hint"] [text (tell "El logo lo subís después, junto con las fotos de tu descuento.")], ending f (tell "Guardar y crear mi descuento") [act (Save Leaves) (tell "Guardar y salir")]]) ]))
+  Guided -> screen (tell "Los datos de tu comercio") [] (once' m.profile Again (const []))
+  At s -> screen (if m.welcome then tell "¡Tu cuenta está lista!" else tell "Los datos de tu comercio") [] (trouble : once' m.profile Again (\p' ->
+    [p [class_ "lead"] [text (tell "Cargá los datos de tu comercio, paso a paso. Cada paso se guarda al seguir, y lo que lleva * es lo que necesitamos para aprobarte.")] | m.welcome || s == Taxes]
       ++ [stages p' s] ++ (case s of
         Taxes -> stepForm s p' taxes
         Brand -> stepForm s p' ([name'] ++ [category, description, Photos.viewLogo True (may env EditMerchant) p'.name p'.logo m.logo |> fmap InLogo, landsField])
-        Reach -> stepForm s p' ([p [] [text "Para hablar con vos, y para que te encuentren."], mail, phone] ++ nets)
-        Places -> maybe [] (\o -> [p [] [text "Tus locales, con su lugar en el mapa. Si vendés sólo por tu web, seguí de largo."], div [class_ "apart"] (map (fmap InPlaces) (Office.placesPart env o))]) m.places ++ [passing s p']
+        Reach -> stepForm s p' ([p [] [text (tell "Para hablar con vos, y para que te encuentren.")], mail, phone] ++ nets)
+        Places -> maybe [] (\o -> [p [] [text (tell "Tus locales, con su lugar en el mapa. Si vendés sólo por tu web, seguí de largo.")], div [class_ "apart"] (map (fmap InPlaces) (Office.placesPart env o))]) m.places ++ [passing s p']
         People -> contacts p' ++ [passing s p']
         Summary -> summary p')))
   where
@@ -227,131 +229,135 @@ view env m = case m.which of
     needed what = what ++ (if m.which == Whole then "" else " *")
     trouble = div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]
 
-    stages p' now = ol [class_ "stages", aria "label" "Pasos"]
+    stages p' now = ol [class_ "stages", aria "label" (tell "Pasos")]
       [li (class_ (if lacking env p' s == [] && s /= Summary then "done" else "") : [aria "current" "step" | s == now]) [if s == now then span [] [text (stepName s)] else link (stepAt s) [] [text (stepName s)]] | s <- [minBound .. maxBound]]
 
-    stepForm s p' fields = if edits then [form [onSubmit (Save Next), novalidate True] (fields ++ [ending f "Guardar y seguir" (skip s p' ++ [act (Save Leaves) "Guardar y salir"] ++ before s)])] else [readOnly p', passing s p']
-    skip s p' = [act Skip "Lo hago después" | lacking env p' s /= []]
-    before s = [link (stepAt b) [class_ "button plain"] [text "Anterior"] | Just b <- [pred s]]
+    stepForm s p' fields = if edits then [form [onSubmit (Save Next), novalidate True] (fields ++ [ending f (tell "Guardar y seguir") (skip s p' ++ [act (Save Leaves) (tell "Guardar y salir")] ++ before s)])] else [readOnly p', passing s p']
+    skip s p' = [act Skip (tell "Lo hago después") | lacking env p' s /= []]
+    before s = [link (stepAt b) [class_ "button plain"] [text (tell "Anterior")] | Just b <- [pred s]]
     -- what is saved as soon as it is loaded has nothing else to save
-    passing s p' = div [class_ "row"] ([link (stepAt (fromMaybe Summary (succ s))) [class_ "button main"] [text (if lacking env p' s == [] then "Seguir" else "Lo hago después")], link (at (if env.seat.status == Approved then ["perfil"] else [])) [class_ "button"] [text "Salir"]] ++ before s)
+    passing s p' = div [class_ "row"] ([link (stepAt (fromMaybe Summary (succ s))) [class_ "button main"] [text (if lacking env p' s == [] then tell "Seguir" else tell "Lo hago después")], link (at (if env.seat.status == Approved then ["perfil"] else [])) [class_ "button"] [text (tell "Salir")]] ++ before s)
 
     taxes = legal ++ (if pays env then place ++ [vat | env.seat.country == "AR"] else [])
     legal =
-      [ t "legalName" (needed "Razón social") (keptAs (legalForm (f # "legalName")) (f # "legalName")) []
+      [ t "legalName" (needed (tell "Razón social")) (keptAs (legalForm (f # "legalName")) (f # "legalName")) []
       , div [] (t "taxId" (needed (tax env)) numberHint []
-          : [notice "warn" [strong [] [text ("Ya hay una cuenta con este " ++ tax env)], p [] [text "Revisá que esté bien escrito. Si esa cuenta es tuya, ", a [href ("mailto:" ++ env.person.support)] [text "escribinos"], text ". Igual podés seguir."]] | m.taken == Just (f # "taxId")]) ]
+          : [notice "warn" [strong [] [text (telling "Ya hay una cuenta con este {number}" [("number", As (tax env))])], p [] (weave "Revisá que esté bien escrito. Si esa cuenta es tuya, {write}. Igual podés seguir." [] [("write", a [href ("mailto:" ++ env.person.support)] [text (tell "escribinos")])])] | m.taken == Just (f # "taxId")]) ]
     numberHint = case f # "taxId" of
-      "" -> if env.seat.country == "MX" then "El RFC o la CURP. Para facturar y cobrar tus liquidaciones hace falta el RFC" else ""
-      n | Just why <- wrongTax env.seat.country n -> why
-        | curp env.seat.country n -> "Es una CURP: con ella se aprueba tu cuenta, pero para facturar y cobrar necesitás el RFC"
+      "" -> if env.seat.country == "MX" then tell "El RFC o la CURP. Para facturar y cobrar tus liquidaciones hace falta el RFC" else ""
+      n | Just why <- wrongTax env.seat.country n -> told why
+        | curp env.seat.country n -> tell "Es una CURP: con ella se aprueba tu cuenta, pero para facturar y cobrar necesitás el RFC"
         | otherwise -> keptAs (taxForm env.seat.country n) n
-    keptAs new old = if S.strip old == "" || new == old then "" else "Se guarda como " ++ new
+    keptAs new old = if S.strip old == "" || new == old then "" else telling "Se guarda como {name}" [("name", As new)]
     place =
-      [ t "address" (needed "Domicilio fiscal") "Calle y número" [attribute "autocomplete" "street-address"]
-      , div [class_ "pair"] [t "city" (needed "Ciudad") "" [], t "province" "Provincia o departamento" "" []], t "postal" "Código postal" "Opcional" [] ]
-    vat = chosen Wrote f "vat" (needed "Condición frente al IVA") "La de tu constancia de ARCA (ex AFIP)" ([("", "Elegí una") | m.saved # "vat" == ""] ++ vats)
+      [ t "address" (needed (tell "Domicilio fiscal")) (tell "Calle y número") [attribute "autocomplete" "street-address"]
+      , div [class_ "pair"] [t "city" (needed (tell "Ciudad")) "" [], t "province" (tell "Provincia o departamento") "" []], t "postal" (tell "Código postal") (tell "Opcional") [] ]
+    vat = chosen Wrote f "vat" (needed (tell "Condición frente al IVA")) (tell "La de tu constancia de ARCA (ex AFIP)") ([("", tell "Elegí una") | m.saved # "vat" == ""] ++ vats)
 
-    name' = div [] (t "name" (needed "Nombre comercial") "Como te conocen tus clientes" [] : shouting)
+    name' = div [] (t "name" (needed (tell "Nombre comercial")) (tell "Como te conocen tus clientes") [] : shouting)
     shouting
       | S.toUpper n /= n || S.length (S.filter (`S.elem` "ABCDEFGHIJKLMNOPQRSTUVWXYZ") n) < 4 = []
-      | otherwise = [notice "" ([div [class_ "row"] [text "¿Va todo en mayúsculas?", act (Wrote "name" softer) ("Escribir «" ++ softer ++ "»")] | not (on' f "capitals")] ++ [ticked Wrote f "capitals" "Mi marca se escribe oficialmente en mayúsculas"])]
+      | otherwise = [notice "" ([div [class_ "row"] [text (tell "¿Va todo en mayúsculas?"), act (Wrote "name" softer) (telling "Escribir «{name}»" [("name", As softer)])] | not (on' f "capitals")] ++ [ticked Wrote f "capitals" (tell "Mi marca se escribe oficialmente en mayúsculas")])]
       where
         n = f # "name"
         softer = unwords (map (capital . S.toLower) (words n))
-    category = chosen Wrote f "category" (needed "Rubro") (if pays env then "Según el rubro te proponemos la comisión, que rige cuando la revisamos" else "") ([("", "Elegí uno") | m.saved # "category" == ""] ++ [(c, c) | c <- map fst categories ++ [old | old <- [m.saved # "category"], old /= "", old `notElem` map fst categories]])
-    description = area Wrote f "description" (needed "Descripción") (show (S.length (f # "description")) ++ " de 500. Acompaña tu marca en los canales: qué hacés, dónde y desde cuándo") 3
-    mail = t "email" (needed "Mail de contacto") "" [type_ "email", attribute "autocomplete" "email"]
-    phone = phoned Wrote f "phone" (needed "Celular de contacto")
+    category = chosen Wrote f "category" (needed (tell "Rubro")) (if pays env then tell "Según el rubro te proponemos la comisión, que rige cuando la revisamos" else "") ([("", tell "Elegí uno") | m.saved # "category" == ""] ++ [(c, tell c) | c <- map fst categories ++ [old | old <- [m.saved # "category"], old /= "", old `notElem` map fst categories]])
+    description = area Wrote f "description" (needed (tell "Descripción")) (telling "{n} de 500. Acompaña tu marca en los canales: qué hacés, dónde y desde cuándo" [("n", Count (S.length (f # "description")))]) 3
+    mail = t "email" (needed (tell "Mail de contacto")) "" [type_ "email", attribute "autocomplete" "email"]
+    phone = phoned Wrote f "phone" (needed (tell "Celular de contacto"))
     nets =
-      [ t "web" "Sitio web" "Con o sin https://, como www.tucomercio.com" [attribute "inputmode" "url"]
-      , div [class_ "pair"] [t "instagram" "Instagram" "Tu usuario, como @tucomercio, o el link a tu perfil" [], t "facebook" "Facebook" "El link a tu página, como facebook.com/tucomercio" []] ]
+      [ t "web" (tell "Sitio web") (tell "Con o sin https://, como www.tucomercio.com") [attribute "inputmode" "url"]
+      , div [class_ "pair"] [t "instagram" "Instagram" (tell "Tu usuario, como @tucomercio, o el link a tu perfil") [], t "facebook" "Facebook" (tell "El link a tu página, como facebook.com/tucomercio") []] ]
 
     landsField =
       let now = filter (/= "") (S.splitOn "," (f # "lands"))
           mine = may env EditMerchant
           to cs = Wrote "lands" (S.intercalate "," cs)
-          rest = [(c.code, c.name) | c <- countries, c.code `notElem` now]
+          rest = [x | x@(c, _) <- landNames, c `notElem` now]
        in fieldset [class_ "field lands", id_ "lands", tabindex (-1)]
-            ([ legend [] [text "Dónde ofrecés tus productos"], p [class_ "hint"] [text (if mine then "Cada producto tiene sus países, de los que elijas acá" else "Los elige el Administrador")]
-             , ul [] [li [] (text (maybe c (.name) (country c)) : [button [type_ "button", class_ "plain", aria "label" ("Quitar " ++ maybe c (.name) (country c)), onClick (to (filter (/= c) now))] [text "Quitar"] | mine, length now > 1]) | c <- now] ]
-               ++ [select [aria "label" "Sumar otro país", value "", onInput (\c -> to (if c == "" then now else now ++ [c]))] (option [value ""] [text "Sumar otro país"] : [option [value v] [text n] | (v, n) <- rest]) | mine]
-               ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "lands"])
+            ([ legend [] [text (tell "Dónde ofrecés tus productos")], p [class_ "hint"] [text (if mine then tell "Cada producto tiene sus países, de los que elijas acá" else tell "Los elige el Administrador")]
+             , ul [] [li [] (text (told (landName c)) : [button [type_ "button", class_ "plain", aria "label" (telling "Quitar {country}" [("country", landName c)]), onClick (to (filter (/= c) now))] [text (tell "Quitar")] | mine, length now > 1]) | c <- now] ]
+               ++ [select [aria "label" (tell "Sumar otro país"), value "", onInput (\c -> to (if c == "" then now else now ++ [c]))] (option [value ""] [text (tell "Sumar otro país")] : [option [value v] [text n] | (v, n) <- rest]) | mine]
+               ++ [p [class_ "wrong", role "alert"] [text (told w.why)] | Just w <- [f.wrong], w.field == "lands"])
 
     whole p' = form [onSubmit (Save Remain), novalidate True]
       ([Photos.viewLogo False (may env EditMerchant) p'.name p'.logo m.logo |> fmap InLogo, name', category, description] ++ legal
-        ++ (if pays env || f # "address" /= "" then place else []) ++ [vat | env.seat.country == "AR", pays env || isJust p'.vat] ++ [mail, phone] ++ nets ++ [landsField, ending f "Guardar cambios" []])
-    readOnly p' = facts ([("Nombre comercial", text p'.name), ("Rubro", text p'.category), ("Razón social", text p'.legalName), (tax env, text p'.taxId)] ++ [("Domicilio fiscal", text (S.intercalate ", " (filter (/= "") [p'.address, p'.city, p'.province, p'.postal]))) | p'.address /= ""]
-      ++ [("Descripción", text p'.description), ("Mail de contacto", text p'.email), ("Celular de contacto", text p'.phone)] ++ [(k, text v) | (k, v) <- [("Sitio web", p'.web), ("Instagram", p'.instagram), ("Facebook", p'.facebook)], v /= ""])
+        ++ (if pays env || f # "address" /= "" then place else []) ++ [vat | env.seat.country == "AR", pays env || isJust p'.vat] ++ [mail, phone] ++ nets ++ [landsField, ending f (tell "Guardar cambios") []])
+    readOnly p' = facts ([(tell "Nombre comercial", text p'.name), (tell "Rubro", text (tell p'.category)), (tell "Razón social", text p'.legalName), (tax env, text p'.taxId)] ++ [(tell "Domicilio fiscal", text (S.intercalate ", " (filter (/= "") [p'.address, p'.city, p'.province, p'.postal]))) | p'.address /= ""]
+      ++ [(tell "Descripción", text p'.description), (tell "Mail de contacto", text p'.email), (tell "Celular de contacto", text p'.phone)] ++ [(k, text v) | (k, v) <- [(tell "Sitio web", p'.web), ("Instagram", p'.instagram), ("Facebook", p'.facebook)], v /= ""])
     -- they are only looked at for the invoices of the vouchers
     status p' | Voucher `notElem` env.seat.kinds = nothing
-              | curp env.seat.country p'.taxId = div [class_ "row"] [text "Datos fiscales:", mark "warn" "Falta el RFC", span [class_ "hint"] [text "Con la CURP podés vender y publicar, pero no facturar ni cobrar tus liquidaciones."]]
-              | otherwise = div [class_ "row"] (text "Datos fiscales:" : case p'.taxStatus of
-                Verified -> [mark "good" "Verificados"]
-                Checking -> [mark "" "Los estamos verificando", span [class_ "hint"] [text "Hacen falta para subir la factura de una liquidación. No frenan nada más."]]
-                ToCorrect -> [mark "warn" "Hay que corregirlos", text p'.taxNote])
+              | curp env.seat.country p'.taxId = div [class_ "row"] [text (tell "Datos fiscales:"), mark "warn" (tell "Falta el RFC"), span [class_ "hint"] [text (tell "Con la CURP podés vender y publicar, pero no facturar ni cobrar tus liquidaciones.")]]
+              | otherwise = div [class_ "row"] (text (tell "Datos fiscales:") : case p'.taxStatus of
+                Verified -> [mark "good" (tell "Verificados")]
+                Checking -> [mark "" (tell "Los estamos verificando"), span [class_ "hint"] [text (tell "Hacen falta para subir la factura de una liquidación. No frenan nada más.")]]
+                ToCorrect -> [mark "warn" (tell "Hay que corregirlos"), text p'.taxNote])
 
     contacts p' =
-      [p [class_ "hint"] [text "Las personas de tu comercio con quienes hablamos. Sumá al menos una Comercial: la vamos a pedir para mandar publicaciones a revisión."]]
+      [p [class_ "hint"] [text (tell "Las personas de tu comercio con quienes hablamos. Sumá al menos una Comercial: la vamos a pedir para mandar publicaciones a revisión.")]]
         ++ (case m.contact of
               Just n -> [form [onSubmit SaveContact, novalidate True]
-                [ typed WroteContact m.person "contact-name" "Nombre" "" [], div [class_ "pair"] [typed WroteContact m.person "contact-email" "Email" "" [type_ "email"], phoned WroteContact m.person "contact-phone" "Celular"]
-                , ticks WroteContact m.person "contact-about" "Para qué" "Comercial es por tus publicaciones" (zip [0 ..] contactRoles), ending m.person (if n == 0 then "Agregar" else "Guardar el contacto") [act (OpenContact Nothing []) "Cancelar"] ]]
+                [ typed WroteContact m.person "contact-name" (tell "Nombre") "" [], div [class_ "pair"] [typed WroteContact m.person "contact-email" (tell "Email") "" [type_ "email"], phoned WroteContact m.person "contact-phone" (tell "Celular")]
+                , ticks WroteContact m.person "contact-about" (tell "Para qué") (tell "Comercial es por tus publicaciones") (zip [0 ..] (map tell contactRoles)), ending m.person (if n == 0 then tell "Agregar" else tell "Guardar el contacto") [act (OpenContact Nothing []) (tell "Cancelar")] ]]
               Nothing ->
-                [ grid ["Nombre", "Email", "Celular", "Para qué", ""] [(show c.id, [text c.name, text c.email, text c.phone, text c.about
-                    , if not mine then nothing else if m.dropping == Just c.id then div [class_ "row"] [danger (DropContact c.id) "Borrarlo", act (Dropping Nothing) "Cancelar"]
-                        else div [class_ "row"] [small' (OpenContact (Just c.id) ([("contact-name", c.name), ("contact-email", c.email), ("contact-about", fromSeveral [i | (i, r) <- zip [0 ..] contactRoles, r `elem` S.splitOn ", " c.about])] ++ phoneForm "contact-phone" env.seat.country c.phone)) "Editar", small' (Dropping (Just c.id)) "Borrar"]]) | c <- p'.contacts] | not (null p'.contacts) ]
-                  ++ [act (OpenContact (Just 0) (("contact-about", "") : phoneForm "contact-phone" env.seat.country "")) "Agregar un contacto" | mine]
-                  ++ [p [class_ "hint"] [text "Los carga el Administrador."] | not mine])
+                [ grid [tell "Nombre", tell "Email", tell "Celular", tell "Para qué", ""] [(show c.id, [text c.name, text c.email, text c.phone, text (S.intercalate ", " (map tell (S.splitOn ", " c.about)))
+                    , if not mine then nothing else if m.dropping == Just c.id then div [class_ "row"] [danger (DropContact c.id) (tell "Borrarlo"), act (Dropping Nothing) (tell "Cancelar")]
+                        else div [class_ "row"] [small' (OpenContact (Just c.id) ([("contact-name", c.name), ("contact-email", c.email), ("contact-about", fromSeveral [i | (i, r) <- zip [0 ..] contactRoles, r `elem` S.splitOn ", " c.about])] ++ phoneForm "contact-phone" env.seat.country c.phone)) (tell "Editar"), small' (Dropping (Just c.id)) (tell "Borrar")]]) | c <- p'.contacts] | not (null p'.contacts) ]
+                  ++ [act (OpenContact (Just 0) (("contact-about", "") : phoneForm "contact-phone" env.seat.country "")) (tell "Agregar un contacto") | mine]
+                  ++ [p [class_ "hint"] [text (tell "Los carga el Administrador.")] | not mine])
       where mine = may env EditMerchant
 
     summary p' =
       [ul [class_ "steps summary"] [li [class_ (if ok then "done" else "")]
-        [mark (if ok then "good" else if s >= Places then "" else "warn") (if ok then "Listo" else if s >= Places then "Opcional" else "Falta"), div [] (strong [] [text (stepName s)] : [span [class_ "hint"] [text w] | w <- whats]), if ok then nothing else link (stepAt s) [class_ "button", aria "label" ("Completar " ++ S.toLower (stepName s))] [text "Completar"]]
+        [mark (if ok then "good" else if s >= Places then "" else "warn") (if ok then tell "Listo" else if s >= Places then tell "Opcional" else tell "Falta"), div [] (strong [] [text (stepName s)] : [span [class_ "hint"] [text w] | w <- whats]), if ok then nothing else link (stepAt s) [class_ "button", aria "label" (telling "Completar {step}" [("step", As (stepName s))])] [text (tell "Completar")]]
           | s <- [Taxes .. People], let whats = lacking env p' s, let ok = whats == []]]
-        ++ [accountNotice env m.home, div [class_ "row"] [link (at []) [class_ "button main"] [text "Ir a Inicio"], goesAct ["perfil"] "Ver el perfil"]]
+        ++ [accountNotice env m.home, div [class_ "row"] [link (at []) [class_ "button main"] [text (tell "Ir a Inicio")], goesAct ["perfil"] (tell "Ver el perfil")]]
 
     -- the kinds that are sold, and what it takes to begin with one or to leave it
     sells p' = section [id_ "kinds", tabindex (-1)]
-      ([h2 [] [text "Qué vendés"]] ++ [div [] ([div [class_ "kind-row"] ([slip k, mark (if on k then "good" else "") (if on k then "Activo" else "Inactivo")]
-           ++ [if env.seat.kinds == [k] then span [class_ "hint"] [text "Es lo único que vendés"] else act (OpenKind (Just k)) (if on k then "Desactivar" else "Activar") | may env ChooseKinds, m.kind /= Just k])] ++ [(if on k then leaving k p' else begins k p') | m.kind == Just k]) | k <- [Discount, GiftCard, Voucher]])
+      ([h2 [] [text (tell "Qué vendés")]] ++ [div [] ([div [class_ "kind-row"] ([slip k, mark (if on k then "good" else "") (if on k then tell "Activo" else tell "Inactivo")]
+           ++ [if env.seat.kinds == [k] then span [class_ "hint"] [text (tell "Es lo único que vendés")] else act (OpenKind (Just k)) (if on k then tell "Desactivar" else tell "Activar") | may env ChooseKinds, m.kind /= Just k])] ++ [(if on k then leaving k p' else begins k p') | m.kind == Just k]) | k <- [Discount, GiftCard, Voucher]])
     on k = k `elem` env.seat.kinds
     asks k title' body = form [onSubmit k, novalidate True, class_ "change"] (h3 [id_ "kind-asks", tabindex (-1)] [text title'] : body)
     g = m.asks
     begins k p' =
       let noPlace = paid k && not (pays env) && (p'.address == "" || p'.city == "")
           noVat = paid k && env.seat.country == "AR" && isNothing p'.vat
-          others = [w | w <- lacking env p' Taxes, w `notElem` ["Domicilio fiscal", "Condición frente al IVA"]] ++ [w | w <- lacking env p' Brand, w /= "Rubro"] ++ lacking env p' Reach
-          names = S.toLower (snd (kindNames k))
+          others = [w | w <- lacking env p' Taxes, w `notElem` [tell "Domicilio fiscal", tell "Condición frente al IVA"]] ++ [w | w <- lacking env p' Brand, w /= tell "Rubro"] ++ lacking env p' Reach
+          names = [("kinds", As (manyOf k))]
           go = Change (Sell k (read (g # "kind-vat")) (Place' {address = g # "kind-address", city = g # "kind-city", province = g # "kind-province", postal = g # "kind-postal"}))
-       in asks go ("Activar " ++ names) (if others /= [] then
-             [p [] [text "Antes completá en tu perfil:"], ul [] [li [] [text w] | w <- others], div [class_ "row"] [goesMain ["perfil", "pasos"] "Completar perfil", act (OpenKind Nothing) "Cancelar"]]
+       in asks go (telling "Activar {kinds}" names) (if others /= [] then
+             [p [] [text (tell "Antes completá en tu perfil:")], ul [] [li [] [text w] | w <- others], div [class_ "row"] [goesMain ["perfil", "pasos"] (tell "Completar perfil"), act (OpenKind Nothing) (tell "Cancelar")]]
             else
-             (if noPlace then [typed WroteKind g "kind-address" "Domicilio fiscal" "Calle y número" [], div [class_ "pair"] [typed WroteKind g "kind-city" "Ciudad" "" [], typed WroteKind g "kind-province" "Provincia o departamento" "" []], typed WroteKind g "kind-postal" "Código postal" "Opcional" []] else [])
-               ++ [chosen WroteKind g "kind-vat" "Condición frente al IVA" "La de tu constancia de ARCA (ex AFIP)" (("", "Elegí una") : vats) | noVat]
-               ++ (if paid k then [commission k p', p [class_ "hint"] [text "Para cobrar vas a necesitar también tus datos bancarios: los cargás después."]] else [p [] [text "Sale con lo que ya cargaste en tu perfil. Con los descuentos no hay comisión ni liquidaciones."]])
-               ++ [ending g (if noPlace || noVat then "Guardar y activar" else "Activar " ++ names) [act (OpenKind Nothing) "Cancelar"]])
+             (if noPlace then [typed WroteKind g "kind-address" (tell "Domicilio fiscal") (tell "Calle y número") [], div [class_ "pair"] [typed WroteKind g "kind-city" (tell "Ciudad") "" [], typed WroteKind g "kind-province" (tell "Provincia o departamento") "" []], typed WroteKind g "kind-postal" (tell "Código postal") (tell "Opcional") []] else [])
+               ++ [chosen WroteKind g "kind-vat" (tell "Condición frente al IVA") (tell "La de tu constancia de ARCA (ex AFIP)") (("", tell "Elegí una") : vats) | noVat]
+               ++ (if paid k then [commission k p', p [class_ "hint"] [text (tell "Para cobrar vas a necesitar también tus datos bancarios: los cargás después.")]] else [p [] [text (tell "Sale con lo que ya cargaste en tu perfil. Con los descuentos no hay comisión ni liquidaciones.")]])
+               ++ [ending g (if noPlace || noVat then tell "Guardar y activar" else telling "Activar {kinds}" names) [act (OpenKind Nothing) (tell "Cancelar")]])
     commission k p' = case (m.agreement, lookup p'.category categories) of
-      (Got (Just a), _) | a.confirmed -> p [] [text ("La comisión es la de tu acuerdo: " ++ points (if k == GiftCard then a.cardPoints else a.voucherPoints) ++ ".")]
-      (_, Just n) -> p [] [text ("Por tu rubro, " ++ p'.category ++ ", te proponemos una comisión de " ++ points n ++ ". Rige cuando la validemos.")]
-      _ -> p [] [text "Para proponerte una comisión, elegí antes tu rubro en el perfil."]
+      (Got (Just a), _) | a.confirmed -> p [] [text (telling "La comisión es la de tu acuerdo: {percent}." [("percent", As (points (if k == GiftCard then a.cardPoints else a.voucherPoints)))])]
+      (_, Just n) -> p [] [text (telling "Por tu rubro, {category}, te proponemos una comisión de {percent}. Rige cuando la validemos." [("category", say p'.category), ("percent", As (points n))])]
+      _ -> p [] [text (tell "Para proponerte una comisión, elegí antes tu rubro en el perfil.")]
     leaving k p' =
       let (drafts, live) = case [(d, l) | (k', d, l) <- p'.stock, k' == k] of { x : _ -> x; [] -> (0, 0) }
-          names = S.toLower (snd (kindNames k))
-          mine = link (at ["catalogo"] |> withParam "tipo" (show k)) [class_ "button"] [text ("Ver mis " ++ names)]
-          end what more = ending g what (more ++ [act (OpenKind Nothing) "Cancelar"])
-       in if drafts > 0 then asks (Change (EraseDrafts k)) ("Desactivar " ++ names)
-               [p [] [text ("Te " ++ (if drafts == 1 then "queda un borrador" else "quedan " ++ show drafts ++ " borradores") ++ ". Se borran con sus lotes y sus códigos, y no se puede deshacer.")], end ("Borrar " ++ plural drafts "borrador" "borradores") [mine]]
-          else if live > 0 then asks (Change (SellNoMore k (on' g "ending"))) ("Desactivar " ++ names)
-               [ p [] [text ("Te " ++ (if live == 1 then "queda un producto activo o pausado" else "quedan " ++ show live ++ " productos activos o pausados") ++ ". Al vencerlos dejan de venderse y sus publicaciones se pausan. Los códigos que ya vendiste siguen valiendo.")]
-               , ticked WroteKind g "ending" "Entiendo que vencer los productos no se puede deshacer", end ("Vencer " ++ plural live "producto" "productos" ++ " y desactivar") [mine] ]
-          else asks (Change (SellNoMore k False)) ("Desactivar " ++ names) [p [] [text "Sale del menú, y no vas a poder crear productos de este tipo. Lo que vendiste sigue valiendo, y lo podés activar de nuevo cuando quieras."], end "Desactivar" []]
+          names = [("kinds", As (manyOf k))]
+          mine = link (at ["catalogo"] |> withParam "tipo" (show k)) [class_ "button"] [text (telling "Ver mis {kinds}" names)]
+          end what more = ending g what (more ++ [act (OpenKind Nothing) (tell "Cancelar")])
+       in if drafts > 0 then asks (Change (EraseDrafts k)) (telling "Desactivar {kinds}" names)
+               [p [] [text (telling "{n:Te queda un borrador. Se borra con sus lotes y sus códigos|Te quedan {n} borradores. Se borran con sus lotes y sus códigos}, y no se puede deshacer." [("n", Count drafts)])], end (telling "Borrar {n:1 borrador|{n} borradores}" [("n", Count drafts)]) [mine]]
+          else if live > 0 then asks (Change (SellNoMore k (on' g "ending"))) (telling "Desactivar {kinds}" names)
+               [ p [] [text (telling "{n:Te queda un producto activo o pausado. Al vencerlo deja de venderse y su publicación se pausa|Te quedan {n} productos activos o pausados. Al vencerlos dejan de venderse y sus publicaciones se pausan}. Los códigos que ya vendiste siguen valiendo." [("n", Count live)])]
+               , ticked WroteKind g "ending" (tell "Entiendo que vencer los productos no se puede deshacer"), end (telling "Vencer {n:1 producto|{n} productos} y desactivar" [("n", Count live)]) [mine] ]
+          else asks (Change (SellNoMore k False)) (telling "Desactivar {kinds}" names) [p [] [text (tell "Sale del menú, y no vas a poder crear productos de este tipo. Lo que vendiste sigue valiendo, y lo podés activar de nuevo cuando quieras.")], end (tell "Desactivar") []]
+
+-- As it goes inside a sentence.
+manyOf :: Kind -> String
+manyOf = S.toLower . snd . kindNames
 
 -- What the approval of the account waits for, when it is not a datum of the profile.
 accountNotice :: Env -> Loading Home -> Html Msg
 accountNotice env home
-  | env.seat.status == Approved = notice "good" [strong [] [text "Tu cuenta está aprobada."]]
+  | env.seat.status == Approved = notice "good" [strong [] [text (tell "Tu cuenta está aprobada.")]]
   | env.seat.status /= Reviewing = nothing
-  | Got h <- home, h.missing /= [] = notice "warn" [text ("Tu cuenta está en revisión. Falta: " ++ S.intercalate ", " (map fst h.missing) ++ ".")]
-  | not env.person.confirmed = notice "warn" [strong [] [text "Confirmá tu mail para terminar."], text " El código de 6 números se escribe en Inicio."]
-  | otherwise = notice "" [strong [] [text "Estamos revisando tu cuenta."], text " Una persona la mira, y te avisamos por mail."]
+  | Got h <- home, h.missing /= [] = notice "warn" [text (telling "Tu cuenta está en revisión. Falta: {what}." [("what", Joined ", " (map fst h.missing))])]
+  | not env.person.confirmed = notice "warn" [strong [] [text (tell "Confirmá tu mail para terminar.")], text " ", text (tell "El código de 6 números se escribe en Inicio.")]
+  | otherwise = notice "" [strong [] [text (tell "Estamos revisando tu cuenta.")], text " ", text (tell "Una persona la mira, y te avisamos por mail.")]

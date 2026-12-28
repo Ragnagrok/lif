@@ -5,6 +5,7 @@ module Phones (Dial (..), dials, mobile, dialled) where
 import Data.List (sortOn)
 import Data.Maybe (listToMaybe)
 import qualified Data.String as S
+import Lif.Words
 import World
 
 -- A country, the numbers that call it, and one of its mobiles as they write it.
@@ -19,24 +20,24 @@ dials =
     ++ [Dial l.code l.dial "" | l <- lands]
 
 -- What was written, for who chose a country: with a + that one is not looked at.
-mobile :: String -> String -> Either String String
+mobile :: String -> String -> Either Say String
 mobile land written
-  | S.any (\c -> not (S.elem c "+0123456789 ()-./")) (S.strip written) = Left "Escribí sólo números"
+  | S.any (\c -> not (S.elem c "+0123456789 ()-./")) (S.strip written) = Left (say "Escribí sólo números")
   | Just rest <- S.stripPrefix "+" (S.strip written) = case dialled (numbers rest) of
     Just d -> national d (S.drop (S.length d.digits) (numbers rest))
     Nothing | S.length (numbers rest) >= 8, S.length (numbers rest) <= 15 -> Right ("+" ++ numbers rest)
-            | otherwise -> Left "Revisá el número: le faltan o le sobran números"
+            | otherwise -> Left (say "Revisá el número: le faltan o le sobran números")
   | otherwise = case [d | d <- dials, d.code == land] of
     d : _ -> national d (numbers written)
-    [] -> Left "Elegí el país del número, o escribilo con + y el código del país"
+    [] -> Left (say "Elegí el país del número, o escribilo con + y el código del país")
   where numbers = S.filter (`S.elem` "0123456789")
 
 -- Whose number it is, by how it begins.
 dialled :: String -> Maybe Dial
 dialled t = listToMaybe (sortOn (\d -> negate (S.length d.digits)) [d | d <- dials, S.isPrefixOf d.digits t])
 
-national :: Dial -> String -> Either String String
-national d t = if isMobile n then Right ("+" ++ d.digits ++ " " ++ n) else Left (if d.like == "" then "Revisá el número: le faltan o le sobran números" else "Tiene que ser un celular, con la característica: por ejemplo, " ++ d.like)
+national :: Dial -> String -> Either Say String
+national d t = if isMobile n then Right ("+" ++ d.digits ++ " " ++ n) else Left (if d.like == "" then say "Revisá el número: le faltan o le sobran números" else saying "Tiene que ser un celular, con la característica: por ejemplo, {like}" [("like", As d.like)])
   where
     bare = S.dropWhile (== '0') t
     n = case d.code of

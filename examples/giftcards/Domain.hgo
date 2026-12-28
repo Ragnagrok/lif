@@ -8,6 +8,7 @@ import Data.List (intersect)
 import qualified Data.String as S
 import Data.Time (Time)
 import Lif.Money
+import Lif.Words
 import World
 
 data Role = Admin | Manager | Counter | Accounting | Viewer
@@ -55,36 +56,36 @@ kindOf = \case
 paid :: Kind -> Bool
 paid = (/= Discount)
 
-wrongOffer :: Offer -> Maybe String
+wrongOffer :: Offer -> Maybe Say
 wrongOffer = \case
-  Card (Fixed m) _ | m <= zero -> Just "El monto tiene que ser mayor que cero"
-  Card (Between a b) _ | a <= zero || b <= a -> Just "El máximo tiene que ser mayor que el mínimo, y el mínimo mayor que cero"
-  Good m | m <= zero -> Just "El precio de referencia tiene que ser mayor que cero"
-  Percent n _ | n < 1 || n > 100 -> Just "El porcentaje es un número entero de 1 a 100"
-  Off m _ | m <= zero -> Just "El monto a descontar tiene que ser mayor que cero"
-  Gift what _ | S.strip what == "" -> Just "Falta decir qué se regala"
+  Card (Fixed m) _ | m <= zero -> Just (say "El monto tiene que ser mayor que cero")
+  Card (Between a b) _ | a <= zero || b <= a -> Just (say "El máximo tiene que ser mayor que el mínimo, y el mínimo mayor que cero")
+  Good m | m <= zero -> Just (say "El precio de referencia tiene que ser mayor que cero")
+  Percent n _ | n < 1 || n > 100 -> Just (say "El porcentaje es un número entero de 1 a 100")
+  Off m _ | m <= zero -> Just (say "El monto a descontar tiene que ser mayor que cero")
+  Gift what _ | S.strip what == "" -> Just (say "Falta decir qué se regala")
   _ -> Nothing
 
--- As a person reads it: "$ 10.000", "15% off", "La segunda unidad con la compra de una".
-offerText :: String -> Offer -> String
+-- As a person reads it, in Spanish: "$ 10.000", "15% off", "La segunda unidad con la compra de una".
+offerText :: String -> Offer -> Say
 offerText currency = \case
   Card (Fixed m) _ -> price currency m
-  Card (Between a b) _ -> "Entre " ++ price currency a ++ " y " ++ price currency b
+  Card (Between a b) _ -> saying "Entre {low} y {high}" [("low", price currency a), ("high", price currency b)]
   Good m -> price currency m
-  Percent n _ -> show n ++ "% off"
-  Off m _ -> price currency m ++ " off"
-  Gift what with -> capital (S.strip (what ++ " " ++ with))
+  Percent n _ -> saying "{n}% off" [("n", As (show n))]
+  Off m _ -> saying "{amount} off" [("amount", price currency m)]
+  Gift what with -> As (capital (S.strip (what ++ " " ++ with)))
 
 -- What who attends has to know of it besides.
-offerNotes :: Offer -> [String]
+offerNotes :: Offer -> [Say]
 offerNotes = \case
-  Card _ Once -> ["Se usa de una sola vez: se cobra todo el saldo"]
-  Percent _ with -> [S.strip with | S.strip with /= ""]
-  Off _ with -> [S.strip with | S.strip with /= ""] ++ ["Se descuenta del total. Si la compra es menor, no se devuelve la diferencia"]
+  Card _ Once -> [say "Se usa de una sola vez: se cobra todo el saldo"]
+  Percent _ with -> [As (S.strip with) | S.strip with /= ""]
+  Off _ with -> [As (S.strip with) | S.strip with /= ""] ++ [say "Se descuenta del total. Si la compra es menor, no se devuelve la diferencia"]
   _ -> []
 
-price :: String -> Money -> String
-price currency m = (if currency `elem` ["USD", "EUR"] then currency else "$") ++ " " ++ shown m
+price :: String -> Money -> Say
+price currency = Price (if currency `elem` ["USD", "EUR"] then currency else "$")
 
 -- An amount as anybody writes it: 15000, 15.000, 15.000,50, $ 15000.50.
 moneyOf :: String -> Maybe Money
@@ -113,13 +114,13 @@ data ProductStatus = Draft | Active | Paused | Ended
 data Creation = AtCodes | AtPublication | AtTerms | AtImages | AtSummary
   deriving (Eq, Ord, Show, Read, Enum, Bounded, ToJson, FromJson)
 
-creationName :: Creation -> String
+creationName :: Creation -> Say
 creationName = \case
-  AtCodes -> "Códigos"
-  AtPublication -> "Publicación"
-  AtTerms -> "Condiciones"
-  AtImages -> "Imágenes"
-  AtSummary -> "Resumen"
+  AtCodes -> say "Códigos"
+  AtPublication -> say "Publicación"
+  AtTerms -> say "Condiciones"
+  AtImages -> say "Imágenes"
+  AtSummary -> say "Resumen"
 
 -- Whether it is being sold, and if not, what it lacks: of its own state, of its
 -- publication's and of its codes, the first that stops it.
@@ -137,17 +138,17 @@ stageOf status step pub codes = case (status, pub) of
   (_, Just PubActive) -> if codes then OnSale else NoCodes
   _ -> Unpublished
 
-stageName :: Stage -> String
+stageName :: Stage -> Say
 stageName = \case
-  HalfMade -> "Alta a medias"
-  InDraft -> "Borrador"
-  Unpublished -> "Sin publicación"
-  Unsent -> "Publicación sin enviar"
-  BeingReviewed -> "En revisión"
-  OnSale -> "A la venta"
-  OnHold -> "Pausado"
-  NoCodes -> "Sin códigos"
-  Finished -> "Vencido"
+  HalfMade -> say "Alta a medias"
+  InDraft -> say "Borrador"
+  Unpublished -> say "Sin publicación"
+  Unsent -> say "Publicación sin enviar"
+  BeingReviewed -> say "En revisión"
+  OnSale -> say "A la venta"
+  OnHold -> say "Pausado"
+  NoCodes -> say "Sin códigos"
+  Finished -> say "Vencido"
 
 -- Lots ----------------------------------------------------------------
 
@@ -312,6 +313,13 @@ contactRoles = ["Comercial", "Reclamos", "Facturación"]
 country :: String -> Maybe Country
 country c = find (\x -> x.code == c) countries
 
+-- "a, b y c"
+allOf :: [Say] -> Say
+allOf = \case
+  [one] -> one
+  [] -> As ""
+  several -> let n = length several - 1 in saying "{some} y {last}" [("some", Joined ", " (take n several)), ("last", Joined "" (drop n several))]
+
 -- The countries that several places have in common, where Nothing is any country.
 together :: [Maybe [String]] -> Maybe [String]
 together ls = case [l | Just l <- ls] of
@@ -319,8 +327,12 @@ together ls = case [l | Just l <- ls] of
   l : rest -> Just (foldl intersect l rest)
 
 -- How they are said.
-landsText :: Maybe [String] -> String
-landsText = maybe "Todos los países" (S.intercalate ", " . map (\c -> maybe c (.name) (country c)))
+landsText :: Maybe [String] -> Say
+landsText = maybe (say "Todos los países") (Joined ", " . map landName)
+
+-- A country is a text to translate as any other.
+landName :: String -> Say
+landName c = maybe (As c) (say . (.name)) (country c)
 
 currencies :: [String]
 currencies = ["ARS", "USD", "EUR", "BOB", "BRL", "CLP", "COP", "CRC", "CUP", "DOP", "GTQ", "HNL", "MXN", "NIO", "PEN", "PYG", "UYU", "VES"]
@@ -348,21 +360,21 @@ taxForm land t = case (land, S.length ds) of
     ds = S.filter (`S.elem` "0123456789") t
 
 -- What is wrong with a document's number, as each country checks it.
-wrongTax :: String -> String -> Maybe String
+wrongTax :: String -> String -> Maybe Say
 wrongTax c number = case c of
-  "AR" | not (cuit ds) -> Just "El CUIT no es válido: revisá los números"
-  "UY" | length ds /= 12 -> Just "El RUT tiene 12 números"
-       | not (eleven [4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] (\r -> if r == 11 then 0 else r)) -> Just "El RUT no es válido: revisá los números"
-  "CL" | length ds < 7 || not chilean -> Just "El RUT no es válido: revisá los números y lo que va después del guion"
-  "BR" | length ds /= 14 -> Just "El CNPJ tiene 14 números"
-       | not (brazilian 12 && brazilian 13) -> Just "El CNPJ no es válido: revisá los números"
-  "PE" | length ds /= 11 -> Just "El RUC tiene 11 números"
-       | not (eleven [5, 4, 3, 2, 7, 6, 5, 4, 3, 2] (`mod` 10)) -> Just "El RUC no es válido: revisá los números"
-  "EC" | length ds /= 13 -> Just "El RUC tiene 13 números"
-  "MX" | S.length alnum `notElem` [12, 13, 18] -> Just "Un RFC tiene 12 o 13 caracteres, y una CURP 18"
-       | not (mexican alnum) -> Just "No parece un RFC ni una CURP: revisá las letras y los números"
-  "US" | length ds /= 9 -> Just "El EIN tiene 9 números"
-  _ | S.length alnum < 5 -> Just "Falta el número"
+  "AR" | not (cuit ds) -> Just (say "El CUIT no es válido: revisá los números")
+  "UY" | length ds /= 12 -> Just (say "El RUT tiene 12 números")
+       | not (eleven [4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] (\r -> if r == 11 then 0 else r)) -> Just (say "El RUT no es válido: revisá los números")
+  "CL" | length ds < 7 || not chilean -> Just (say "El RUT no es válido: revisá los números y lo que va después del guion")
+  "BR" | length ds /= 14 -> Just (say "El CNPJ tiene 14 números")
+       | not (brazilian 12 && brazilian 13) -> Just (say "El CNPJ no es válido: revisá los números")
+  "PE" | length ds /= 11 -> Just (say "El RUC tiene 11 números")
+       | not (eleven [5, 4, 3, 2, 7, 6, 5, 4, 3, 2] (`mod` 10)) -> Just (say "El RUC no es válido: revisá los números")
+  "EC" | length ds /= 13 -> Just (say "El RUC tiene 13 números")
+  "MX" | S.length alnum `notElem` [12, 13, 18] -> Just (say "Un RFC tiene 12 o 13 caracteres, y una CURP 18")
+       | not (mexican alnum) -> Just (say "No parece un RFC ni una CURP: revisá las letras y los números")
+  "US" | length ds /= 9 -> Just (say "El EIN tiene 9 números")
+  _ | S.length alnum < 5 -> Just (say "Falta el número")
   _ -> Nothing
   where
     alnum = S.filter (\x -> x `S.elem` "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ&0123456789") (S.toUpper number)
@@ -421,9 +433,3 @@ categories :: [(String, Int)] -- and the commission that is proposed, in hundred
 categories =
   [ ("Gastronomía", 1200), ("Indumentaria", 1500), ("Belleza y bienestar", 1500), ("Librería y regalos", 1200), ("Deportes", 1400)
   , ("Supermercado", 600), ("Electro y tecnología", 800), ("Turismo", 1000), ("Educación", 1500), ("Otro", 1200) ]
-
--- "2026-12-28 14:05" is "28/12/2026 14:05".
-dated :: String -> String
-dated t = case S.splitOn "-" (S.take 10 t) of
-  [y, m, d] -> d ++ "/" ++ m ++ "/" ++ y ++ S.drop 10 t
-  _ -> t

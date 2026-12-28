@@ -80,7 +80,7 @@ aPlaceThatClosesIsSaid = onDatabase migrations $ \db -> do
   _ <- always db (delete photos (\x -> x.publicationId .== val (PublicationsId n)))
   bare <- does db (mineIs s n)
   gone <- always db benefits
-  pure (conjoin [map (.goes) p.warns === [["sucursales"]], p.lacks === [], [b.id | b <- shown, b.id == n] === [n], [b.id | b <- gone, b.id == n] === [], bare.seen === "Oculta: le falta al menos una foto"])
+  pure (conjoin [map (.goes) p.warns === [["sucursales"]], p.lacks === [], [b.id | b <- shown, b.id == n] === [n], [b.id | b <- gone, b.id == n] === [], es bare.seen === "Oculta: le falta al menos una foto"])
 
 theHoursAreSaid :: Property
 theHoursAreSaid = map daysText [[1 .. 5], [6, 7], [1, 3, 5], [1 .. 7], [1, 2, 3, 6]] === ["lunes a viernes", "sábado y domingo", "lunes, miércoles y viernes", "todos los días", "lunes a miércoles y sábado"]
@@ -100,7 +100,7 @@ aBasketIsWholeOrNothing = onDatabase migrations $ \db -> do
   a <- product' db s (card 100) (Units 5 Here) Forever
   b <- product' db s (card 200) (Units 2 Here) Forever
   _ <- publish db s [a, b]
-  let basket reference n m = transaction db (buy [reference ++ show i | i <- [1 .. n + m]] Nothing "Lucía" (Buy {lines = [Line {product = b, amount = Nothing, units = m}, Line {product = a, amount = Nothing, units = n}], reference, person = Nothing}))
+  let basket reference n m = transaction db (buy set [reference ++ show i | i <- [1 .. n + m]] Nothing "Lucía" (Buy {lines = [Line {product = b, amount = Nothing, units = m}, Line {product = a, amount = Nothing, units = n}], reference, person = Nothing}))
       count = always db (selectOne (do { x <- from sales; where_ (x.merchantId .== val s.merchant); pure ((,) <$> col countAll <*> col (countOf x.orderId)) }))
   bad <- basket "UNO" 1 3
   none <- count

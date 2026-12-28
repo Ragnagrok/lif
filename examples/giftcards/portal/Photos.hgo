@@ -8,7 +8,9 @@ import Control.Monad
 import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
+import Lif.Words
 import Look
+import Speech
 import Vef
 import Vef.Event (Event, clientX, clientY, files, key, number)
 import qualified Vef.File as File
@@ -81,12 +83,12 @@ update env pub have msg m = case msg of
     let (good, bad) = (filter fits fs, filter (not . fits) fs)
         room = if isLogo m then 1 else max 0 (limit - have - length m.sending - length m.framing)
         taken = take room good
-     in quiet m {opening = not (null taken) || m.opening, problems = [File.name f ++ (if File.mimeType f `elem` types then " pesa más de 25 MB" else " no es JPG, PNG ni WebP") ++ ": quedó afuera" | f <- bad] ++ ["Entran hasta " ++ show limit ++ " fotos: van las primeras " ++ show room | length good > room]}
+     in quiet m {opening = not (null taken) || m.opening, problems = [(if File.mimeType f `elem` types then telling "{name} pesa más de 25 MB: quedó afuera" else telling "{name} no es JPG, PNG ni WebP: quedó afuera") [("name", As (File.name f))] | f <- bad] ++ [telling "Entran hasta {n} fotos: {left:va la primera|van las primeras {left}}" [("n", Count limit), ("left", Count room)] | length good > room]}
           [perform (Opened <$> forM taken (\f -> File.toUrl f >>= either (const (pure (Left (File.name f)))) (hold (File.name f)))) | not (null taken)]
   Opened rs ->
     let new = [q | Right q <- rs]
         fresh = m.framing == [] && not (going m)
-     in quiet m {opening = False, framing = m.framing ++ new, at' = if m.framing == [] then middle else m.at', problems = m.problems ++ [n ++ " no se pudo abrir: quedó afuera" | Left n <- rs]
+     in quiet m {opening = False, framing = m.framing ++ new, at' = if m.framing == [] then middle else m.at', problems = m.problems ++ [telling "{name} no se pudo abrir: quedó afuera" [("name", As n)] | Left n <- rs]
           , first = if fresh then 1 else m.first, chosen' = (if fresh then 0 else m.chosen') + length new, sending = if fresh then [s | s <- m.sending, s.state /= Sent] else m.sending} [focus "frame" | new /= [], m.framing == []]
   Grab a b -> quiet m {grip = Just (Grip {fromX = a, fromY = b, was = m.at'})} []
   Drag a b w h | Just g <- m.grip, q : _ <- m.framing ->
@@ -102,18 +104,18 @@ update env pub have msg m = case msg of
   Skip | q : rest <- m.framing -> quiet m {framing = rest, at' = middle, chosen' = m.chosen' - 1} [perform_ (release q.url)]
   Cancel -> quiet m {framing = [], at' = middle, chosen' = m.chosen' - length m.framing} [perform_ (release q.url) | q <- m.framing]
   Went url r ->
-    let state = case r of { Got (Right ()) -> Sent; Got (Left w) -> Failed w.why; Lost why -> Failed why; Waiting -> OnItsWay }
+    let state = case r of { Got (Right ()) -> Sent; Got (Left w) -> Failed (told w.why); Lost why -> Failed why; Waiting -> OnItsWay }
         m' = m {sending = [if s.picture'.url == url then s {state} else s | s <- m.sending]}
         (m'', cs, _, _) = next m'
         over = not (any (\s -> s.state == InLine || s.state == OnItsWay) m''.sending)
-     in (if over && m''.framing == [] then m'' {sending = [s | s <- m''.sending, s.state /= Sent]} else m'', cs ++ [perform_ (release url) | state == Sent], if state == Sent then (if isLogo m then Anew "Logo guardado" else Say (if narrow m' url then "Foto agregada, en baja resolución" else "Foto agregada")) else Quiet, state == Sent)
+     in (if over && m''.framing == [] then m'' {sending = [s | s <- m''.sending, s.state /= Sent]} else m'', cs ++ [perform_ (release url) | state == Sent], if state == Sent then (if isLogo m then Anew (tell "Logo guardado") else Toast (if narrow m' url then tell "Foto agregada, en baja resolución" else tell "Foto agregada")) else Quiet, state == Sent)
   Retry url -> next m {sending = [if s.picture'.url == url then s {state = InLine} else s | s <- m.sending]}
   Forget url -> quiet m {sending = [s | s <- m.sending, s.picture'.url /= url]} [perform_ (release url)]
   Order n by -> quiet m {asking = True} [ask env.server portal.movePhoto (n, by) (Did "")]
-  Remove n -> quiet m {asking = True} [ask env.server portal.deletePhoto n (Did "Foto borrada")]
+  Remove n -> quiet m {asking = True} [ask env.server portal.deletePhoto n (Did (tell "Foto borrada"))]
   Did said r -> case answered r blank of
-    Right () -> (m {asking = False, problems = []}, [], if said == "" then Quiet else Say said, True)
-    Left f -> quiet m {asking = False, problems = maybe [] (\w -> [w.why]) f.wrong} []
+    Right () -> (m {asking = False, problems = []}, [], if said == "" then Quiet else Toast said, True)
+    Left f -> quiet m {asking = False, problems = maybe [] (\w -> [told w.why]) f.wrong} []
   _ -> quiet m []
   where
     quiet m' cs = (m', cs, Quiet, False)
@@ -126,7 +128,7 @@ update env pub have msg m = case msg of
         quiet m' {sending = [if o.picture'.url == s.picture'.url then o {state = OnItsWay} else o | o <- m'.sending]} [send s]
       _ -> quiet m' []
     send s = perform $ cut s.picture'.url m.shape s.frame.x s.frame.y s.frame.zoom >>= \case
-      Left _ -> pure (Went s.picture'.url (Lost "El navegador no pudo recortarla"))
+      Left _ -> pure (Went s.picture'.url (Lost (tell "El navegador no pudo recortarla")))
       Right data' -> do
         let u = Upload {name = s.picture'.name, type_ = "image/jpeg", content = S.drop 1 (snd (S.breakOn "," data')), width = 0}
         got <- if isLogo m then asked env.server portal.saveLogo u else asked env.server portal.addPhoto (pub, u)
@@ -145,50 +147,50 @@ cutWidth ratio s = min (fromIntegral s.picture'.width) (fromIntegral s.picture'.
 view :: Bool -> String -> [Photo] -> Model -> Html Msg
 view edits name' photos m = div [class_ (if edits then "drop" else ""), prevented "dragover", onPrevent "drop" (\e -> if edits && not (null (files e)) then Just (Chosen (files e)) else Nothing)]
   ([ul [class_ "photos"] ([have i ph | (i, ph) <- zip [1 :: Int ..] photos] ++ [coming s | s <- m.sending, s.state /= Sent]) | not (null photos && null m.sending)]
-    ++ [p [role "status", class_ "hint"] [text ("Subiendo " ++ show (min (length m.sending) (sent' + 1)) ++ " de " ++ show (max (length m.sending) m.chosen'))] | busy]
+    ++ [p [role "status", class_ "hint"] [text (telling "Subiendo {n} de {total}" [("n", Count (min (length m.sending) (sent' + 1))), ("total", Count (max (length m.sending) m.chosen'))])] | busy]
     ++ [div [role "alert"] [notice "warn" [ul [] [li [] [text t] | t <- m.problems]] | m.problems /= []]]
     ++ (case m.framing of
           q : _ -> [framer m q]
-          [] | edits, length photos + length m.sending < limit -> [div [class_ "row"] [button [type_ "button", class_ (if null photos then "main" else ""), onClick Pick, disabled m.opening] [text (if m.opening then "Abriendo…" else "Subir imágenes")], span [class_ "hint wide"] [text "También podés arrastrarlas acá. JPG, PNG o WebP."]]]
+          [] | edits, length photos + length m.sending < limit -> [div [class_ "row"] [button [type_ "button", class_ (if null photos then "main" else ""), onClick Pick, disabled m.opening] [text (if m.opening then tell "Abriendo…" else tell "Subir imágenes")], span [class_ "hint wide"] [text (tell "También podés arrastrarlas acá. JPG, PNG o WebP.")]]]
              | otherwise -> []))
   where
     busy = any (\s -> s.state `elem` [InLine, OnItsWay]) m.sending
     sent' = length [() | s <- m.sending, s.state == Sent]
     still = edits && not busy && not m.asking
     have i ph = li [keyed (show ph.id)]
-      (picture ph.file ("Foto " ++ show i ++ " de " ++ name')
-        : [div [class_ "row"] ([mark "good" "Portada" | i == 1] ++ [span [title ("Mide " ++ grouped ph.width ++ " px de ancho: conviene de 1.200 o más")] [mark "warn" "Baja res."] | ph.width > 0, ph.width < 1200])
-          , div [class_ "row"] ([arrow (Order ph.id (-1)) "←" ("Pasar antes la foto " ++ show i) | i > 1] ++ [arrow (Order ph.id 1) "→" ("Pasar después la foto " ++ show i) | i < length photos] ++ [small' (Remove ph.id) "Borrar"] >>= \b -> [b | still]) ])
+      (picture ph.file (telling "Foto {n} de {name}" [("n", Count i), ("name", As name')])
+        : [div [class_ "row"] ([mark "good" (tell "Portada") | i == 1] ++ [span [title (telling "Mide {n} px de ancho: conviene de {least} o más" [("n", Count ph.width), ("least", Count 1200)])] [mark "warn" (tell "Baja res.")] | ph.width > 0, ph.width < 1200])
+          , div [class_ "row"] ([arrow (Order ph.id (-1)) "←" (telling "Pasar antes la foto {n}" [("n", Count i)]) | i > 1] ++ [arrow (Order ph.id 1) "→" (telling "Pasar después la foto {n}" [("n", Count i)]) | i < length photos] ++ [small' (Remove ph.id) (tell "Borrar")] >>= \b -> [b | still]) ])
     arrow msg sign what = button [type_ "button", class_ "plain", aria "label" what, onClick msg] [text sign]
     coming s = li [keyed s.picture'.url]
       [ div [class_ "frame small"] [shown m.shape s.picture' s.frame]
       , case s.state of
-          Failed why -> div [role "alert"] [p [class_ "wrong"] [text ("No se pudo subir: " ++ why)], div [class_ "row"] [act (Retry s.picture'.url) "Reintentar", small' (Forget s.picture'.url) "Quitar"]]
-          _ -> p [class_ "hint"] [text (if s.state == OnItsWay then "Subiendo…" else "En la fila")] ]
+          Failed why -> div [role "alert"] [p [class_ "wrong"] [text (telling "No se pudo subir: {why}" [("why", As why)])], div [class_ "row"] [act (Retry s.picture'.url) (tell "Reintentar"), small' (Forget s.picture'.url) (tell "Quitar")]]
+          _ -> p [class_ "hint"] [text (if s.state == OnItsWay then tell "Subiendo…" else tell "En la fila")] ]
 
 -- What logo there is, and to change it.
 viewLogo :: Bool -> Bool -> String -> Maybe Int -> Model -> Html Msg
 viewLogo needed edits name' now m = div [class_ "field", id_ "logo", tabindex (-1)]
-  ([ span [class_ "label"] [text (if needed then "Logo *" else "Logo")]
+  ([ span [class_ "label"] [text (if needed then "Logo *" else tell "Logo")]
    , div [class_ "logo-row"]
-       [ case m.sending of { s : _ -> div [class_ "logo frame small square"] [shown 1 s.picture' s.frame]; [] -> maybe (div [class_ "logo none"] [text (S.take 1 name')]) (\n -> div [class_ "logo"] [picture n ("Logo de " ++ name')]) now }
-       , div [] ([button [type_ "button", onClick Pick, disabled (m.opening || any (\s -> s.state == OnItsWay) m.sending)] [text (if m.opening then "Abriendo…" else if any (\s -> s.state == OnItsWay) m.sending then "Subiendo…" else if isJust now then "Cambiar el logo" else "Subir el logo")] | edits]
-           ++ [p [class_ "hint"] [text (if edits then "JPG, PNG o WebP. Se guarda apenas lo recortás." else "Lo carga el Administrador.")]]) ] ]
-    ++ [notice "bad" [p [role "alert"] [text ("No se pudo subir: " ++ why)], div [class_ "row"] [act (Retry s.picture'.url) "Reintentar", small' (Forget s.picture'.url) "Quitar"]] | s <- m.sending, Failed why <- [s.state]]
+       [ case m.sending of { s : _ -> div [class_ "logo frame small square"] [shown 1 s.picture' s.frame]; [] -> maybe (div [class_ "logo none"] [text (S.take 1 name')]) (\n -> div [class_ "logo"] [picture n (telling "Logo de {name}" [("name", As name')])]) now }
+       , div [] ([button [type_ "button", onClick Pick, disabled (m.opening || any (\s -> s.state == OnItsWay) m.sending)] [text (if m.opening then tell "Abriendo…" else if any (\s -> s.state == OnItsWay) m.sending then tell "Subiendo…" else if isJust now then tell "Cambiar el logo" else tell "Subir el logo")] | edits]
+           ++ [p [class_ "hint"] [text (if edits then tell "JPG, PNG o WebP. Se guarda apenas lo recortás." else tell "Lo carga el Administrador.")]]) ] ]
+    ++ [notice "bad" [p [role "alert"] [text (telling "No se pudo subir: {why}" [("why", As why)])], div [class_ "row"] [act (Retry s.picture'.url) (tell "Reintentar"), small' (Forget s.picture'.url) (tell "Quitar")]] | s <- m.sending, Failed why <- [s.state]]
     ++ [div [role "alert"] [notice "warn" [ul [] [li [] [text t] | t <- m.problems]] | m.problems /= []]]
     ++ [framer m q | q <- take 1 m.framing])
 
 framer :: Model -> Picture -> Html Msg
-framer m q = section [class_ "framer", aria "label" "Encuadrar"]
-  [ h3 [] [text (if m.chosen' > 1 then "Encuadrá la imagen " ++ show m.first ++ " de " ++ show m.chosen' else if isLogo m then "Encuadrá tu logo" else "Encuadrá la imagen")]
-  , p [class_ "hint", id_ "frame-hint"] [text "Movela con el dedo, con el mouse o con las flechas del teclado. Lo que queda afuera del marco no se ve."]
-  , div [class_ (if isLogo m then "frame square" else "frame"), id_ "frame", tabindex 0, role "group", aria "label" ("Encuadre de " ++ q.name), aria "describedby" "frame-hint"
+framer m q = section [class_ "framer", aria "label" (tell "Encuadrar")]
+  [ h3 [] [text (if m.chosen' > 1 then telling "Encuadrá la imagen {n} de {total}" [("n", Count m.first), ("total", Count m.chosen')] else if isLogo m then tell "Encuadrá tu logo" else tell "Encuadrá la imagen")]
+  , p [class_ "hint", id_ "frame-hint"] [text (tell "Movela con el dedo, con el mouse o con las flechas del teclado. Lo que queda afuera del marco no se ve.")]
+  , div [class_ (if isLogo m then "frame square" else "frame"), id_ "frame", tabindex 0, role "group", aria "label" (telling "Encuadre de {name}" [("name", As q.name)]), aria "describedby" "frame-hint"
       , onPrevent "pointerdown" (\e -> Just (Grab (clientX e) (clientY e))), on "pointermove" (\e -> if isJust m.grip then Just (Drag (clientX e) (clientY e) (number "target.clientWidth" e) (number "target.clientHeight" e)) else Nothing)
       , on "pointerup" (const (Just Drop')), on "pointercancel" (const (Just Drop')), on "pointerleave" (const (if isJust m.grip then Just Drop' else Nothing)), onPrevent "keydown" arrows]
       [shown m.shape q m.at']
-  , div [class_ "field zoom"] [label [for_ "zoom"] [text "Zoom"], input [id_ "zoom", type_ "range", min_ "100", max_ "400", step "5", value (show (round (m.at'.zoom * 100) :: Int)), onInput Zoom] []]
-  , if not (isLogo m) && cutWidth m.shape (Sending {picture' = q, frame = m.at', state = InLine}) < 1200 then p [class_ "hint"] [text "Así mide menos de 1.200 px de ancho: puede verse borrosa."] else nothing
-  , div [class_ "row"] ([main' Cut' (if length m.framing > 1 then "Recortar y seguir" else "Recortar y subir")] ++ [act Centre "Centrar las que faltan" | length m.framing > 1] ++ [act Skip "Saltear esta" | length m.framing > 1] ++ [act Cancel "Cancelar"]) ]
+  , div [class_ "field zoom"] [label [for_ "zoom"] [text (tell "Zoom")], input [id_ "zoom", type_ "range", min_ "100", max_ "400", step "5", value (show (round (m.at'.zoom * 100) :: Int)), onInput Zoom] []]
+  , if not (isLogo m) && cutWidth m.shape (Sending {picture' = q, frame = m.at', state = InLine}) < 1200 then p [class_ "hint"] [text (tell "Así mide menos de 1.200 px de ancho: puede verse borrosa.")] else nothing
+  , div [class_ "row"] ([main' Cut' (if length m.framing > 1 then tell "Recortar y seguir" else tell "Recortar y subir")] ++ [act Centre (tell "Centrar las que faltan") | length m.framing > 1] ++ [act Skip (tell "Saltear esta") | length m.framing > 1] ++ [act Cancel (tell "Cancelar")]) ]
 shown :: Double -> Picture -> Frame -> Html msg
 shown ratio q f =
   let (wide, high) = seen ratio q f.zoom

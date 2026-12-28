@@ -17,6 +17,7 @@ import Lif.Clock
 import Lif.Money
 import Lif.Queue
 import Lif.Sql
+import Lif.Words
 import Publications (termsNow)
 import Schema
 
@@ -27,15 +28,15 @@ soldOutside = queue "sold-outside"
 -- One purchase, of one or several things: each unit is a sale with its code. The
 -- codes are new ones, for the lots that make them as they sell, and sealed the
 -- data of the person. The same reference again is the same purchase.
-buy :: [String] -> Maybe String -> String -> Buy -> Tx Wrong [Bought]
-buy new sealed buyer b = once (wrong "Esa referencia ya se usó para otra compra") ("buy/" ++ buyer ++ "/" ++ b.reference) b $ do
-  needs "reference" "Falta la referencia de la compra" (b.reference /= "")
-  needs "units" "Una compra lleva de 1 a 20 códigos" (all ((>= 1) . (.units)) b.lines && unitsOf b >= 1 && unitsOf b <= most)
+buy :: Settings -> [String] -> Maybe String -> String -> Buy -> Tx Wrong [Bought]
+buy set new sealed buyer b = once (wrong (say "Esa referencia ya se usó para otra compra")) ("buy/" ++ buyer ++ "/" ++ b.reference) b $ do
+  needs "reference" (say "Falta la referencia de la compra") (b.reference /= "")
+  needs "units" (say "Una compra lleva de 1 a 20 códigos") (all ((>= 1) . (.units)) b.lines && unitsOf b >= 1 && unitsOf b <= most)
   now <- moment
   order <- insertGet (Orders {id = fresh, channel = val "web", buyer = val buyer, reference = val (buyer ++ "/" ++ b.reference), at = val now}) (\o -> col o.id)
   -- always in the same order, so that two purchases do not wait for each other
   let wanted = sortOn (.product) (concat [replicate l.units l | l <- b.lines])
-  sold <- forM (zip wanted new) $ \(l, code) -> sell order code sealed b.person l
+  sold <- forM (zip wanted new) $ \(l, code) -> sell set order code sealed b.person l
   when (length sold < length wanted) (broken "a purchase was given fewer codes than it has units")
   reverse <$> boughtBy buyer sold
 
@@ -46,17 +47,17 @@ unitsOf :: Buy -> Int
 unitsOf b = sum (map (.units) b.lines)
 
 -- A purchase of one thing.
-buyOne :: String -> Maybe String -> String -> Int -> Maybe Money -> String -> Maybe Person -> Tx Wrong Bought
-buyOne code sealed buyer product amount reference person =
-  buy [code] sealed buyer (Buy {lines = [Line {product, amount, units = 1}], reference, person}) >>= \case
+buyOne :: Settings -> String -> Maybe String -> String -> Int -> Maybe Money -> String -> Maybe Person -> Tx Wrong Bought
+buyOne set code sealed buyer product amount reference person =
+  buy set [code] sealed buyer (Buy {lines = [Line {product, amount, units = 1}], reference, person}) >>= \case
     x : _ -> pure x
     [] -> broken "a sale that was just made is not there"
 
-sell :: OrdersId -> String -> Maybe String -> Maybe Person -> Line -> Tx Wrong SalesId
-sell order code sealed person line = do
+sell :: Settings -> OrdersId -> String -> Maybe String -> Maybe Person -> Line -> Tx Wrong SalesId
+sell set order code sealed person line = do
   now <- moment
   let p = ProductsId line.product
-  (merchant, zone, currency, offer, asks, pub) <- orWrong "Ese producto no está a la venta" $ selectOne $ do
+  (merchant, zone, currency, offer, asks, pub) <- orWrong (say "Ese producto no está a la venta") $ selectOne $ do
      x <- from products
      m <- from merchants
      pp <- from publicationProducts
@@ -68,7 +69,7 @@ sell order code sealed person line = do
     Card (Fixed m) _ -> pure m
     Card (Between low high) _ -> do
       let m = fromMaybe zero line.amount
-      needs "amount" ("El monto va de " ++ price currency low ++ " a " ++ price currency high) (m >= low && m <= high)
+      needs "amount" (saying "El monto va de {low} a {high}" [("low", price currency low), ("high", price currency high)]) (m >= low && m <= high)
       pure m
     Good m -> pure m
     _ -> pure zero
@@ -77,7 +78,7 @@ sell order code sealed person line = do
   let open = sortOn (\l -> (maybe True (const False) l.sellUntil, l.sellUntil, l.id)) [l | l <- ls, statusAt now l == Selling, room price' (left l)]
   l <- case open of
     x : _ -> pure x
-    [] -> selectOne (do { x <- from products; where_ (x.id .== val p); pure (col x.name) }) >>= \name -> refuse (wrong ("Se agotó: " ++ fromMaybe "" name))
+    [] -> selectOne (do { x <- from products; where_ (x.id .== val p); pure (col x.name) }) >>= \name -> refuse (wrong (saying "Se agotó: {name}" [("name", As (fromMaybe "" name))]))
   forM_ person (\x -> when (isJust asks) (whole asks x))
   let data' = if isJust asks then sealed else Nothing
   points <- if not (paid (kindOf offer)) then pure Nothing else
@@ -98,7 +99,7 @@ sell order code sealed person line = do
           , person = val data', forgottenAt = val Nothing, wrong = val 0, lockedUntil = val Nothing, verifiedUntil = val Nothing, verifiedFor = val "" })
   _ <- update lots (\x -> [x.sold .= x.sold .+ val 1, x.spent .= x.spent .+ val price']) (\x -> x.id .== val l.id)
   when (l.place == TheirSystem) (enqueue soldOutside n)
-  warn merchant p price' l
+  warn set merchant p price' l
   pure sale
 
 room :: Money -> Left' -> Bool
@@ -108,12 +109,13 @@ room price' = \case
   NoLimit -> True
 
 -- Once for each lot, when there is about 15 % left of it.
-warn :: MerchantsId -> ProductsId -> Money -> Batch -> Tx e ()
-warn merchant p price' l = when few $ do
+warn :: Settings -> MerchantsId -> ProductsId -> Money -> Batch -> Tx e ()
+warn set merchant p price' l = when few $ do
   told <- update lots (\x -> [x.warned .= val True]) (\x -> x.id .== val l.id .&& not_ x.warned)
   when (told == 1) $ do
     name <- selectOne (do { x <- from products; where_ (x.id .== val p); pure (col x.name) })
-    tell merchant [Admin, Manager] ("Quedan pocos: " ++ fromMaybe "" name) ("A un lote de " ++ fromMaybe "" name ++ " le queda menos del 15 %. Cargá otro para no cortar la venta.")
+    let called = [("name", As (fromMaybe "" name))]
+    tell set merchant [Admin, Manager] (saying "Quedan pocos: {name}" called) (saying "A un lote de {name} le queda menos del 15 %. Cargá otro para no cortar la venta." called)
   where
     few = case (l.units, l.budget) of
       (Just n, _) -> n > 1 && (n - l.sold - 1) * 100 <= n * 15
@@ -138,21 +140,22 @@ boughtBy buyer these = do
     page 50 0
     pure ((\(SalesId n) product merchant zone offer currency shared fixed place amount code terms ->
         let (value, status, ends, needs') = case code of
-              Just (v, st, e, a, person) -> let lacks = if isNothing person && statusOf now st e == "Para usar" then a >>= fromJson' else Nothing in (if isJust lacks then "" else v, statusOf now st e, e, lacks)
+              Just (v, st, e, a, person) -> let lacks = if isNothing person && statusOf now st e == usable then a >>= fromJson' else Nothing in (if isJust lacks then "" else v, statusOf now st e, e, lacks)
               Nothing -> (fromMaybe "" shared, statusOf now Sold fixed, fixed, Nothing)
-         in Bought {product, merchant, code = value, offer = if isZero amount then offerText currency offer else price currency amount, expires = maybe "No vence" (dayAt zone) ends, whereTo = if place == Here then "En el local" else "En la caja o la tienda del comercio", status, needs = needs', sale = n, terms = fromMaybe "" terms})
+         in Bought {product, merchant, code = value, offer = if isZero amount then offerText currency offer else price currency amount, expires = maybe (say "No vence") (\t -> saying "Vence el {day}" [("day", Dated (dayAt zone t))]) ends, whereTo = if place == Here then say "En el local" else say "En la caja o la tienda del comercio", status, needs = needs', sale = n, terms = fromMaybe "" terms})
       <$> col s.id <*> col p.name <*> col m.name <*> col m.zone <*> readOffer p <*> col p.currency <*> col l.shared <*> col l.expiresAt <*> tagged l.place <*> col s.amount
       <*> joined c (\x -> (,,,,) <$> col x.value <*> tagged x.status <*> col x.expiresAt <*> col x.asks <*> col x.person)
       <*> joined t (\x -> col x.text))
   where
     statusOf now st e = case st of
-      Used -> "Usado"
-      _ | maybe False (< now) e -> "Vencido"
-        | otherwise -> "Para usar"
+      Used -> say "Usado"
+      _ | maybe False (< now) e -> say "Vencido"
+        | otherwise -> usable
+    usable = say "Para usar"
 
 fillPerson :: String -> String -> (Int, Person) -> Tx Wrong ()
 fillPerson buyer sealed (sale, person) = do
-  (c, asks) <- orWrong "Esa compra no pide datos" $ selectOne $ do
+  (c, asks) <- orWrong (say "Esa compra no pide datos") $ selectOne $ do
      x <- from codes
      s <- from sales
      o <- from orders
@@ -164,5 +167,5 @@ fillPerson buyer sealed (sale, person) = do
 -- That a person has what a product asks for.
 whole :: Maybe Json -> Person -> Tx Wrong ()
 whole asks person = do
-  needs "document" "Falta el número del documento" (S.strip person.document /= "")
-  needs "fullName" "Falta el nombre y apellido" (S.strip person.fullName /= "" || maybe False (not . (.fullName)) (asks >>= fromJson' :: Maybe Asks))
+  needs "document" (say "Falta el número del documento") (S.strip person.document /= "")
+  needs "fullName" (say "Falta el nombre y apellido") (S.strip person.fullName /= "" || maybe False (not . (.fullName)) (asks >>= fromJson' :: Maybe Asks))

@@ -12,6 +12,7 @@ import qualified Data.String as S
 import Domain
 import Lif.Money
 import Lif.Safe (letterDigits, token)
+import Lif.Words
 import Network.HTTP
 import Network.HTTP.Call (Call, callPath)
 import System.Environment (getArgs)
@@ -144,7 +145,7 @@ trial at = do
   form at "/tienda/comprar" [("code", cake.code), ("to", "/avisos/tienda/1")]
   soon "used in an order, the shop tells" ((\x -> fmap (.status) x == Just "Usado") <$> couponOf cake.code)
   r <- calling buyer channel.bought ()
-  ok "and the code is used" (case r of { Right bs -> [x.status | x <- bs, x.code == cake.code] == ["Usado"]; _ -> False })
+  ok "and the code is used" (case r of { Right bs -> [x.status | x <- bs, x.code == cake.code] == [say "Usado"]; _ -> False })
   a <- ask nobody "POST" "/avisos/tienda/1" (encode (object ["coupon" .= cake.code, "order" .= "1"]))
   ok "nobody else can tell it" (a.status == 403)
   form at "/tienda/caida" []

@@ -22,6 +22,7 @@ import Schema
 import System.Environment (lookupEnv)
 import System.Exit (exitFailure)
 import Terms (standard)
+import Words
 
 data Check = Check String Bool
 
@@ -38,8 +39,8 @@ main = do
       form = SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Panadería " ++ mark, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True}
   hash <- hashPassword form.password
   invited <- token letterDigits 8
-  user <- transaction db (signUp set hash "123456" invited form) >>= must "sign up"
-  twice <- transaction db (signUp set hash "123456" "OTHER" form)
+  user <- transaction db (signUp set Es hash "123456" invited form) >>= must "sign up"
+  twice <- transaction db (signUp set Es hash "123456" "OTHER" form)
   who <- always db (whoIs "Portal" user Nothing)
   s <- case who >>= (.seat) of { Just x -> pure x; Nothing -> error "no seat" }
   _ <- always db (update merchants (\m -> [m.status .= tag Approved, m.asksOn .= val True]) (\m -> m.id .== val s.merchant))
@@ -59,7 +60,7 @@ main = do
       purchase i amount person ref = do
         code <- token letterDigits 12
         sealed <- forM person (seal set.secret . encode)
-        transaction db (buyOne code sealed "comprador" i amount (mark ++ ref) person)
+        transaction db (buyOne set code sealed "comprador" i amount (mark ++ ref) person)
       pay code branch amount key = transaction db (confirm Nothing s (Confirm {code, branch, amount, key}))
   (card, cardLot) <- create (product "Gift card" (Card (Fixed (units 100)) Many)) (Units 5 Here) Forever
   (open', _) <- create (product "A elección" (Card (Between (units 50) (units 500)) Once)) (Budget (units 600)) (Days 30)

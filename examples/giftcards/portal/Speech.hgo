@@ -1,0 +1,44 @@
+-- What the page says, in the language of whoever reads it. That is known before the page starts
+-- and does not change while it is open: to change it is to load it again.
+--
+-- tell is a text of the page and telling one with values in it; told is one that the server gave.
+module Speech (tell, telling, told, weave, spoken, count, priced, dated) where
+
+import Domain (price)
+import Lif.Money (Money)
+import Lif.Words
+import Vef.Html
+
+-- The name of the language and its catalogue, which idioma.js left in the window.
+foreign import go "example.com/giftcards/browser.Spoken" spokenPart :: Int -> String
+
+spoken :: String
+spoken = spokenPart 0
+
+texts :: Words
+texts = wordsFrom spoken (spokenPart 1)
+
+told :: Say -> String
+told = inWords texts
+
+tell :: String -> String
+tell = told . say
+
+telling :: String -> [(String, Say)] -> String
+telling text' places = told (saying text' places)
+
+-- One that has something in it that is not text, as a link or a word that stands out.
+weave :: String -> [(String, Say)] -> [(String, Html msg)] -> [Html msg]
+weave text' places elements = map (either (\name -> fromMaybe nothing (lookup name elements)) text) (woven texts text' places)
+  where nothing = text ""
+
+-- 1.234 or 1,234
+count :: Int -> String
+count = told . Count
+
+priced :: String -> Money -> String
+priced currency = told . price currency
+
+-- Of a day, or of a day and its hour, as they travel: 2026-12-28 14:05.
+dated :: String -> String
+dated = told . Dated

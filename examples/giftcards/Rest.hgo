@@ -21,6 +21,7 @@ import Kinds
 import Lif.Clock
 import Lif.Money
 import Lif.Safe (letterDigits, limited, token)
+import Lif.Words
 import Lif.Sql hiding ((.=), to, page)
 import qualified Lif.Sql as Sql
 import Network.HTTP.Server hiding (Settings)
@@ -37,8 +38,8 @@ import Words
 -- An orphan is one whose owner has left. The rest is with the role that they have today.
 data Owner = Nobody' | Orphan | Owner ApiKeysId Bool Seat
 
-owner :: String -> Tx e Owner
-owner key = do
+owner :: Lang -> String -> Tx e Owner
+owner lang key = do
   now <- moment
   found <- selectOne $ do
     k <- from apiKeys
@@ -50,7 +51,7 @@ owner key = do
     Just (k, writes, merchant, Just member) -> do
       who <- selectOne (do { m <- from members; u <- from users; where_ (m.id .== val member .&& u.id .== m.userId); pure ((,,) <$> col u.id <*> col u.name <*> col u.email) })
       _ <- update apiKeys (\x -> [x.usedAt Sql..= val (Just now)]) (\x -> x.id .== val k .&& (isNull x.usedAt .|| orElse x.usedAt (val now) .< val (addSeconds (-60) now)))
-      maybe Orphan (Owner k writes) . join <$> traverse (\(user, name, email) -> seatIn "API" user name email merchant) who
+      maybe Orphan (Owner k writes) . join <$> traverse (\(user, name, email) -> seatIn "API" lang user name email merchant) who
 
 -- What is answered -----------------------------------------------------
 
@@ -59,15 +60,15 @@ refusal status code message details =
   withStatus status (json (object ["error" .= object (["code" .= code, "message" .= message] ++ ["details" .= object details | details /= []])]))
 
 failed :: Lang -> Int -> String -> [(String, Json)] -> Response
-failed lang status code = refusal status code (general lang code)
+failed lang status code = refusal status code (inLang lang (general code))
 
 failing :: Lang -> Failure -> Response
 failing lang = \case
-  Refused r -> let (status, code) = refusalOf r in refusal status code (refusalIn lang r) (case r of { Locked _ n -> ["retryAfter" .= n]; _ -> [] })
-  Invalid wrongs -> failed lang 422 "VALIDATION_FAILED" [f .= [sayIn lang why] | (f, why) <- wrongs]
-  Against w | w.field == "sure" -> refusal 422 "CONFIRMATION_REQUIRED" w.why []
-            | w.field == "" -> refusal 422 "VALIDATION_FAILED" w.why []
-            | otherwise -> failed lang 422 "VALIDATION_FAILED" [named w.field .= [w.why]]
+  Refused r -> let (status, code) = refusalOf r in refusal status code (inLang lang (refusalText r)) (case r of { Locked _ n -> ["retryAfter" .= n]; _ -> [] })
+  Invalid wrongs -> failed lang 422 "VALIDATION_FAILED" [f .= [inLang lang why] | (f, why) <- wrongs]
+  Against w | w.field == "sure" -> refusal 422 "CONFIRMATION_REQUIRED" (inLang lang w.why) []
+            | w.field == "" -> refusal 422 "VALIDATION_FAILED" (inLang lang w.why) []
+            | otherwise -> failed lang 422 "VALIDATION_FAILED" [named w.field .= [inLang lang w.why]]
   Missing -> failed lang 404 "NOT_FOUND" []
 
 -- The fields that have another name in the pages.
@@ -96,7 +97,7 @@ answered set r = \case
 -- do in the portal, whatever the key that they use.
 keyed :: DB -> (Lang -> Bool -> Seat -> IO Response) -> Request -> IO Response
 keyed db go r = case header "Authorization" r >>= S.stripPrefix "Bearer " of
-  Just key | S.isPrefixOf "gck_" key -> always db (owner key) >>= \case
+  Just key | S.isPrefixOf "gck_" key -> always db (owner (languageOf r) key) >>= \case
     Nobody' -> pure nobody
     Orphan -> pure (failed lang 401 "API_KEY_OWNER_INACTIVE" [])
     Owner _ writes s
@@ -151,15 +152,15 @@ groups db set =
           (\s (value, b, sum', metadata, key) -> fmap (>>= \case { x : _ -> Right (Made x); [] -> Left Missing }) (refusing' (do
              x <- confirm metadata s (Confirm {code = value, branch = b, amount = sum', key = fromMaybe "" key})
              fst <$> usedWhere s (\y -> where_ (y.id .== val (RedemptionsId x.id))) 1 0)))
-      , showing ["codes", "branchId"] $ endpoint "POST /me/redemption/bulk/preview" "Revisar varios códigos" Reading (Just Redeem) ((,,) <$> list 500 <*> branch <*> inLanguage) (One (toJson (map (lineJson Es) sampleLines))) "Qué pasaría con cada uno. No cambia nada."
-          (\s (codes', b, lang) -> telling (map (lineJson lang) <$> tryMany s (Bulk {codes = codes', branch = b, key = ""})))
+      , showing ["codes", "branchId"] $ endpoint "POST /me/redemption/bulk/preview" "Revisar varios códigos" Reading (Just Redeem) ((,) <$> list 500 <*> branch) (One (toJson (map (lineJson Es) sampleLines))) "Qué pasaría con cada uno. No cambia nada."
+          (\s (codes', b) -> telling (map (lineJson s.lang) <$> tryMany s (Bulk {codes = codes', branch = b, key = ""})))
       , showing ["codes", "branchId"] $ endpoint "POST /me/redemption/bulk/confirm" "Canjear varios" Writing (Just Redeem)
-          ((,,,) <$> list 100 <*> branch <*> may InHeader "Idempotency-Key" (filled 100) (JString "cierre-2026-11-05") "La misma con la misma lista no canjea nada dos veces." <*> inLanguage) (One (toJson (map (lineJson Es) (drop 1 sampleLines))))
+          ((,,) <$> list 100 <*> branch <*> may InHeader "Idempotency-Key" (filled 100) (JString "cierre-2026-11-05") "La misma con la misma lista no canjea nada dos veces.") (One (toJson (map (lineJson Es) (drop 1 sampleLines))))
           "Cada código por su cuenta: lo que pasa con uno no toca a los demás. De uno en failed no sabemos qué pasó: mandá la misma lista de nuevo. Los que piden el documento se canjean de a uno. Los de lotes que se canjean en tu sistema quedan informados como usados."
-          (\s (codes', b, key, lang) -> do
+          (\s (codes', b, key) -> do
              let list' = Bulk {codes = codes', branch = b, key = fromMaybe (Hash.sha256 (encode (codes', b))) key}
              ls <- confirmMany db s list'
-             pure (Right (One (toJson (map (lineJson lang) ls))))) ]}
+             pure (Right (One (toJson (map (lineJson s.lang) ls))))) ]}
   , Group {name = "Canjes", about = "Lo que se canjeó por la API y en el portal, del más nuevo al más viejo. Quien tiene sucursales asignadas ve sólo lo de ellas.", requests =
       [ showing ["from", "to", "per_page"] $ endpoint "GET /me/redemptions" "Listar tus canjes" Reading Nothing
           ((,,,,,,) <$> since <*> until' <*> inBranch' <*> may InQuery "channel" (choice [("in_person", False), ("online", True)]) (JString "in_person") "El de la caja y el mostrador, o el de tu tienda online." <*> may InQuery "display_number" (whole 1 1000000000) (toJson (42 :: Int)) "Uno por su número: 42 para el RDM-0042." <*> perPage <*> pageAt)
@@ -240,38 +241,38 @@ groups db set =
                    "replace" -> Replace to' until (updated == Just True)
                    _ -> Annul
              effects <- changeLot s (ChangeLot {lot, change, note = fromMaybe "" note', really = yes})
-             pure (One (object ["done" .= yes, "effects" .= effects]))) ]}
+             pure (One (object ["done" .= yes, "effects" .= map (inLang s.lang) effects]))) ]}
   , Group {name = "Publicaciones", about = "Cómo se ven tus productos en los canales.", requests =
-      [ endpoint "GET /me/publications" "Listar tus publicaciones" Reading (Just SeeCatalog) (pure ()) (One (toJson [pubJson set.address samplePub])) "" (\s () -> reading (One . toJson . map (pubJson set.address) <$> pubsOf s Nothing))
-      , endpoint "GET /me/publications/{id}" "Ver una publicación" Reading (Just SeeCatalog) (inPath "pub" "") (One (pubJson set.address samplePub)) "" (\s n -> one . map (pubJson set.address) <$> always db (pubsOf s (Just n)))
-      , showing ["shortDescription", "productIds"] $ endpoint "POST /me/publications" "Crear una publicación" Writing (Just Publish) pubFields (Made (pubJson set.address samplePub)) "Nace en borrador. Lleva productos del mismo tipo y la misma moneda."
-          (\s change -> writing (savePub s (change (SavePub {id = 0, name = "", short = "", long = "", products = []})) >>= \n -> made . map (pubJson set.address) <$> pubsOf s (Just n)))
-      , showing ["shortDescription"] $ endpoint "PATCH /me/publications/{id}" "Cambiar una publicación" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> pubFields) (One (pubJson set.address samplePub)) ""
+      [ endpoint "GET /me/publications" "Listar tus publicaciones" Reading (Just SeeCatalog) (pure ()) (One (toJson [pubJson Es set.address samplePub])) "" (\s () -> reading (One . toJson . map (pubJson s.lang set.address) <$> pubsOf s Nothing))
+      , endpoint "GET /me/publications/{id}" "Ver una publicación" Reading (Just SeeCatalog) (inPath "pub" "") (One (pubJson Es set.address samplePub)) "" (\s n -> one . map (pubJson s.lang set.address) <$> always db (pubsOf s (Just n)))
+      , showing ["shortDescription", "productIds"] $ endpoint "POST /me/publications" "Crear una publicación" Writing (Just Publish) pubFields (Made (pubJson Es set.address samplePub)) "Nace en borrador. Lleva productos del mismo tipo y la misma moneda."
+          (\s change -> writing (savePub s (change (SavePub {id = 0, name = "", short = "", long = "", products = []})) >>= \n -> made . map (pubJson s.lang set.address) <$> pubsOf s (Just n)))
+      , showing ["shortDescription"] $ endpoint "PATCH /me/publications/{id}" "Cambiar una publicación" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> pubFields) (One (pubJson Es set.address samplePub)) ""
           (\s (n, change) -> changing (listToMaybe <$> pubsOf s (Just n) >>= traverse (\p -> savePub s (change (SavePub {id = n, name = p.given, short = p.short, long = p.long, products = map (.id) p.products})))) (pubNow s n))
-      , showing ["usedAt", "schedule", "booking"] $ endpoint "PATCH /me/publications/{id}/terms" "Cambiar las condiciones de uso" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> termsFields) (One (pubJson set.address samplePub)) "El texto se escribe solo con esto y con lo que ya cargaste. Quedan confirmadas."
+      , showing ["usedAt", "schedule", "booking"] $ endpoint "PATCH /me/publications/{id}/terms" "Cambiar las condiciones de uso" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> termsFields) (One (pubJson Es set.address samplePub)) "El texto se escribe solo con esto y con lo que ya cargaste. Quedan confirmadas."
           (\s (n, change) -> changing (listToMaybe <$> pubsOf s (Just n) >>= traverse (\p -> saveTerms s (n, change p.terms))) (pubNow s n))
-      , endpoint "POST /me/publications/{id}/photos" "Subir una foto" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> aFile "foto.jpg" "image/jpeg") (Made (pubJson set.address samplePub)) "JPG, PNG o WebP, hasta 10."
+      , endpoint "POST /me/publications/{id}/photos" "Subir una foto" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> aFile "foto.jpg" "image/jpeg") (Made (pubJson Es set.address samplePub)) "JPG, PNG o WebP, hasta 10."
           (\s (n, u) -> fmap (>>= maybe (Left Missing) (Right . Made)) (told (addPhoto s (n, u) >> pubNow s n)))
       , endpoint "DELETE /me/photos/{id}" "Sacar una foto" Writing (Just Publish) (inPath "pht" "") Done "" (\s n -> writing (Done <$ deletePhoto s n))
-      , endpoint "POST /me/publications/{id}/status" "Mandar a revisión, pausar, reanudar o dar de baja" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> state pubStates) (One (pubJson set.address samplePub)) "in_review la manda, draft la trae de vuelta, paused y active la pausan y la reanudan, y closed la da de baja."
+      , endpoint "POST /me/publications/{id}/status" "Mandar a revisión, pausar, reanudar o dar de baja" Writing (Just Publish) ((,) <$> inPath "pub" "" <*> state pubStates) (One (pubJson Es set.address samplePub)) "in_review la manda, draft la trae de vuelta, paused y active la pausan y la reanudan, y closed la da de baja."
           (\s (n, to') -> changing (Just <$> setPub s (n, to')) (pubNow s n)) ]}
   , Group {name = "Ventas, métricas y liquidaciones", about = "", requests =
       [ endpoint "GET /me/sales" "Listar tus ventas" Reading (Just SeeNumbers)
-          ((,,,,) <$> days "from" <*> days "to" <*> may InQuery "kind" (choice kindNames') (JString "gift_card") "" <*> may InQuery "status" (choice saleStates) (JString "unused") "" <*> pageAt) (Page {rows = [saleJson (sampleSale, Just sampleNow)], page = 1, size = 30, count = 1})
+          ((,,,,) <$> days "from" <*> days "to" <*> may InQuery "kind" (choice kindNames') (JString "gift_card") "" <*> may InQuery "status" (choice saleStates) (JString "unused") "" <*> pageAt) (Page {rows = [saleJson Es (sampleSale, Just sampleNow)], page = 1, size = 30, count = 1})
           "Sin comisión si todavía no hay un acuerdo confirmado."
           (\s (from', to', kind, state', at) -> reading (do
              l <- salesOf s (AskedSales {since = from', until = to', text = "", kind, state = state', noAgreement = False, page = at})
              times <- select (do { x <- from sales; where_ (oneOf x.id [SalesId x'.id | x' <- l.rows]); pure ((\(SalesId k) t -> (k, t)) <$> col x.id <*> col x.at) })
-             pure (listed (\x -> saleJson (x, lookup x.id times)) at l)))
-      , showing ["from", "to", "by"] $ endpoint "GET /me/metrics" "Ver las métricas" Reading (Just SeeNumbers) ((,,,) <$> days "from" <*> days "to" <*> may InQuery "by" (choice [(k, k) | k <- ["day", "week", "month"]]) (JString "month") "Cómo se agrupa la serie." <*> inBranch') (One (numbersJson sampleNumbers))
+             pure (listed (\x -> saleJson s.lang (x, lookup x.id times)) at l)))
+      , showing ["from", "to", "by"] $ endpoint "GET /me/metrics" "Ver las métricas" Reading (Just SeeNumbers) ((,,,) <$> days "from" <*> days "to" <*> may InQuery "by" (choice [(k, k) | k <- ["day", "week", "month"]]) (JString "month") "Cómo se agrupa la serie." <*> inBranch') (One (numbersJson Es sampleNumbers))
           "De los últimos seis meses si no decís cuándo, y de dos años a lo sumo."
-          (\s (from', to', by, b) -> reading (One . numbersJson <$> numbers s (Period {last = Nothing, since = from', until = to', by = fromMaybe "month" by, branch = b})))
-      , endpoint "GET /me/payouts" "Listar tus liquidaciones" Reading (Just SeePayouts) ((,) <$> may InQuery "status" (choice payoutStates) (JString "paid") "" <*> pageAt) (Page {rows = [object (payoutFields samplePayout.payout)], page = 1, size = 50, count = 1}) ""
-          (\s (status, at) -> reading ((\l -> Page {rows = map (object . payoutFields) l.rows, page = at + 1, size = 50, count = l.count}) <$> payoutsAsked s (AskedPayouts {month = "", kind = Nothing, status, reception = Nothing, number = "", currency = "", page = at})))
-      , endpoint "GET /me/payouts/{id}" "Ver una liquidación" Reading (Just SeePayouts) (inPath "pyt" "") (One (payoutPageJson samplePayout)) "Con cada venta que tiene." (\s n -> maybe (Left Missing) (Right . One . payoutPageJson) <$> always db (payoutPage s n))
-      , endpoint "POST /me/payouts/{id}/invoice" "Subir la factura" Writing (Just HandlePayouts) ((,) <$> inPath "pyt" "" <*> aFile "factura.pdf" "application/pdf") (One (payoutPageJson samplePayout)) "PDF, JPG, PNG o WebP." (\s (n, u) -> changing (Just <$> sendInvoice s (n, u)) (payoutNow s n))
-      , endpoint "POST /me/payouts/{id}/received" "Confirmar que llegó el pago" Writing (Just HandlePayouts) (inPath "pyt" "") (One (payoutPageJson samplePayout)) "" (\s n -> changing (Just <$> received s n) (payoutNow s n))
-      , endpoint "POST /me/payouts/{id}/claim" "Avisar que algo no cuadra" Writing (Just HandlePayouts) ((,) <$> inPath "pyt" "" <*> must' (may InBody "text" (filled 2000) (JString "Faltan dos ventas del 30/10") "Qué pasó, desde 10 caracteres.")) (One (payoutPageJson samplePayout)) ""
+          (\s (from', to', by, b) -> reading (One . numbersJson s.lang <$> numbers s (Period {last = Nothing, since = from', until = to', by = fromMaybe "month" by, branch = b})))
+      , endpoint "GET /me/payouts" "Listar tus liquidaciones" Reading (Just SeePayouts) ((,) <$> may InQuery "status" (choice payoutStates) (JString "paid") "" <*> pageAt) (Page {rows = [object (payoutFields Es samplePayout.payout)], page = 1, size = 50, count = 1}) ""
+          (\s (status, at) -> reading ((\l -> Page {rows = map (object . payoutFields s.lang) l.rows, page = at + 1, size = 50, count = l.count}) <$> payoutsAsked s (AskedPayouts {month = "", kind = Nothing, status, reception = Nothing, number = "", currency = "", page = at})))
+      , endpoint "GET /me/payouts/{id}" "Ver una liquidación" Reading (Just SeePayouts) (inPath "pyt" "") (One (payoutPageJson Es samplePayout)) "Con cada venta que tiene." (\s n -> maybe (Left Missing) (Right . One . payoutPageJson s.lang) <$> always db (payoutPage s n))
+      , endpoint "POST /me/payouts/{id}/invoice" "Subir la factura" Writing (Just HandlePayouts) ((,) <$> inPath "pyt" "" <*> aFile "factura.pdf" "application/pdf") (One (payoutPageJson Es samplePayout)) "PDF, JPG, PNG o WebP." (\s (n, u) -> changing (Just <$> sendInvoice s (n, u)) (payoutNow s n))
+      , endpoint "POST /me/payouts/{id}/received" "Confirmar que llegó el pago" Writing (Just HandlePayouts) (inPath "pyt" "") (One (payoutPageJson Es samplePayout)) "" (\s n -> changing (Just <$> received s n) (payoutNow s n))
+      , endpoint "POST /me/payouts/{id}/claim" "Avisar que algo no cuadra" Writing (Just HandlePayouts) ((,) <$> inPath "pyt" "" <*> must' (may InBody "text" (filled 2000) (JString "Faltan dos ventas del 30/10") "Qué pasó, desde 10 caracteres.")) (One (payoutPageJson Es samplePayout)) ""
           (\s (n, text') -> changing (Just <$> complain set s (n, text')) (payoutNow s n)) ]}
   , Group {name = "Planillas", about = "Se piden, se arman solas en un momento y se bajan. Duran siete días.", requests =
       [ showing ["kind", "from", "to", "format"] $ endpoint "POST /me/exports" "Pedir una planilla" Writing (Just Domain.Export)
@@ -304,8 +305,8 @@ groups db set =
     one = \case { x : _ -> Right (One x); [] -> Left Missing }
     made = \case { x : _ -> Made x; [] -> Done }
     newest f xs = made (map f (reverse xs))
-    pubNow s n = listToMaybe . map (pubJson set.address) <$> pubsOf s (Just n)
-    payoutNow s n = fmap payoutPageJson <$> payoutPage s n
+    pubNow s n = listToMaybe . map (pubJson s.lang set.address) <$> pubsOf s (Just n)
+    payoutNow s n = fmap (payoutPageJson s.lang) <$> payoutPage s n
     whole' s = profileJson s <$> sells s.merchant <*> profile s
     firstOf s = \case { OnDay d -> startOf s.zone d; At t -> Just t }
     lastOf s = \case { OnDay d -> endOf s.zone d; At t -> Just t }
@@ -395,7 +396,7 @@ noProduct s = Product {id = 0, name = "", description = "", offer = Gift "" "", 
 -- What a product gives, field by field, as they are changed.
 data Parts = Parts {kind :: Kind, fixed, low, high :: Maybe Money, use :: Use, percent' :: Maybe Int, off :: Maybe Money, reward, condition :: String}
 
-productFields :: Takes (Product -> Either [(String, Said)] Product)
+productFields :: Takes (Product -> Either [(String, Say)] Product)
 productFields = (\offered others p -> (\offer -> others (p {offer})) <$> whole'' (offered (parts p.offer))) <$> offers <*> changes
   [ text' "name" 200 "Gift card de $ 1.000" "" `sets` \v p -> p {name = v}, text' "description" 2000 "Para usar de a poco" "" `sets` \v p -> p {description = v}, text' "currency" 3 "UYU" "La de tu país, si no se dice." `sets` \v p -> p {currency = v}
   , may InBody "everywhere" flag (JBool False) "Que se usa en cualquier país." `sets` \v p -> p {everywhere = v}, may InBody "countries" (many 30 (written 2)) (toJson ["UY" :: String]) "En qué países se usa. El tuyo, si no se dice." `sets` \v p -> p {countries = v}
@@ -427,7 +428,7 @@ productFields = (\offered others p -> (\offer -> others (p {offer})) <$> whole''
                           | otherwise -> Left [("percentage", required)]
       _ -> Left [("amount", required)]
 
-stockFields :: Takes (Either [(String, Said)] Stock)
+stockFields :: Takes (Either [(String, Say)] Stock)
 stockFields = build <$> must' (may InBody "source" (choice sources) (JString "quantity") "De dónde salen: una cantidad, un monto total, códigos tuyos, o un código para todos.")
   <*> may InBody "redeemedAt" (choice places) (JString "portal") "Dónde se canjean los de quantity." <*> may InBody "quantity" (whole 1 1000000) (toJson (100 :: Int)) "Cuántos. De un código para todos, el tope." <*> may InBody "budget" amount (JString "50000") "El monto total, para una gift card."
   <*> may InBody "codes" (many 10000 (written 64)) (toJson ["VERANO-001" :: String]) "Los tuyos, que se canjean en tu sistema." <*> may InBody "code" (filled 32) (JString "VERANO20") "El código para todos, de un descuento."
@@ -527,4 +528,4 @@ lineJson lang l = object (["code" .= l.code, "productName" .= said l.product, "a
   Redeemed i n -> ["outcome" .= ("redeemed" :: String), "redemptionId" .= idOf "red" i, "formattedNumber" .= formatted n]
   Reported -> ["outcome" .= ("reported" :: String)]
   Broke -> ["outcome" .= ("failed" :: String)]
-  CannotBe why -> ["outcome" .= ("rejected" :: String), "error" .= object ["code" .= snd (refusalOf why), "message" .= refusalIn lang why]])
+  CannotBe why -> ["outcome" .= ("rejected" :: String), "error" .= object ["code" .= snd (refusalOf why), "message" .= inLang lang (refusalText why)]])

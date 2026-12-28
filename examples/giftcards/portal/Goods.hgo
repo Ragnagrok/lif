@@ -5,7 +5,10 @@ import Api
 import Data.Maybe (isJust)
 import qualified Data.String as S
 import Domain
+import Lif.Words
+import qualified Lif.Money as Money
 import Look
+import Speech
 import Vef.Html hiding (start)
 
 -- A new one of a kind. With one country to offer it in, it is there and in its currency;
@@ -48,11 +51,12 @@ wroteGoods env k v f = case k of
         out = [b | b <- chosen', b.country `notElem` after]
         rest = [b | b <- chosen', b.country `elem` after]
         those = if null rest then [b | b <- env.seat.branches, b.country `elem` after] else rest
+        cleared = [("branches", As (S.intercalate ", " (map (.name) out)))]
         f' = case after of
           [c] | fresh', f # "currency" == "" -> wrote "currency" (maybe "" (.currency) (country c)) (wrote k v f)
           _ -> wrote k v f
      in if null out then f' else
-          wrote "none" (if null those then "1" else "") (wrote "told" ("Desmarcamos " ++ S.intercalate ", " (map (.name) out) ++ (if null rest && not (null those) then ", y elegimos las de los otros países" else "")) (wrote "branches" (fromSeveral (map (.id) those)) f'))
+          wrote "none" (if null those then "1" else "") (wrote "told" (if null rest && not (null those) then telling "Desmarcamos {branches}, y elegimos las de los otros países" cleared else telling "Desmarcamos {branches}" cleared) (wrote "branches" (fromSeveral (map (.id) those)) f'))
   "branches" -> wrote "told" "" (wrote "none" "" (wrote k v f))
   _ -> wrote k v f
   where fresh' = f # "old" == ""
@@ -64,10 +68,10 @@ toProduct env n f = do
     "fixed" -> (\a -> Card (Fixed a) use) <$> sum' "amount"
     "between" -> (\a b -> Card (Between a b) use) <$> sum' "least" <*> sum' "most"
     "good" -> Good <$> sum' "amount"
-    "percent" -> maybe (Left (Wrong {field = "percent", why = "Es un número entero de 1 a 100"})) (\p -> Right (Percent p (f # "condition"))) (read (S.strip (f # "percent")))
+    "percent" -> maybe (Left (Wrong {field = "percent", why = say "Es un número entero de 1 a 100"})) (\p -> Right (Percent p (f # "condition"))) (read (S.strip (f # "percent")))
     "off" -> (\a -> Off a (f # "condition")) <$> sum' "amount"
-    _ -> if S.strip (f # "gift") == "" then Left (Wrong {field = "gift", why = "Falta decir qué se regala"}) else Right (Gift (f # "gift") (f # "condition"))
-  if f # "none" == "1" && not (on' f "everywhere") then Left (Wrong {field = "branches", why = "No tenés sucursales en esos países: sumá el país que sacaste, o cargá antes una sucursal allá"}) else
+    _ -> if S.strip (f # "gift") == "" then Left (Wrong {field = "gift", why = say "Falta decir qué se regala"}) else Right (Gift (f # "gift") (f # "condition"))
+  if f # "none" == "1" && not (on' f "everywhere") then Left (Wrong {field = "branches", why = say "No tenés sucursales en esos países: sumá el país que sacaste, o cargá antes una sucursal allá"}) else
     Right (Product
       { id = n, name = f # "name", description = f # "description", offer, currency = f # "currency", everywhere = on' f "everywhere"
       , countries = if on' f "everywhere" then [] else listed f "lands", branches = several f "branches", status = Draft
@@ -75,7 +79,7 @@ toProduct env n f = do
       , free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = "" })
   where
     use = if f # "use" == "Once" then Once else Many
-    sum' k = maybe (Left (Wrong {field = k, why = "Escribí un monto, como 1.500"})) Right (money' (f # k))
+    sum' k = maybe (Left (Wrong {field = k, why = say "Escribí un monto, como 1.500"})) Right (money' (f # k))
 
 -- Of which country the document is: the product's, until another one is chosen.
 asksLand :: Env -> Form -> String
@@ -84,18 +88,18 @@ asksLand env f = if f # "asksCountry" /= "" then f # "asksCountry" else case lis
 -- Of one that there is already, what cannot be changed is shown and not asked for.
 goodsFields :: Env -> (String -> String -> msg) -> Form -> Maybe ProductPage -> [Html msg]
 goodsFields env w f there =
-  [picks w f "kind" "¿Qué vas a vender?" [(show k, fst (kindNames k), about) | (k, about) <- [(Discount, "Un beneficio, sin plata de por medio"), (GiftCard, "Saldo para gastar"), (Voucher, "Un producto o servicio ya pago")], k `elem` env.seat.kinds] | not (isJust there), length env.seat.kinds > 1]
-    ++ [typed w f "name" "Nombre" (if alive then "Con el producto activo lo cambiamos nosotros: escribinos" else "Corto y claro, qué ofrecés: tu comercio ya se ve al lado. Por ejemplo, " ++ example) [readonly alive], area w f "description" "Descripción" "Cómo funciona: sobre qué productos o servicios vale" 3]
-    ++ (if alive then [div [class_ "field"] [span [class_ "label"] [text "Valor"], p [] [text (maybe "" (\x -> offerText x.product.currency x.product.offer) there)], p [class_ "hint"] [text "Con el producto activo no se cambia. Si quedó mal cargado y todavía no vendió, escribinos."]]] else value')
-    ++ [picks w f "use" "¿Cómo se usa el saldo?" [("Many", "En varias compras", "Hasta que se termina"), ("Once", "De una sola vez", "Si queda saldo, se pierde")] | f # "kind" == "GiftCard"]
-    ++ [picks w f "everywhere" "¿Dónde se usa?" [("", "En estos países", ""), ("1", "En cualquier país (internacional)", "Para lo que se usa online desde cualquier lugar, como una app o un curso")]]
-    ++ [choices w f "lands" "Países" (if several' then "" else "Para sumar otro, agregalo en Perfil del comercio, en dónde ofrecés tus productos") [(c, maybe c (.name) (country c), "") | c <- lands] | not (on' f "everywhere")]
-    ++ (if fixedCurrency then [div [class_ "field"] [span [class_ "label"] [text "Moneda"], p [] [text (f # "currency")], p [class_ "hint"] [text (if alive then "Con el producto activo no se cambia" else "Queda fija desde el primer lote")]]] else
-         [chosen w f "currency" "Moneda" "La de los montos del producto, sus códigos y su liquidación" ([("", "Elegí la moneda") | f # "currency" == ""] ++ [(c, c) | c <- currencies])])
-    ++ [notice "warn" [text ("La moneda no es la de ninguno de esos países (" ++ S.intercalate ", " monies ++ "). Si es a propósito, seguí.")] | f # "currency" /= "", not (on' f "everywhere"), monies /= [], f # "currency" `notElem` monies]
-    ++ [choices w f "branches" "Sucursales" "Sin elegir ninguna, vale en todas" [(show b.id, b.name, if here b then "" else "Está en " ++ maybe b.country (.name) (country b.country)) | b <- env.seat.branches] | not (null env.seat.branches)]
+  [picks w f "kind" (tell "¿Qué vas a vender?") [(show k, fst (kindNames k), about) | (k, about) <- [(Discount, tell "Un beneficio, sin plata de por medio"), (GiftCard, tell "Saldo para gastar"), (Voucher, tell "Un producto o servicio ya pago")], k `elem` env.seat.kinds] | not (isJust there), length env.seat.kinds > 1]
+    ++ [typed w f "name" (tell "Nombre") (if alive then tell "Con el producto activo lo cambiamos nosotros: escribinos" else telling "Corto y claro, qué ofrecés: tu comercio ya se ve al lado. Por ejemplo, {example}" [("example", As example)]) [readonly alive], area w f "description" (tell "Descripción") (tell "Cómo funciona: sobre qué productos o servicios vale") 3]
+    ++ (if alive then [div [class_ "field"] [span [class_ "label"] [text (tell "Valor")], p [] [text (maybe "" (\x -> told (offerText x.product.currency x.product.offer)) there)], p [class_ "hint"] [text (tell "Con el producto activo no se cambia. Si quedó mal cargado y todavía no vendió, escribinos.")]]] else value')
+    ++ [picks w f "use" (tell "¿Cómo se usa el saldo?") [("Many", tell "En varias compras", tell "Hasta que se termina"), ("Once", tell "De una sola vez", tell "Si queda saldo, se pierde")] | f # "kind" == "GiftCard"]
+    ++ [picks w f "everywhere" (tell "¿Dónde se usa?") [("", tell "En estos países", ""), ("1", tell "En cualquier país (internacional)", tell "Para lo que se usa online desde cualquier lugar, como una app o un curso")]]
+    ++ [choices w f "lands" (tell "Países") (if several' then "" else tell "Para sumar otro, agregalo en Perfil del comercio, en dónde ofrecés tus productos") [(c, told (landName c), "") | c <- lands] | not (on' f "everywhere")]
+    ++ (if fixedCurrency then [div [class_ "field"] [span [class_ "label"] [text (tell "Moneda")], p [] [text (f # "currency")], p [class_ "hint"] [text (if alive then tell "Con el producto activo no se cambia" else tell "Queda fija desde el primer lote")]]] else
+         [chosen w f "currency" (tell "Moneda") (tell "La de los montos del producto, sus códigos y su liquidación") ([("", tell "Elegí la moneda") | f # "currency" == ""] ++ [(c, c) | c <- currencies])])
+    ++ [notice "warn" [text (telling "La moneda no es la de ninguno de esos países ({currencies}). Si es a propósito, seguí." [("currencies", As (S.intercalate ", " monies))])] | f # "currency" /= "", not (on' f "everywhere"), monies /= [], f # "currency" `notElem` monies]
+    ++ [choices w f "branches" (tell "Sucursales") (tell "Sin elegir ninguna, vale en todas") [(show b.id, b.name, if here b then "" else telling "Está en {country}" [("country", maybe (As b.country) (say . (.name)) (country b.country))]) | b <- env.seat.branches] | not (null env.seat.branches)]
     ++ [p [class_ "hint", role "status"] [text (f # "told")] | f # "told" /= ""]
-    ++ [notice "warn" [text ("«Todas» incluye las que tenés en otros países: " ++ S.intercalate ", " [b.name | b <- env.seat.branches, not (here b)])] | null (several f "branches"), f # "none" /= "1", any (not . here) env.seat.branches]
+    ++ [notice "warn" [text (telling "«Todas» incluye las que tenés en otros países: {branches}" [("branches", As (S.intercalate ", " [b.name | b <- env.seat.branches, not (here b)]))])] | null (several f "branches"), f # "none" /= "1", any (not . here) env.seat.branches]
     ++ asking'
   where
     alive = maybe False (\x -> x.product.status /= Draft) there
@@ -105,27 +109,27 @@ goodsFields env w f there =
     dedup xs = case xs of { [] -> []; x : rest -> x : dedup (filter (/= x) rest) }
     monies = dedup [c.currency | l <- listed f "lands", Just c <- [country l]]
     here b = on' f "everywhere" || b.country `elem` listed f "lands"
-    example = case f # "kind" of { "GiftCard" -> "«Gift card $ 10.000»"; "Voucher" -> "«Masaje de 60 minutos»"; _ -> "«-20% en cortes y color»" }
+    example = case f # "kind" of { "GiftCard" -> tell "«Gift card $ 10.000»"; "Voucher" -> tell "«Masaje de 60 minutos»"; _ -> tell "«-20% en cortes y color»" }
     sum' k t = typed w f k t "" [attribute "inputmode" "decimal"]
     value' = (case f # "kind" of
-      "GiftCard" -> [picks w f "offer" "¿Cuánto vale?" [("fixed", "Un monto fijo", ""), ("between", "Un rango", "Lo que elija quien compra, entre un mínimo y un máximo")]]
+      "GiftCard" -> [picks w f "offer" (tell "¿Cuánto vale?") [("fixed", tell "Un monto fijo", ""), ("between", tell "Un rango", tell "Lo que elija quien compra, entre un mínimo y un máximo")]]
       "Voucher" -> []
-      _ -> [picks w f "offer" "¿Qué descuento das?" [("percent", "Porcentaje", "15% off"), ("off", "Monto fijo", "$ 500 off"), ("gift", "Regalo", "También el 2x1 y la segunda unidad gratis")]])
+      _ -> [picks w f "offer" (tell "¿Qué descuento das?") [("percent", tell "Porcentaje", told (offerText "" (Percent 15 ""))), ("off", tell "Monto fijo", told (offerText "" (Off (Money.units 500) ""))), ("gift", tell "Regalo", tell "También el 2x1 y la segunda unidad gratis")]])
       ++ (case f # "offer" of
-        "between" -> [div [class_ "pair"] [sum' "least" "Mínimo", sum' "most" "Máximo"]]
-        "percent" -> [typed w f "percent" "Porcentaje" "Un número entero de 1 a 100" [attribute "inputmode" "numeric"], condition "Opcional. Por ejemplo, sólo los martes"]
-        "off" -> [sum' "amount" "Monto a descontar", condition "Opcional. Por ejemplo, en el local de Palermo"]
-        "gift" -> [typed w f "gift" "¿Qué se regala?" "Por ejemplo, la segunda unidad" [], condition "Opcional. Por ejemplo, con la compra de una"]
-          ++ [p [class_ "hint", role "status"] [text ("Se va a leer: «" ++ offerText "" (Gift (f # "gift") (f # "condition")) ++ "»")] | S.strip (f # "gift") /= ""]
-        "good" -> [typed w f "amount" "Precio de referencia" "Cuánto vale lo que ofrecés. Si es una promoción sin precio, cargala como descuento" [attribute "inputmode" "decimal"]]
-        _ -> [sum' "amount" "Monto"])
-    condition hint = typed w f "condition" "Condición" hint []
+        "between" -> [div [class_ "pair"] [sum' "least" (tell "Mínimo"), sum' "most" (tell "Máximo")]]
+        "percent" -> [typed w f "percent" (tell "Porcentaje") (tell "Un número entero de 1 a 100") [attribute "inputmode" "numeric"], condition (tell "Opcional. Por ejemplo, sólo los martes")]
+        "off" -> [sum' "amount" (tell "Monto a descontar"), condition (tell "Opcional. Por ejemplo, en el local de Palermo")]
+        "gift" -> [typed w f "gift" (tell "¿Qué se regala?") (tell "Por ejemplo, la segunda unidad") [], condition (tell "Opcional. Por ejemplo, con la compra de una")]
+          ++ [p [class_ "hint", role "status"] [text (telling "Se va a leer: «{offer}»" [("offer", offerText "" (Gift (f # "gift") (f # "condition")))])] | S.strip (f # "gift") /= ""]
+        "good" -> [typed w f "amount" (tell "Precio de referencia") (tell "Cuánto vale lo que ofrecés. Si es una promoción sin precio, cargala como descuento") [attribute "inputmode" "decimal"]]
+        _ -> [sum' "amount" (tell "Monto")])
+    condition hint = typed w f "condition" (tell "Condición") hint []
     theirs = case there of { Just x -> any (\l -> l.place == TheirSystem && l.status `elem` [Selling, Filling, SoldOut]) x.lots; Nothing -> False }
     asking'
       | not env.seat.asksOn = []
-      | theirs, not (on' f "asks") = [p [class_ "hint"] [text "No puede pedir los datos de quien usa el código: tiene códigos que se canjean en tu sistema, donde nadie los verifica."]]
-      | otherwise = [ticked w f "asks" "Pedir los datos de quien usa el código: se verifica el documento al canjear"]
+      | theirs, not (on' f "asks") = [p [class_ "hint"] [text (tell "No puede pedir los datos de quien usa el código: tiene códigos que se canjean en tu sistema, donde nadie los verifica.")]]
+      | otherwise = [ticked w f "asks" (tell "Pedir los datos de quien usa el código: se verifica el documento al canjear")]
           ++ (if on' f "asks" then
-                [ choices w f "documents" "¿Qué documento se acepta?" "" [("CI", "Cédula", ""), ("DNI", "DNI", ""), ("PASSPORT", "Pasaporte", "")]
-                , chosen w (wrote "asksCountry" (asksLand env f) f) "asksCountry" "País del documento" "" [(c.code, c.name) | c <- countries]
-                , ticked w f "fullName" "Pedir también nombre y apellido" ] else [])
+                [ choices w f "documents" (tell "¿Qué documento se acepta?") "" [("CI", tell "Cédula", ""), ("DNI", "DNI", ""), ("PASSPORT", tell "Pasaporte", "")]
+                , chosen w (wrote "asksCountry" (asksLand env f) f) "asksCountry" (tell "País del documento") "" landNames
+                , ticked w f "fullName" (tell "Pedir también nombre y apellido") ] else [])

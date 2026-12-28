@@ -13,7 +13,8 @@ import Control.Concurrent.Async (concurrently, concurrently_)
 import Control.Monad
 import Counter (forgetPeople)
 import Data.Encoding (base64DecodeBytes)
-import Data.Json (decode)
+import qualified Crypto.Hash as Hash
+import Data.Json (decode, encode)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Data.Time (Time, getCurrentTime)
@@ -26,6 +27,8 @@ import Lif.Alarm hiding (News (..))
 import qualified Lif.Alarm as Alarm
 import Lif.Clock
 import Letters (page)
+import Lif.Words hiding (keep)
+import Words
 import Lif.Mail (mailing, mailsAs)
 import Lif.Migration (migrate)
 import Lif.Queue
@@ -95,13 +98,13 @@ working db set smtp = do
   where
     -- who works here is told once when something is late, and once when it is not any more
     late =
-      [ alarm "payouts" (waitsOver closing 900) (tells "Los cierres de período están atrasados")
-      , alarm "codes" (waitsOver Loads.loading 900) (tells "Las cargas de códigos están atrasadas")
-      , alarm "mails" (waitsOver mailing 900) (tells "Los correos están atrasados")
+      [ alarm "payouts" (waitsOver closing 900) (tells (say "Los cierres de período están atrasados") (say "Los cierres de período ya no están atrasados"))
+      , alarm "codes" (waitsOver Loads.loading 900) (tells (say "Las cargas de códigos están atrasadas") (say "Las cargas de códigos ya no están atrasadas"))
+      , alarm "mails" (waitsOver mailing 900) (tells (say "Los correos están atrasados") (say "Los correos ya no están atrasados"))
       ]
-    tells what = \case
-      Alarm.Began why -> tellStaff what ("Se ve en " ++ set.address ++ workAt ++ "\n\n" ++ why)
-      Alarm.Ended _ -> tellStaff (what ++ ": ya no") ("Se puso al día. Se ve en " ++ set.address ++ workAt)
+    tells what after = \case
+      Alarm.Began why -> tellStaff set what (paragraphs [saying "Ver el trabajo: {url}" [("url", As (set.address ++ workAt))], As why])
+      Alarm.Ended _ -> tellStaff set after (paragraphs [say "Se puso al día.", saying "Ver el trabajo: {url}" [("url", As (set.address ++ workAt))]])
 
     -- One transaction for each merchant and each payout: one of them all would
     -- meet whoever is selling, again and again, and undo everyone's for one.
@@ -131,7 +134,7 @@ serving :: DB -> Settings -> String -> IO ()
 serving db set port = do
   shopRoutes <- fakeShop "UYU" "permiso-de-prueba" set.address
   let calls = callRoutes (counted db) (portalOf db set) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set)
-      all' = sessions db set ++ [fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ watch db workAt (fmap (maybe False (.staff)) . whoAsks db) ++ [route "GET /docs/partner" (\_ -> pure (html (reference set (groups db set))))] ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
+      all' = sessions db set ++ [speech db, fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ watch db workAt (fmap (maybe False (.staff)) . whoAsks db) ++ [route "GET /docs/partner" (\_ -> pure (html (reference set (groups db set))))] ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
   listen ("localhost:" ++ port) >>= \case
     Left why -> putStrLn why >> exitWith (ExitFailure 1)
     Right l -> do
@@ -143,10 +146,11 @@ guarded :: Http.Handler -> Http.Handler
 guarded go r = go r >>= \a -> pure (foldl (\x (k, v) -> withHeader k v x) a
   [("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin")])
 
-session, inMerchant, buyerName :: String
+session, inMerchant, buyerName, spoken :: String
 session = "sesion"
 inMerchant = "comercio"
 buyerName = "comprador"
+spoken = "idioma"
 
 whoAsks :: DB -> Request -> IO (Maybe Who)
 whoAsks db r = case cookie session r of
@@ -164,6 +168,24 @@ counted db r = do
 buyerOf :: Request -> Maybe String
 buyerOf r = cookie buyerName r
 
+-- In which language a page is: that of who signed in, or the one that was chosen in this browser,
+-- or the one that the browser asks for.
+readIn :: DB -> Request -> IO Lang
+readIn db r = maybe (fromMaybe Es (chosen <|> (header "Accept-Language" r >>= langOf))) (.lang) <$> whoAsks db r
+  where chosen = cookie spoken r >>= (`lookup` langs)
+
+-- What the page is told before it starts: its language, and its texts in it if they are
+-- not those that it has.
+speech :: DB -> Route
+speech db = route "GET /idioma.js" $ \r -> do
+  lang <- readIn db r
+  let words' = encode [nameOf lang, catalogueOf lang]
+      tag' = "\"" ++ S.take 20 (Hash.sha256 words') ++ "\""
+      -- each has its own, so nobody between the two may keep it
+      kept' = withHeader "Cache-Control" "private, no-cache" . withHeader "ETag" tag'
+  pure (kept' (if header "If-None-Match" r == Just tag' then withStatus 304 noContent
+    else withHeader "Content-Type" "text/javascript; charset=utf-8" (text ("words=" ++ words' ++ ";document.documentElement.lang=words[0]"))))
+
 -- What gives a cookie or takes it away, which a call cannot.
 sessions :: DB -> Settings -> [Route]
 sessions db set =
@@ -178,31 +200,39 @@ sessions db set =
           _ -> do
             -- it takes as long for who has no account
             when (isNothing found) (() <$ hashPassword (u :: LogIn).password)
-            no "password" "El email o la contraseña no coinciden"
+            no "password" (say "El email o la contraseña no coinciden")
   , route "POST /cuenta" $ body $ \u r -> tries ("sign-up/" ++ from' r) 20 3600 $ do
       hash <- hashPassword u.password
       code <- token digits 6
       inviteCode <- token letterDigits 8
-      transaction db (signUp set hash code inviteCode u) >>= either (pure . json . no') enters
+      lang <- readIn db r
+      transaction db (signUp set lang hash code inviteCode u) >>= either (pure . json . no') enters
   , route "POST /invitacion" $ body $ \a r -> tries ("accept/" ++ from' r) 20 3600 $ do
       known <- always db (passwordOf a)
       hash <- hashPassword a.password
-      transaction db (accept hash (maybe False (checkPassword a.password) known) a) >>= either (pure . json . no') enters
+      lang <- readIn db r
+      transaction db (accept lang hash (maybe False (checkPassword a.password) known) a) >>= either (pure . json . no') enters
   , route "POST /salir" $ \r -> do
       forM_ (cookie session r) (always db . signOut)
       pure (gone session (gone inMerchant ok))
   , route "POST /comercio" $ body $ \n r -> do
       whoAsks db r >>= mapM_ (\w -> always db (enteredIn w.user n))
       pure (keeping inMerchant (show (n :: Int)) ok)
+  -- of this browser, and of whoever is in it
+  , route "POST /idioma" $ body $ \name r -> case lookup name langs of
+      Nothing -> pure (withStatus 400 (text "There is no such language"))
+      Just lang -> do
+        whoAsks db r >>= mapM_ (\w -> always db (() <$ update users (\u -> [u.lang .= val (nameOf lang)]) (\u -> u.id .== val w.user)))
+        pure (keeping spoken name ok)
   , route "POST /comprador" $ body $ \name _ ->
-      let clean' = S.strip name in if clean' == "" || S.length clean' > 60 then no "name" "Escribí tu nombre" else pure (keeping buyerName clean' ok)
+      let clean' = S.strip name in if clean' == "" || S.length clean' > 60 then no "name" (say "Escribí tu nombre") else pure (keeping buyerName clean' ok)
   ]
   where
     body go r = either (\_ -> pure (withStatus 400 (text "What was sent cannot be read"))) (\x -> go x r) (decode r.body)
     -- what a proxy adds is the last; without one, anybody could write it
     from' r = fromMaybe "" ((if S.isPrefixOf "https://" set.address then S.strip . S.takeWhileEnd (/= ',') <$> header "X-Forwarded-For" r else Nothing) <|> (fst . S.breakOn ":" <$> remoteAddress r))
     tries key most seconds go = limited db key most seconds >>= \case
-      Left wait -> no "" ("Probaste muchas veces. Esperá " ++ show (quot (wait + 59) 60) ++ " minutos")
+      Left wait -> no "" (saying "Probaste muchas veces. Esperá {n:un minuto|{n} minutos}" [("n", Count (quot (wait + 59) 60))])
       Right _ -> go
     no field why = pure (json (Left (Wrong {field, why}) :: Done))
     no' :: Wrong -> Done
@@ -259,7 +289,7 @@ orderRoute db set = route "GET /liquidaciones/{id}/orden-de-pago.pdf" $ \r -> do
        found <- always db ((,) <$> profile s <*> payoutPage s n)
        pure $ case found of
          (p, Just x) | x.payout.kind == PaymentOrder ->
-           withHeader "Cache-Control" "private, no-store" (withHeader "Content-Disposition" ("inline; filename=\"" ++ formattedPayout x.payout.number ++ ".pdf\"") (bytes "application/pdf" (paymentOrder set.brand p s.country x)))
+           withHeader "Cache-Control" "private, no-store" (withHeader "Content-Disposition" ("inline; filename=\"" ++ formattedPayout x.payout.number ++ ".pdf\"") (bytes "application/pdf" (paymentOrder s.lang set.brand p s.country x)))
          _ -> notFound
     _ -> pure notFound
 

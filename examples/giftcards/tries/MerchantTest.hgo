@@ -24,6 +24,7 @@ import Schema
 import qualified Staff
 import Test.QuickCheck
 import World
+import Words
 
 eachCountryChecksItsNumber :: Property
 eachCountryChecksItsNumber = ([(c, n) | (c, n) <- good, isJust (wrongTax c n)], [(c, n) | (c, n) <- bad, isNothing (wrongTax c n)]) === ([], [])
@@ -43,7 +44,7 @@ fresh' db land kinds = do
   mark <- token digits 10
   code <- token letterDigits 8
   let phone = if land == "AR" then "11 5555 0101" else if land == "UY" then "099 123 456" else "+44 7911 123456"
-  user <- does db (signUp set "hash" "123456" code (SignUp {kinds, merchant = "Nuevo " ++ mark, country = land, zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone, password = "secreta123", invite = "", heard = "", terms = True}))
+  user <- does db (signUp set Es "hash" "123456" code (SignUp {kinds, merchant = "Nuevo " ++ mark, country = land, zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone, password = "secreta123", invite = "", heard = "", terms = True}))
   who <- always db (whoIs "Portal" user Nothing) >>= \case { Just w -> pure w; Nothing -> error "nobody" }
   _ <- does db (confirmMail set who "123456")
   seatOf db user

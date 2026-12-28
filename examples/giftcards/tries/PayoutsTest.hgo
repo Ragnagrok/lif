@@ -49,7 +49,7 @@ itIsPaidInTheCurrencyOfTheAccount = onDatabase migrations $ \db -> do
   account db s "CL" [("account", "99990000"), ("kind", "Vista"), ("taxId", "12.345.678-5")]
   page' <- always db (payoutPage s p.id)
   mails <- lettersOf db "Te pagamos"
-  pure (why missing === "Falta el tipo de cambio: cuántos UYU son un USD" .&&. fmap (.amount) now'.inAnother === parseAmount "87.17" .&&. fmap (.account) page' === Just "Banco Uno terminada en 5678, en USD"
+  pure (why missing === "Falta el tipo de cambio: cuántos UYU son un USD" .&&. fmap (.amount) now'.inAnother === parseAmount "87.17" .&&. fmap (es . (.account)) page' === Just "Banco Uno terminada en 5678, en USD"
     .&&. property (now'.proof /= Nothing) .&&. counterexample (show mails) (map (S.isInfixOf "recepcion=confirmar") mails === [True]))
 
 anOpenComplaintCanBeConfirmed :: Property
@@ -66,7 +66,7 @@ anOpenComplaintCanBeConfirmed = onDatabase migrations $ \db -> do
   again <- now'
   does db (received s p.id)
   done <- now'
-  pure ((solved.issueOpen, solved.solved /= "") === (False, True) .&&. (again.issueOpen, again.solved) === (True, "") .&&. (done.issueOpen, S.isPrefixOf "La confirmó Ana" done.received) === (False, True))
+  pure ((solved.issueOpen, solved.solved /= "") === (False, True) .&&. (again.issueOpen, again.solved) === (True, "") .&&. (done.issueOpen, S.isPrefixOf "La confirmó Ana" (maybe "" es done.received)) === (False, True))
 
 theyAreFiltered :: Property
 theyAreFiltered = onDatabase migrations $ \db -> do

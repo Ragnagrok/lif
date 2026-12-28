@@ -1,36 +1,36 @@
 -- What each message of the counter means, and what to do with the client in front.
 module Help (messages, help) where
 
-import Api (Refusal (..))
+import Api (Refusal (..), refusalText)
 import Look
+import Speech
 import Vef.Html
-import Words (refusalText)
 
 -- A name for it, what the page says, and what to do. Those that happen most go first.
 messages :: [(String, String, String)]
 messages =
-  [ ("Está vencido", refusalText (Expired ""), "Pasó su fecha y no se puede canjear en el portal. Si querés hacer una excepción, es una decisión de tu comercio, por fuera del portal: hablá con un encargado.")
-  , ("Ya se usó", refusalText (AlreadyUsed ""), "Buscalo en los canjes: ahí ves cuándo y en qué sucursal se usó.")
-  , ("Es de otro comercio", refusalText OtherMerchant, "Pedile al cliente que revise de qué comercio es su gift card o voucher.")
-  , ("No existe", refusalText NotFound, "Revisalo letra por letra. Las confusiones más comunes son la O con el 0, y la I con el 1. Si sigue sin aparecer, pedile al cliente el mail o el mensaje donde lo recibió.")
-  , ("Es de otro comercio tuyo", "Este código es de otro comercio en el que tenés acceso.", "Cambiá de comercio en el menú, y validá el código de nuevo.")
-  , ("Nadie lo compró", refusalText NotSold, "Pasa, por ejemplo, con un código de una planilla descargada. No lo canjees: no es una venta y no se cobra.")
-  , ("Se canjea en tu sistema", refusalText NotHere, "Es de un lote que se canjea en tu caja o tu tienda online.")
-  , ("Es un código para todos", refusalText ForAll', "Es el código de una promo que reciben todos tus clientes por igual: aplicalo en tu caja o tu tienda online.")
-  , ("No vale en esta sucursal", refusalText WrongBranch, "Revisá que hayas elegido bien tu sucursal. Si es la correcta, el código no vale en este local.")
-  , ("Falta elegir la sucursal", refusalText BranchNeeded, "Elegí tu sucursal arriba del código.")
-  , ("No podés canjear en esa sucursal", refusalText NotYourBranch, "Pedile al Administrador que te la sume.")
-  , ("El monto supera el saldo", "El monto supera el saldo que le queda a la gift card.", "Se usó una parte en otra caja y no se cobró nada. Tocá «Validar de nuevo», mirá el saldo que le queda y escribí un monto que entre.")
-  , ("Se usa de una sola vez", refusalText NoParts, "No se cobró nada. Si tu cliente la usa, volvé a tocar «Canjear»: se cobra todo el saldo.")
-  , ("Faltan los datos", refusalText DataMissing, "Pasa, por ejemplo, con un código que le regalaron. Pedile que entre donde lo recibió, complete sus datos y vuelva.")
-  , ("Los datos ya se borraron", refusalText DataGone, "Los datos de las personas se borran 30 días después de que el código se usa o vence. Es lo mismo que si faltaran.")
-  , ("El documento no coincide", "No coincide. Quedan 4 intentos antes de que se bloquee la verificación.", "Revisá el número con la persona: puede ser un dígito mal tipeado. Si sigue sin coincidir, no canjees el código.")
-  , ("La verificación está bloqueada", "La verificación de este código queda bloqueada.", "Hubo 5 intentos seguidos que no coincidieron. No se puede canjear hasta la hora que dice el portal. Si la persona insiste en que es su código, que hable con un encargado.")
-  , ("La verificación venció", refusalText NotVerified, "Vale por 15 minutos y para un solo canje. No se cobró nada: escribí de nuevo el documento, verificalo y confirmá.")
-  , ("Falló al confirmar", "No pudimos confirmar el canje. Probá nuevamente.", "Mirá primero los canjes. Si aparece ahí, ya se confirmó. Si no, esperá unos segundos y probá de nuevo: ningún código se canjea dos veces.") ]
+  [ (tell "Está vencido", told (refusalText (Expired "")), tell "Pasó su fecha y no se puede canjear en el portal. Si querés hacer una excepción, es una decisión de tu comercio, por fuera del portal: hablá con un encargado.")
+  , (tell "Ya se usó", told (refusalText (AlreadyUsed "")), tell "Buscalo en los canjes: ahí ves cuándo y en qué sucursal se usó.")
+  , (tell "Es de otro comercio", told (refusalText OtherMerchant), tell "Pedile al cliente que revise de qué comercio es su gift card o voucher.")
+  , (tell "No existe", told (refusalText NotFound), tell "Revisalo letra por letra. Las confusiones más comunes son la O con el 0, y la I con el 1. Si sigue sin aparecer, pedile al cliente el mail o el mensaje donde lo recibió.")
+  , (tell "Es de otro comercio tuyo", tell "Este código es de otro comercio en el que tenés acceso.", tell "Cambiá de comercio en el menú, y validá el código de nuevo.")
+  , (tell "Nadie lo compró", told (refusalText NotSold), tell "Pasa, por ejemplo, con un código de una planilla descargada. No lo canjees: no es una venta y no se cobra.")
+  , (tell "Se canjea en tu sistema", told (refusalText NotHere), tell "Es de un lote que se canjea en tu caja o tu tienda online.")
+  , (tell "Es un código para todos", told (refusalText ForAll'), tell "Es el código de una promo que reciben todos tus clientes por igual: aplicalo en tu caja o tu tienda online.")
+  , (tell "No vale en esta sucursal", told (refusalText WrongBranch), tell "Revisá que hayas elegido bien tu sucursal. Si es la correcta, el código no vale en este local.")
+  , (tell "Falta elegir la sucursal", told (refusalText BranchNeeded), tell "Elegí tu sucursal arriba del código.")
+  , (tell "No podés canjear en esa sucursal", told (refusalText NotYourBranch), tell "Pedile al Administrador que te la sume.")
+  , (tell "El monto supera el saldo", tell "El monto supera el saldo que le queda a la gift card.", tell "Se usó una parte en otra caja y no se cobró nada. Tocá «Validar de nuevo», mirá el saldo que le queda y escribí un monto que entre.")
+  , (tell "Se usa de una sola vez", told (refusalText NoParts), tell "No se cobró nada. Si tu cliente la usa, volvé a tocar «Canjear»: se cobra todo el saldo.")
+  , (tell "Faltan los datos", told (refusalText DataMissing), tell "Pasa, por ejemplo, con un código que le regalaron. Pedile que entre donde lo recibió, complete sus datos y vuelva.")
+  , (tell "Los datos ya se borraron", told (refusalText DataGone), tell "Los datos de las personas se borran 30 días después de que el código se usa o vence. Es lo mismo que si faltaran.")
+  , (tell "El documento no coincide", tell "No coincide. Quedan 4 intentos antes de que se bloquee la verificación.", tell "Revisá el número con la persona: puede ser un dígito mal tipeado. Si sigue sin coincidir, no canjees el código.")
+  , (tell "La verificación está bloqueada", tell "La verificación de este código queda bloqueada.", tell "Hubo 5 intentos seguidos que no coincidieron. No se puede canjear hasta la hora que dice el portal. Si la persona insiste en que es su código, que hable con un encargado.")
+  , (tell "La verificación venció", told (refusalText NotVerified), tell "Vale por 15 minutos y para un solo canje. No se cobró nada: escribí de nuevo el documento, verificalo y confirmá.")
+  , (tell "Falló al confirmar", tell "No pudimos confirmar el canje. Probá nuevamente.", tell "Mirá primero los canjes. Si aparece ahí, ya se confirmó. Si no, esperá unos segundos y probá de nuevo: ningún código se canjea dos veces.") ]
 
 help :: String -> Html msg
-help support = screen "Si el código no pasa" [goesAct ["canjes"] "Canjes"]
-  ([p [class_ "lead"] [text "Revisá que esté bien escrito, y fijate la sucursal elegida, arriba del código. Después, buscá el mensaje que te apareció."]]
+help support = screen (tell "Si el código no pasa") [goesAct ["canjes"] (tell "Canjes")]
+  ([p [class_ "lead"] [text (tell "Revisá que esté bien escrito, y fijate la sucursal elegida, arriba del código. Después, buscá el mensaje que te apareció.")]]
     ++ [section [] [h2 [] [text t], p [] [strong [] [text said]], p [] [text what]] | (t, said, what) <- messages]
-    ++ [section [] [h2 [] [text "Si nada de esto funciona"], p [] [text "Anotá el código y el mensaje exacto, y escribinos a ", a [href ("mailto:" ++ support)] [text support], text "."]]])
+    ++ [section [] [h2 [] [text (tell "Si nada de esto funciona")], p [] [text (tell "Anotá el código y el mensaje exacto, y escribinos a"), text " ", a [href ("mailto:" ++ support)] [text support], text "."]]])

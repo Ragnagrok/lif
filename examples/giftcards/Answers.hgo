@@ -21,6 +21,7 @@ import Lif.Clock
 import Lif.Mail (Mail (..), mail)
 import Lif.Safe
 import Lif.Sql hiding (to)
+import Lif.Words
 import Network.HTTP.Call (Answer (..))
 import Numbers
 import Payouts
@@ -29,6 +30,7 @@ import Schema (Codes (..), Merchants (..), RedemptionsId (..), Users (..), codes
 import Shop
 import qualified Staff
 import qualified Sales
+import Words
 
 -- Of someone in a merchant, whose role may do it. The server refuses the rest.
 seated :: May -> (Seat -> a -> IO b) -> Answer Who a b
@@ -43,7 +45,6 @@ portalOf db set = Portal
   , inviterName = Anyone (\c -> always db (inviterName c))
   , confirmMail = Signed (\w c -> join <$> transaction db (confirmMail set w c))
   , sendMailCode = Signed mailCode
-  , setLang = Signed (\w l -> when (l `elem` ["es", "en", "pt"]) (always db (() <$ update users (\u -> [u.lang .= val l]) (\u -> u.id .== val w.user))))
   , home = reading Domain.Export home
   , profile = reading SeeCatalog (\s () -> profile s)
   , saveProfile = writing EditProfile (savingProfile set)
@@ -68,7 +69,7 @@ portalOf db set = Portal
   , renewKey = seated HandleKeys (\s n -> token letterDigits 40 >>= \t -> transaction db (renewKey set t s n))
   , deleteKey = writing HandleKeys deleteKey
   , banks = reading SeeBank (\s () -> bankList s.merchant)
-  , addBank = seated EditBank (\s b -> seal set.secret (sealing b.details) >>= \sealed -> transaction db (addBank s sealed b))
+  , addBank = seated EditBank (\s b -> seal set.secret (sealing b.details) >>= \sealed -> transaction db (addBank set s sealed b))
   , withdrawBank = writing EditBank withdrawBank
   , history = reading SeeHistory events
   , products = reading SeeCatalog (\s () -> productsOf s Nothing)
@@ -90,7 +91,7 @@ portalOf db set = Portal
   , joinPub = writing EditProducts joinPub
   , createLot = seated LoadCodes (\s l -> token letterDigits 30 >>= \seed -> transaction db (createLot seed s l))
   , previewLoad = seated LoadCodes (\s x -> limited db ("sheets/" ++ show s.merchant) 30 3600 >>= \case
-      Left wait -> pure (Left (Wrong {field = "codes", why = "Subiste muchas planillas en la última hora. Probá de nuevo en " ++ show (quot (wait + 59) 60) ++ " minutos"}))
+      Left wait -> pure (Left (Wrong {field = "codes", why = saying "Subiste muchas planillas en la última hora. Probá de nuevo en {n:un minuto|{n} minutos}" [("n", Count (quot (wait + 59) 60))]}))
       Right _ -> transaction db (Loads.preview set s x))
   , startLoad = writing LoadCodes Loads.startLoad
   , changeLot = writing LoadCodes changeLot
@@ -109,7 +110,7 @@ portalOf db set = Portal
   , verify = seated Redeem (\s v -> transaction db (verify set.secret s v))
   , confirm = seated Redeem (\s c -> transaction db (confirm Nothing s c))
   , tryMany = writing Redeem tryMany
-  , confirmMany = seated Redeem (\s b -> if length b.codes > 100 then pure (Left (wrong "Hasta 100 por vez")) else
+  , confirmMany = seated Redeem (\s b -> if length b.codes > 100 then pure (Left (wrong (say "Hasta 100 por vez"))) else
       Right <$> confirmMany db s b)
   , today = reading Redeem today
   , readCodes = writing Redeem codesIn
@@ -141,20 +142,20 @@ portalOf db set = Portal
     writing may go = seated may (\s a -> transaction db (go s a))
     -- to the address there is, or to another, that is then the one there is
     mailCode w address = limited db ("mail-code/" ++ show w.user) 5 3600 >>= \case
-      Left wait -> pure (Left (wrong ("Ya te mandamos varios códigos. Probá de nuevo en " ++ show (quot (wait + 59) 60) ++ " minutos")))
+      Left wait -> pure (Left (wrong (saying "Ya te mandamos varios códigos. Probá de nuevo en {n:un minuto|{n} minutos}" [("n", Count (quot (wait + 59) 60))])))
       Right _ -> do
         code <- token digits 6
         transaction db $ do
           let email = S.toLower (S.strip address)
           when (email /= "" && email /= w.email) $ do
-            needs "email" "Ese email no es válido" (goodEmail email)
-            needs "email" "Tu email ya está confirmado" (not w.confirmed)
+            needs "email" (say "Ese email no es válido") (goodEmail email)
+            needs "email" (say "Tu email ya está confirmado") (not w.confirmed)
             taken <- selectOne (do { u <- from users; where_ (u.email .== val email); pure (col u.id) })
-            needs "email" "Ese email ya tiene cuenta" (isNothing taken)
+            needs "email" (say "Ese email ya tiene cuenta") (isNothing taken)
             _ <- update users (\u -> [u.email .= val email]) (\u -> u.id .== val w.user)
             -- and that of the merchant, which was the same
             forM_ w.seat (\s -> update merchants (\m -> [m.email .= val email]) (\m -> m.id .== val s.merchant .&& m.email .== val w.email))
-          sendCode set w.user (if email == "" then w.email else email) code
+          sendCode set w.user (Reader {address = if email == "" then w.email else email, lang = w.lang}) code
 
 -- What is proposed does not rule yet, so its percentages are not told.
 agreedOnly :: Agreement -> Agreement
@@ -183,12 +184,12 @@ staffOf db set = Staff
   , judgePub = writing (Staff.judgePub set)
   , seenPub = writing (Staff.seenPub set)
   , allPayouts = reading Staff.allPayouts
-  , acceptInvoice = writing (\w n -> Staff.onPayout set w "Aprobó la factura de" n (acceptInvoice set n))
+  , acceptInvoice = writing (\w n -> Staff.onPayout set w (saying "Aprobó la factura de la {number}") n (acceptInvoice set n))
   , payTo = opening (Staff.payTo set)
-  , pay = writing (\w x -> Staff.onPayout set w "Pagó" x.id (pay set x))
-  , attachProof = writing (\w (n, u) -> Staff.onPayout set w "Subió el comprobante de" n (attachProof set (n, u)))
-  , rejectPayout = writing (\w (n, why) -> Staff.onPayout set w "Anuló" n (rejectPayout set (n, why)))
-  , solveIssue = writing (\w n -> Staff.onPayout set w "Resolvió el aviso de" n (solveIssue set n))
+  , pay = writing (\w x -> Staff.onPayout set w (saying "Pagó la {number}") x.id (pay set x))
+  , attachProof = writing (\w (n, u) -> Staff.onPayout set w (saying "Subió el comprobante de la {number}") n (attachProof set (n, u)))
+  , rejectPayout = writing (\w (n, why) -> Staff.onPayout set w (saying "Anuló la {number}") n (rejectPayout set (n, why)))
+  , solveIssue = writing (\w n -> Staff.onPayout set w (saying "Resolvió el aviso de la {number}") n (solveIssue set n))
   , companies = reading (\() -> companiesOf Nothing)
   , saveCompany = writing (\_ -> saveCompany)
   , closePeriods = Only (.staff) (\_ day -> do
@@ -217,7 +218,7 @@ channelOf db set = Channel
   , buy = Signed (\buyer b -> do
       new <- replicateM (max 0 (min Sales.most (Sales.unitsOf b))) (token letterDigits 12)
       sealed <- forM b.person (seal set.secret . encode)
-      transaction db (Sales.buy new sealed buyer b))
+      transaction db (Sales.buy set new sealed buyer b))
   , bought = Signed (\buyer () -> always db (Sales.boughtBy buyer []))
   , fillPerson = Signed (\buyer (n, person) -> do
       sealed <- seal set.secret (encode person)

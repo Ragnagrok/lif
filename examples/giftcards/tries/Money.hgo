@@ -29,6 +29,7 @@ import System.Environment (lookupEnv)
 import System.Exit (exitFailure)
 import System.Random
 import Terms (standard)
+import Words
 
 must :: Show e => String -> Either e a -> IO a
 must what = either (\e -> error (what ++ ": " ++ show e)) pure
@@ -42,7 +43,7 @@ merchant db = do
   mark <- token digits 10
   hash <- pure "not one"
   code <- token letterDigits 8
-  user <- transaction db (signUp set hash "123456" code (SignUp {kinds = [GiftCard, Voucher], merchant = "Prueba " ++ mark, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True})) >>= must "sign up"
+  user <- transaction db (signUp set Es hash "123456" code (SignUp {kinds = [GiftCard, Voucher], merchant = "Prueba " ++ mark, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True})) >>= must "sign up"
   s <- always db (whoIs "Portal" user Nothing) >>= \w -> case w >>= (.seat) of { Just x -> pure x; Nothing -> error "no seat" }
   _ <- always db (update merchants (\m -> [m.status .= tag Approved, m.taxStatus .= tag Verified, m.legalName .= val "UNO"]) (\m -> m.id .== val s.merchant))
   transaction db (agree set s.merchant (Agreement {cardPoints = 1000, voucherPoints = 1250, every = Month, days = 10, confirmed = True, since = ""})) >>= must "agree"
@@ -80,13 +81,13 @@ happens :: DB -> Seat -> [Int] -> Int -> Int -> Int -> IO String
 happens db s ids step what luck = do
   ps <- always db (payoutsOf (Just s.merchant) Nothing)
   let one = ps !! mod luck (max 1 (length ps))
-      on' name go = case one of { Just p -> either (\w -> name ++ " no: " ++ (w :: Wrong).why) (const name) <$> transaction db (go p.id); Nothing -> pure (name ++ ", but there is none") }
+      on' name go = case one of { Just p -> either (\w -> name ++ " no: " ++ inLang Es (w :: Wrong).why) (const name) <$> transaction db (go p.id); Nothing -> pure (name ++ ", but there is none") }
       today = fst (S.breakOn " " (addMonths "2027-01-01" (div step 12)))
   case mod what 20 of
     n | n < 9 -> do
        code <- token letterDigits 12
        i <- pure (fromMaybe 0 (ids !! mod n 2))
-       b <- transaction db (buyOne code Nothing "comprador" i Nothing code Nothing) >>= must "buy"
+       b <- transaction db (buyOne set code Nothing "comprador" i Nothing code Nothing) >>= must "buy"
        let parts = if mod n 2 == 0 then [Just (units (1 + mod luck 400)), parseAmount (show (mod luck 300) ++ "." ++ show (10 + mod luck 90))] else [Nothing]
        forM_ (zip [1 :: Int ..] parts) $ \(k, amount) -> transaction db (confirm Nothing s (Confirm {code = b.code, branch = Nothing, amount, key = code ++ show k}))
        pure "sold and redeemed"
@@ -96,7 +97,7 @@ happens db s ids step what luck = do
       | n < 16 -> on' "pay" (\i -> pay set (Paying {id = i, reference = "TRF", rate = Nothing, proof = Nothing}))
       | n < 17 -> on' "received" (received s)
       | n < 18 -> on' "reject" (\i -> rejectPayout set (i, "un error"))
-      | otherwise -> either (.why) (const "a new agreement") <$> transaction db (agree set s.merchant (Agreement {cardPoints = mod luck 3001, voucherPoints = mod (luck * 7) 3001, every = Month, days = 10, confirmed = True, since = ""}))
+      | otherwise -> either (inLang Es . (.why)) (const "a new agreement") <$> transaction db (agree set s.merchant (Agreement {cardPoints = mod luck 3001, voucherPoints = mod (luck * 7) 3001, every = Month, days = 10, confirmed = True, since = ""}))
 
 trial :: DB -> Int -> IO [String]
 trial db seed = do
@@ -131,7 +132,7 @@ silence db s = do
         let since = head [d | n <- [0 .. 40], let d = addDays now (-n), workingDays days d <= now]
         always db (change i (\x -> [x.assumedFrom .= val (startOf buenosAires =<< since)]))
         replicateM_ 2 (always db (assume (PayoutsId i) >> remind set (PayoutsId i)))
-        always db (payoutsOf (Just s.merchant) (Just i)) >>= \ps -> pure (any (\p -> p.received /= "") ps)
+        always db (payoutsOf (Just s.merchant) (Just i)) >>= \ps -> pure (any (\p -> p.received /= Nothing) ps)
       asked' = always db (sql [T "select count(*) from lif_mail where subject like '%STL-9000%' and address = (select u.email from users u join members m on m.user_id = u.id where m.merchant_id = ", P (put s.merchant), T ")"])
   rs <- mapM after [1, 4, 5, 9, 10]
   n <- asked'

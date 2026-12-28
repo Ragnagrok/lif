@@ -26,9 +26,9 @@ import Lif.Money
 import Lif.Safe (unseal)
 import Lif.Sheet (rowsOf)
 import Lif.Sql
+import Lif.Words
 import Schema
 import System.IO (hPutStrLn, stderr)
-import Words (refusalText)
 
 -- As it is looked for: capitals do not matter, nor the spaces around it.
 clean :: String -> String
@@ -260,7 +260,7 @@ formatted n = "RDM-" ++ S.takeEnd (max 4 (S.length (show n))) ("0000" ++ show n)
 -- Many ----------------------------------------------------------------------
 
 line :: String -> Maybe Item -> BulkResult -> BulkLine
-line code i result = BulkLine {code, product = maybe "" (.name) i, offer = maybe "" (\x -> offerText x.currency x.offer) i, currency = maybe "" (.currency) i, amount = i >>= (.balance), result}
+line code i result = BulkLine {code, product = maybe "" (.name) i, offer = maybe (As "") (\x -> offerText x.currency x.offer) i, currency = maybe "" (.currency) i, amount = i >>= (.balance), result}
 
 -- What would be done with a code of many, of what is known of it and the only branches it has.
 judge :: Seat -> Maybe Int -> String -> Maybe Item -> [BranchesId] -> Tx Refusal (Item, BulkResult)
@@ -283,8 +283,8 @@ inList = \case
 
 tryMany :: Seat -> Bulk -> Tx Wrong [BulkLine]
 tryMany s b = do
-  needs "codes" "Pegá al menos un código" (b.codes /= [])
-  needs "codes" "Hasta 500 códigos por vez" (length b.codes <= 500)
+  needs "codes" (say "Pegá al menos un código") (b.codes /= [])
+  needs "codes" (say "Hasta 500 códigos por vez") (length b.codes <= 500)
   attempt (placed s b.branch) >>= either (\r -> refuse (Wrong {field = "branch", why = refusalText r})) pure
   found <- traverse item b.codes
   let products' = nub [i.product | Just i <- found]
@@ -305,11 +305,11 @@ confirmMany db s b = forM b.codes $ \code -> try (transaction db (confirmOne s b
 -- The codes of a sheet, for the page to show them before anything is done.
 codesIn :: Seat -> Upload -> Tx Wrong [String]
 codesIn _ u = do
-  needs "codes" "La planilla pesa más de 1 MB: dividila en varias" (quot (S.length u.content * 3) 4 <= 1000000)
-  rows <- maybe (refuse (Wrong {field = "codes", why = "No pudimos leer la planilla. Guardala como .xlsx o como CSV y probá de nuevo"})) pure (either (const Nothing) Just (base64DecodeBytes u.content) >>= either (const Nothing) Just . rowsOf)
+  needs "codes" (say "La planilla pesa más de 1 MB: dividila en varias") (quot (S.length u.content * 3) 4 <= 1000000)
+  rows <- maybe (refuse (Wrong {field = "codes", why = say "No pudimos leer la planilla. Guardala como .xlsx o como CSV y probá de nuevo"})) pure (either (const Nothing) Just (base64DecodeBytes u.content) >>= either (const Nothing) Just . rowsOf)
   let codes' = columnOf rows
-  needs "codes" "La planilla no tiene códigos en la primera columna" (codes' /= [])
-  codes' <$ needs "codes" ("La planilla tiene " ++ show (length codes') ++ " códigos. Se canjean hasta 500 por vez: dividila en varias") (length codes' <= 500)
+  needs "codes" (say "La planilla no tiene códigos en la primera columna") (codes' /= [])
+  codes' <$ needs "codes" (saying "La planilla tiene {n} códigos. Se canjean hasta 500 por vez: dividila en varias" [("n", Count (length codes'))]) (length codes' <= 500)
 
 -- The column that says it has them, or the first; without its title.
 columnOf :: [[String]] -> [String]
@@ -332,17 +332,17 @@ confirmOne s b code = once Repeated (let UsersId u = s.user in "bulk/" ++ show u
   (i, will) <- judge s b.branch code found only'
   if will == WillReport then do
      now <- moment
-     report i.id s.merchant b.branch s.medium now
+     report i.id s.merchant b.branch (say s.medium) now
      pure (line i.value (Just i) Reported)
     else do
       r <- confirm Nothing s (Confirm {code, branch = b.branch, amount = Nothing, key = ""})
       pure (line i.value (Just i) (Redeemed r.id r.number))
 
 -- It was used in another system: that is written, and no money moves.
-report :: CodesId -> MerchantsId -> Maybe Int -> String -> Time -> Tx e ()
+report :: CodesId -> MerchantsId -> Maybe Int -> Say -> Time -> Tx e ()
 report code merchant branch origin now = do
   _ <- update codes (\c -> [c.status .= tag Used, c.usedAt .= val (Just now)]) (\c -> c.id .== val code)
-  insert (Reports {id = fresh, merchantId = val merchant, codeId = val code, branchId = val (BranchesId <$> branch), origin = val origin, at = val now})
+  insert (Reports {id = fresh, merchantId = val merchant, codeId = val code, branchId = val (BranchesId <$> branch), origin = val (keep origin), at = val now})
 
 -- Who has branches sees what was reported from them.
 reportsOf :: Seat -> Asked -> Tx e (Listed Report)
@@ -353,7 +353,7 @@ reportsOf s a = do
     b <- leftJoin branches (\b -> some b.id .== r.branchId)
     descending r.id
     page 30 (30 * a.page)
-    pure ((\code product branch origin at -> Report {code, product, branch = fromMaybe "" branch, origin, at = when_ s.zone at}) <$> col c.value <*> col p.name <*> joined b (\x -> col x.name) <*> col r.origin <*> col r.at)
+    pure ((\code product branch origin at -> Report {code, product, branch = fromMaybe "" branch, origin = recall origin, at = when_ s.zone at}) <$> col c.value <*> col p.name <*> joined b (\x -> col x.name) <*> col r.origin <*> col r.at)
   pure (Listed {rows, count = fromMaybe 0 count})
   where
     those = do

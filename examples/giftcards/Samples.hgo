@@ -7,15 +7,17 @@ import Data.Json
 import Data.Time (Time, fromUnix)
 import Domain
 import Lif.Money
+import Lif.Words
 import Schema (BranchesId (..), MembersId (..), MerchantsId (..), UsersId (..))
 import Shown
+import Words
 
 -- 2026-11-05T14:31:12+00:00
 sampleNow :: Time
 sampleNow = fromUnix 1793889072
 
 sampleSeat :: Seat
-sampleSeat = Seat {user = UsersId 3, name = "Bruno Díaz", email = "bruno@example.com", member = MembersId 3, role = Manager, merchant = MerchantsId 2, store = "Café Aurora", country = "UY", currency = "UYU", zone = "America/Montevideo", mine = [BranchesId 1], status = Approved, medium = "API"}
+sampleSeat = Seat {user = UsersId 3, name = "Bruno Díaz", email = "bruno@example.com", member = MembersId 3, role = Manager, merchant = MerchantsId 2, store = "Café Aurora", country = "UY", currency = "UYU", zone = "America/Montevideo", mine = [BranchesId 1], status = Approved, medium = "API", lang = Es}
 
 card :: Offer
 card = Card (Fixed (units 1000)) Many
@@ -34,10 +36,10 @@ sampleVerified = object ["codeId" .= ("cod_58" :: String), "match" .= True, "ful
 sampleLines :: [BulkLine]
 sampleLines =
   [line "K7MQ4XR9TPWD" "Gift card de $ 1.000" (Just (units 1000)) WillRedeem, line "K7MQ4XR9TPWD" "Gift card de $ 1.000" (Just (units 1000)) (Redeemed 42 42), line "9TPWDK7MQ4XR" "" Nothing (CannotBe NotFound)]
-  where line code product amount result = BulkLine {code, product, offer = "", currency = "UYU", amount, result}
+  where line code product amount result = BulkLine {code, product, offer = As "", currency = "UYU", amount, result}
 
 sampleReport :: Report
-sampleReport = Report {code = "VERANO-001", product = "20% en tortas enteras", branch = "Centro", origin = "API", at = "2026-11-05 11:31"}
+sampleReport = Report {code = "VERANO-001", product = "20% en tortas enteras", branch = "Centro", origin = As "API", at = "2026-11-05 11:31"}
 
 sampleBranch :: Branch
 sampleBranch = Branch {id = 1, name = "Centro", address = "18 de Julio 1420", city = "Montevideo", province = "Montevideo", postal = "11200", country = "UY", spot = "-34.9058,-56.1913", phone = "+598 99123456", person = "Bruno Díaz", notes = "", active = True}
@@ -56,35 +58,35 @@ sampleBank :: Bank
 sampleBank = Bank {id = 1, country = "UY", currency = "UYU", holder = "Aurora SRL", bank = "Banco del Plata", ending = "4821", status = BankVerified, note = "", byStaff = False, otherHolder = False}
 
 sampleEvent :: Event
-sampleEvent = Event {who = "Bruno Díaz", what = "Cambió la sucursal Centro", at = "2026-11-05 11:31"}
+sampleEvent = Event {who = "Bruno Díaz", what = saying "Cambió la sucursal {name}" [("name", As "Centro")], at = "2026-11-05 11:31"}
 
 sampleProduct :: Product
 sampleProduct = Product {id = 7, name = "Gift card de $ 1.000", description = "Para usar de a poco", offer = card, currency = "UYU", everywhere = False, countries = ["UY"], branches = [1], status = Active, asks = Nothing, free = Just 82, budget = Nothing, sold = 18, used = 5
   , publication = Just (InPub {id = 3, name = "Para regalar un café", status = PubActive, joined = True}), stage = OnSale, step = Nothing, shopProduct = ""}
 
 sampleLot :: Lot
-sampleLot = Lot {id = 4, kind = ByUnits, place = Here, shared = "", expiry = "180 días después de la venta", sellUntil = "2026-12-31", when = Days 180, units = Just 100, free = Just 82, budget = Nothing, sold = 18, used = 5, status = Selling, note = "", created = "2026-10-01"
-  , downloaded = "", closed = "", coupons = "", replaces = Nothing, replacedBy = Nothing, made = False}
+sampleLot = Lot {id = 4, kind = ByUnits, place = Here, shared = "", expiry = As "", sellUntil = "2026-12-31", when = Days 180, units = Just 100, free = Just 82, budget = Nothing, sold = 18, used = 5, status = Selling, note = "", created = "2026-10-01"
+  , downloaded = "", closed = Nothing, coupons = "", replaces = Nothing, replacedBy = Nothing, made = False}
 
 samplePub :: Pub
 samplePub = Pub {id = 3, name = "Para regalar un café", given = "Para regalar un café", short = "Un café, o cincuenta.", long = "Se usan de a poco.", kind = GiftCard, currency = "UYU", status = PubActive, note = "", terms = sampleTerms, termsOk = True
-  , products = [PubProduct {id = 7, name = "Gift card de $ 1.000", offer = "$ 1.000", status = Active}], photos = [Photo {id = 5, file = 12, width = 1200}], lacks = [], stops = [], warns = [], shownIn = "", seen = "", termsText = "Se usa en Centro, de lunes a viernes de 09:00 a 18:00.", web = "", known = [], located = True, logo = Nothing}
+  , products = [PubProduct {id = 7, name = "Gift card de $ 1.000", offer = As "$ 1.000", status = Active}], photos = [Photo {id = 5, file = 12, width = 1200}], lacks = [], stops = [], warns = [], shownIn = As "", seen = As "", termsText = "Se usa en Centro, de lunes a viernes de 09:00 a 18:00.", web = "", known = [], located = True, logo = Nothing}
 
 sampleTerms :: Terms
 sampleTerms = Terms {used = InStore, shop = "", steps = "", slots = [Slot {days = [1, 2, 3, 4, 5], from = "09:00", to = "18:00"}], holidays = False, booking = Nothing, combines = False, several = True, perPerson = Nothing, perBuy = Nothing, minimum = Nothing, cap = Nothing, excludes = "", refunds = "", notes = ""}
 
 sampleSale :: Sale
-sampleSale = Sale {id = 31, at = "2026-11-05 11:31", buyer = "Canal de beneficios", product = "Gift card de $ 1.000", currency = "UYU", kind = GiftCard, place = Here, amount = units 1000, commission = Just (units 100), state = InPart, recalculated = ""}
+sampleSale = Sale {id = 31, at = "2026-11-05 11:31", buyer = say "Canal de beneficios", product = "Gift card de $ 1.000", currency = "UYU", kind = GiftCard, place = Here, amount = units 1000, commission = Just (units 100), state = InPart, recalculated = ""}
 
 samplePayout :: PayoutPage
-samplePayout = PayoutPage {payout = Payout {id = 6, number = 6, merchant = "Café Aurora", kind = WithInvoice, currency = "UYU", period = "octubre de 2026", every = Month, gross = units 18000, commission = units 1800, net = units 16200, status = Paid, note = "", payBy = "2026-11-15", late = False
-  , reference = "TRF-90211", paidAt = "2026-11-04", received = "", assumedOn = "", issue = "", issueOpen = False, solved = "", invoice = Nothing, proof = Nothing, created = "2026-11-01", inAnother = Nothing}
-  , lines = [PayoutLine {what = "Gift card de $ 1.000", code = "K7MQ4XR9TPWD", at = "2026-10-12", gross = units 1000, commission = units 100}], bill = Nothing, canBill = Nothing, account = "", payIn = "UYU", days = 30}
+samplePayout = PayoutPage {payout = Payout {id = 6, number = 6, merchant = "Café Aurora", kind = WithInvoice, currency = "UYU", period = As "octubre de 2026", every = Month, gross = units 18000, commission = units 1800, net = units 16200, status = Paid, note = "", payBy = "2026-11-15", late = False
+  , reference = "TRF-90211", paidAt = "2026-11-04", received = Nothing, assumedOn = "", issue = "", issueOpen = False, solved = "", invoice = Nothing, proof = Nothing, created = "2026-11-01", inAnother = Nothing}
+  , lines = [PayoutLine {what = "Gift card de $ 1.000", code = "K7MQ4XR9TPWD", at = "2026-10-12", gross = units 1000, commission = units 100}], bill = Nothing, canBill = Nothing, account = As "", payIn = "UYU", days = 30}
 
 sampleExport :: Api.Export
-sampleExport = Api.Export {id = 9, kind = "Canjes", about = "", name = "canjes_2026-11-05-1131.csv", period = "2026-11-05 a 2026-11-05", who = "Bruno Díaz", at = "2026-11-05 11:31", rows = 42, status = Ready, downloaded = False, file = Just 20, lot = Nothing}
+sampleExport = Api.Export {id = 9, kind = say "Canjes", about = As "", name = "canjes_2026-11-05-1131.csv", since = "2026-11-05", until = "2026-11-05", who = "Bruno Díaz", at = "2026-11-05 11:31", rows = 42, status = Ready, downloaded = False, file = Just 20, lot = Nothing}
 
 sampleNumbers :: Numbers
 sampleNumbers = Numbers {by = "month", since = "2026-10-01", until = "2026-11-05", noAgreement = [], sales = 40, salesBefore = 31, codes = 52, codesBefore = 38, buyers = 1, buyersBefore = 1, usedOfSold = 20, reportedOfSold = 0, soldHere = 52, soldThere = 0, spentAll = 12, overUnused = 0
   , redemptions = 25, redemptionsBefore = 17, reports = 0, reportsBefore = 0, total = [("UYU", units 52000)], totalBefore = [("UYU", units 38000)], redeemed = [("UYU", units 21000)], redeemedBefore = [("UYU", units 14500)], redeemedOfSold = [], worthHere = []
-  , series = [Point {label = "oct 2026", sales = 40, codes = 52, here = 52, used = 20, amounts = [("UYU", units 52000)]}], whoBought = [], byBranch = [("Centro", 25, 0, [("UYU", units 21000)])], medianDays = Just 6, meanDays = Just 8, speed = [], unredeemed = [("UYU", 32, units 31000)], soon = [], unreported = [], begun = 8, noPrice = 0, before = ""}
+  , series = [Point {label = "oct 2026", sales = 40, codes = 52, here = 52, used = 20, amounts = [("UYU", units 52000)]}], whoBought = [], byBranch = [(As "Centro", 25, 0, [("UYU", units 21000)])], medianDays = Just 6, meanDays = Just 8, speed = [], unredeemed = [("UYU", 32, units 31000)], soon = [], unreported = [], begun = 8, noPrice = 0, before = ("", "")}

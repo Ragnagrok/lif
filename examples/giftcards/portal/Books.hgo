@@ -7,7 +7,9 @@ import Data.Maybe (isJust)
 import qualified Data.String as S
 import Domain
 import Lif.Money
+import Lif.Words
 import Look
+import Speech
 import Vef
 import Vef.Html hiding (start)
 
@@ -42,24 +44,24 @@ update env msg m = case msg of
     f = m.form
 
 view :: Env -> Model -> Html Msg
-view env m = screen "Ventas" [] (form [class_ "filters", onSubmit Look']
-      ([ typed Wrote f "text" "Producto" "" [type_ "search"], chosen Wrote f "kindOf" "Tipo" "" (("", "Todos") : [(show k, fst (kindNames k)) | k <- env.seat.kinds])
-       , chosen Wrote f "state" "Estado" "" ([("", "Todos")] ++ [(show x, stateName x) | x <- [minBound .. maxBound]] ++ [("none", "Sin acuerdo")])
-       , typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"] ]
-        ++ [act Clear "Limpiar filtros" | any (\k -> f # k /= "") ["text", "kindOf", "state", "since", "until"]])
-    : once' m.sales Again (\l -> if null l.rows then [empty' "No hay ventas para mostrar." []] else
-        [grid ["Cuándo", "Quién compró", "Producto", "Estado", "Monto", "Comisión", "Neto"] [(show x.id, sale x) | x <- l.rows], pager 30 m.page' l.count To]))
+view env m = screen (tell "Ventas") [] (form [class_ "filters", onSubmit Look']
+      ([ typed Wrote f "text" (tell "Producto") "" [type_ "search"], chosen Wrote f "kindOf" (tell "Tipo") "" (("", tell "Todos") : [(show k, fst (kindNames k)) | k <- env.seat.kinds])
+       , chosen Wrote f "state" (tell "Estado") "" ([("", tell "Todos")] ++ [(show x, stateName x) | x <- [minBound .. maxBound]] ++ [("none", tell "Sin acuerdo")])
+       , typed Wrote f "since" (tell "Desde") "" [type_ "date"], typed Wrote f "until" (tell "Hasta") "" [type_ "date"] ]
+        ++ [act Clear (tell "Limpiar filtros") | any (\k -> f # k /= "") ["text", "kindOf", "state", "since", "until"]])
+    : once' m.sales Again (\l -> if null l.rows then [empty' (tell "No hay ventas para mostrar.") []] else
+        [grid [tell "Cuándo", tell "Quién compró", tell "Producto", tell "Estado", tell "Monto", tell "Comisión", tell "Neto"] [(show x.id, sale x) | x <- l.rows], pager 30 m.page' l.count To]))
   where
     f = m.form
     sale x =
-      [ text (dated x.at), text x.buyer, div [] [text x.product, text " ", slip x.kind, div [class_ "hint"] [text (if x.place == Here then "Se canjea en el portal" else "Se canjea en tu sistema")]], text (stateName x.state)
-      , text (if x.kind == Discount then "Sin cargo" else price x.currency x.amount)
+      [ text (dated x.at), text (told x.buyer), div [] [text x.product, text " ", slip x.kind, div [class_ "hint"] [text (if x.place == Here then tell "Se canjea en el portal" else tell "Se canjea en tu sistema")]], text (stateName x.state)
+      , text (if x.kind == Discount then tell "Sin cargo" else priced x.currency x.amount)
       , if x.kind == Discount then text "" else case x.commission of
-          Nothing -> mark "" "Sin acuerdo"
-          Just c -> div [] [text (price x.currency c), div [class_ "hint"] [text ("Recalculada el " ++ dated x.recalculated) | x.recalculated /= ""]]
-      , text (maybe "" (\c -> price x.currency (minus x.amount c)) x.commission) ]
+          Nothing -> mark "" (tell "Sin acuerdo")
+          Just c -> div [] [text (priced x.currency c), div [class_ "hint"] [text (telling "Recalculada el {day}" [("day", Dated x.recalculated)]) | x.recalculated /= ""]]
+      , text (maybe "" (\c -> priced x.currency (minus x.amount c)) x.commission) ]
     stateName = \case
-      Unused -> "Sin usar"
-      InPart -> "Usado en parte"
-      Spent -> "Usado"
-      Lapsed -> "Vencido"
+      Unused -> tell "Sin usar"
+      InPart -> tell "Usado en parte"
+      Spent -> tell "Usado"
+      Lapsed -> tell "Vencido"

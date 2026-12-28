@@ -3,7 +3,9 @@ module Confirm (Msg, start, update, code) where
 
 import Api
 import Control.Concurrent (threadDelay)
+import Lif.Words
 import Look
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Http (Server)
@@ -25,11 +27,11 @@ update server msg f = case msg of
     Right () -> (blank, [], Quiet, True)
     Left f' -> (f', toWrong f', Quiet, False)
   Sent' r -> case answered r f of
-    Right () -> (blank, start, Anew "Te mandamos otro código", False)
+    Right () -> (blank, start, Anew (tell "Te mandamos otro código"), False)
     Left f' -> (f', toWrong f', Quiet, False)
 
 code :: String -> String -> Form -> [Html Msg]
 code email what f =
-  [ p [] [text ("Te mandamos un código de 6 números a " ++ email ++ ". Si no te llegó, revisá la carpeta de spam.")]
-  , form [onSubmit Confirm, novalidate True] [typed Wrote f "code" "Código" "" [attribute "inputmode" "numeric", attribute "autocomplete" "one-time-code", class_ "code"], ending f what [act (Send "") "Reenviar código" | on' f "waited"]]
-  , details [] [summary [] [text "¿Email equivocado? Cambiá tu dirección"], form [onSubmit (Send (f # "email")), novalidate True] [typed Wrote f "email" "Tu email" "" [type_ "email"], button [type_ "submit"] [text "Cambiarlo y mandar el código"]]] ]
+  [ p [] [text (telling "Te mandamos un código de 6 números a {email}. Si no te llegó, revisá la carpeta de spam." [("email", As email)])]
+  , form [onSubmit Confirm, novalidate True] [typed Wrote f "code" (tell "Código") "" [attribute "inputmode" "numeric", attribute "autocomplete" "one-time-code", class_ "code"], ending f what [act (Send "") (tell "Reenviar código") | on' f "waited"]]
+  , details [] [summary [] [text (tell "¿Email equivocado? Cambiá tu dirección")], form [onSubmit (Send (f # "email")), novalidate True] [typed Wrote f "email" (tell "Tu email") "" [type_ "email"], button [type_ "submit"] [text (tell "Cambiarlo y mandar el código")]]] ]

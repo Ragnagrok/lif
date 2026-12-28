@@ -1,8 +1,9 @@
 -- The periods that a payout is of. A day is a text, as in Lif.Clock.
-module Periods (closed, periodName, ofMonth) where
+module Periods (closed, periodName, monthName, ofMonth) where
 
 import Domain
 import Lif.Clock
+import Lif.Words
 import qualified Data.String as S
 
 -- The last one that was over when this day began: its first day and its last.
@@ -18,11 +19,16 @@ closed every today = case every of
 ofMonth :: String -> String
 ofMonth day = S.take 8 day ++ "01"
 
-periodName :: Every -> String -> String
+periodName :: Every -> String -> Say
 periodName every since = case every of
   Month -> month
-  Fortnight -> (if S.drop 8 since == "01" then "1.ª" else "2.ª") ++ " quincena de " ++ month
-  Week -> "Semana " ++ weekOf since
+  Fortnight -> if S.drop 8 since == "01" then saying "1.ª quincena de {month}" [("month", month)] else saying "2.ª quincena de {month}" [("month", month)]
+  Week -> saying "Semana {week}" [("week", As (weekOf since))]
   where
-    month = fromMaybe "" (lookup (S.take 2 (S.drop 5 since)) names) ++ " de " ++ S.take 4 since
-    names = [("01", "enero"), ("02", "febrero"), ("03", "marzo"), ("04", "abril"), ("05", "mayo"), ("06", "junio"), ("07", "julio"), ("08", "agosto"), ("09", "septiembre"), ("10", "octubre"), ("11", "noviembre"), ("12", "diciembre")]
+    month = monthName (S.take 7 since)
+
+-- Of 2026-10
+monthName :: String -> Say
+monthName t = saying "{month} de {year}" [("month", fromMaybe (As "") (lookup (S.drop 5 t) names)), ("year", As (S.take 4 t))]
+  where
+    names = [("01", say "enero"), ("02", say "febrero"), ("03", say "marzo"), ("04", say "abril"), ("05", say "mayo"), ("06", say "junio"), ("07", say "julio"), ("08", say "agosto"), ("09", say "septiembre"), ("10", say "octubre"), ("11", say "noviembre"), ("12", say "diciembre")]

@@ -50,7 +50,20 @@ func Holding(yes bool) {
 	window.Set("onbeforeunload", stay)
 }
 
-// Whereabouts is the latitude and longitude of whoever looks. The browser asks them first.
+// Spoken is what idioma.js left before the page started: 0 is the name of its language and 1
+// what it says in it. Without it the page is in the language it is written in.
+func Spoken(part int) string {
+	if words := window.Get("words"); words.Type() == js.TypeObject {
+		return words.Index(part).String()
+	}
+	return []string{"es", ""}[part]
+}
+
+// Reload is to begin again, as when the language is another.
+func Reload() { window.Get("location").Call("reload") }
+
+// Whereabouts is the latitude and longitude of whoever looks. The browser asks them first,
+// and what is wrong is a word that the page explains: denied, never or unknown.
 func Whereabouts() (string, error) {
 	type end struct {
 		at  string
@@ -63,9 +76,9 @@ func Whereabouts() (string, error) {
 		return nil
 	})
 	no := js.FuncOf(func(_ js.Value, args []js.Value) any {
-		why := "No pudimos saber dónde estás. Probá de nuevo."
+		why := "unknown"
 		if args[0].Get("code").Int() == 1 {
-			why = "Tu navegador no nos deja saber dónde estás. Permitilo en sus ajustes, al lado de la dirección de la página, y probá de nuevo."
+			why = "denied"
 		}
 		ended <- end{err: errors.New(why)}
 		return nil
@@ -74,7 +87,7 @@ func Whereabouts() (string, error) {
 	defer no.Release()
 	place := window.Get("navigator").Get("geolocation")
 	if place.IsUndefined() {
-		return "", errors.New("Tu navegador no sabe decir dónde estás.")
+		return "", errors.New("never")
 	}
 	place.Call("getCurrentPosition", yes, no, map[string]any{"timeout": 20000, "maximumAge": 300000})
 	e := <-ended

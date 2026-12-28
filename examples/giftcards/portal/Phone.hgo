@@ -2,8 +2,10 @@
 module Phone (phoned, phoneForm, phoneOf) where
 
 import qualified Data.String as S
+import Lif.Words
 import Look
 import Phones
+import Speech
 import Vef.Html
 
 -- What a form has of it at first: the country is the number's, or else this one.
@@ -21,7 +23,7 @@ phoneOf f name' = if t == "" || t == f # (name' ++ "Was") || S.isPrefixOf "+" t 
 phoned :: Writer msg -> Form -> String -> String -> Html msg
 phoned w f name' title' = labelled f name' title' hint
   (div [class_ "phone"]
-    [ select [aria "label" "País del número", value shown', onInput (w (name' ++ "Land"))] [option [value d.code] [text (d.code ++ " +" ++ d.digits)] | d <- dials]
+    [ select [aria "label" (tell "País del número"), value shown', onInput (w (name' ++ "Land"))] [option [value d.code] [text (d.code ++ " +" ++ d.digits)] | d <- dials]
     , input ([id_ name', type_ "tel", value (f # name'), onInput (w name'), attribute "autocomplete" "tel"] ++ wrongs f name' hint) [] ])
   where
     t = S.strip (f # name')
@@ -29,6 +31,6 @@ phoned w f name' title' = labelled f name' title' hint
     -- with a + it says its own country
     shown' = maybe land (.code) (S.stripPrefix "+" t >>= dialled)
     hint = case mobile land t of
-      Right n | t /= "", n /= t -> "Queda " ++ n
+      Right n | t /= "", n /= t -> telling "Queda {number}" [("number", As n)]
               | t /= "" -> ""
-      _ -> "Un celular, con la característica" ++ S.concat [": " ++ d.like | d <- dials, d.code == land, d.like /= ""]
+      _ -> case [d.like | d <- dials, d.code == land, d.like /= ""] of { like : _ -> telling "Un celular, con la característica: {number}" [("number", As like)]; [] -> tell "Un celular, con la característica" }

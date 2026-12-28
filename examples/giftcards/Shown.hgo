@@ -13,8 +13,10 @@ import Domain
 import Endpoint (idOf)
 import Lif.Clock
 import Lif.Money
+import Lif.Words
 import Payouts (formattedPayout)
 import Schema (MerchantsId (..))
+import Words
 
 -- 2026-11-05T14:30:00+00:00
 stamp :: Time -> String
@@ -26,6 +28,10 @@ at' s t = either (const Nothing) (Just . stamp) (parseIn s.zone "2006-01-02 15:0
 
 said :: String -> Json
 said t = if t == "" then JNull else JString t
+
+-- What is said to people, in the language that was asked for.
+told :: Lang -> Say -> Json
+told lang = said . inLang lang
 
 money :: String -> Money -> Json
 money currency m = object ["amount" .= m, "currency" .= currency]
@@ -75,7 +81,7 @@ usedJson now r = object
   , "remainingBalance" .= fmap (money r.code.currency) r.remaining, "metadata" .= r.metadata, "redeemedAt" .= stamp r.at, "stockCode" .= codeJson now False r.code ]
 
 reportJson :: Seat -> Report -> Json
-reportJson s r = object ["codeValue" .= r.code, "productName" .= r.product, "branchName" .= said r.branch, "origin" .= r.origin, "reportedAt" .= at' s r.at]
+reportJson s r = object ["codeValue" .= r.code, "productName" .= r.product, "branchName" .= said r.branch, "origin" .= told s.lang r.origin, "reportedAt" .= at' s r.at]
 
 -- The merchant ----------------------------------------------------------
 
@@ -100,7 +106,7 @@ bankJson :: Bank -> Json
 bankJson b = object ["id" .= idOf "bnk" b.id, "country" .= b.country, "currency" .= b.currency, "bank" .= b.bank, "holder" .= b.holder, "ending" .= b.ending, "status" .= nameIn bankStates b.status, "note" .= said b.note]
 
 eventJson :: Seat -> Event -> Json
-eventJson s e = object ["who" .= e.who, "what" .= e.what, "at" .= at' s e.at]
+eventJson s e = object ["who" .= e.who, "what" .= told s.lang e.what, "at" .= at' s e.at]
 
 -- What is sold ------------------------------------------------------------
 
@@ -128,12 +134,12 @@ lotJson s currency product l = object
   , "quantity" .= l.units, "available" .= l.free, "budgetLeft" .= fmap (money currency) l.budget, "sold" .= l.sold, "redeemed" .= l.used, "createdOn" .= l.created
   , "downloadedAt" .= at' s l.downloaded, "replacesId" .= fmap (idOf "lot") l.replaces, "replacedById" .= fmap (idOf "lot") l.replacedBy ]
 
-pubJson :: String -> Pub -> Json
-pubJson base p = object
+pubJson :: Lang -> String -> Pub -> Json
+pubJson lang base p = object
   [ "id" .= idOf "pub" p.id, "name" .= p.name, "kind" .= nameIn kindNames' p.kind, "currency" .= p.currency, "status" .= nameIn pubStates p.status, "note" .= said p.note, "shortDescription" .= said p.short, "longDescription" .= said p.long
   , "products" .= [object ["id" .= idOf "prd" x.id, "name" .= x.name, "status" .= nameIn productStates x.status] | x <- p.products]
   , "photos" .= [object ["id" .= idOf "pht" x.id, "url" .= (base ++ "/archivos/" ++ show x.file)] | x <- p.photos]
-  , "terms" .= termsJson p.currency p.terms, "termsConfirmed" .= p.termsOk, "termsText" .= p.termsText, "missing" .= map (.what) (p.stops ++ p.lacks) ]
+  , "terms" .= termsJson p.currency p.terms, "termsConfirmed" .= p.termsOk, "termsText" .= p.termsText, "missing" .= map (inLang lang . (.what)) (p.stops ++ p.lacks) ]
 
 termsJson :: String -> Terms -> Json
 termsJson currency t = object
@@ -144,31 +150,31 @@ termsJson currency t = object
 -- Money ------------------------------------------------------------------
 
 -- The page says a sale to the minute: at is its instant.
-saleJson :: (Sale, Maybe Time) -> Json
-saleJson (x, at) = object
-  [ "id" .= idOf "oit" x.id, "soldAt" .= fmap stamp at, "channel" .= x.buyer, "productName" .= x.product, "kind" .= nameIn kindNames' x.kind, "redeemedAt" .= nameIn places x.place, "amount" .= money x.currency x.amount
+saleJson :: Lang -> (Sale, Maybe Time) -> Json
+saleJson lang (x, at) = object
+  [ "id" .= idOf "oit" x.id, "soldAt" .= fmap stamp at, "channel" .= told lang x.buyer, "productName" .= x.product, "kind" .= nameIn kindNames' x.kind, "redeemedAt" .= nameIn places x.place, "amount" .= money x.currency x.amount
   , "commission" .= fmap (money x.currency) x.commission, "net" .= fmap (\c -> money x.currency (minus x.amount c)) x.commission, "status" .= nameIn saleStates x.state ]
 
-payoutFields :: Payout -> [(String, Json)]
-payoutFields p =
-  [ "id" .= idOf "pyt" p.id, "formattedNumber" .= formattedPayout p.number, "kind" .= nameIn payoutKinds p.kind, "status" .= nameIn payoutStates p.status, "period" .= p.period, "gross" .= money p.currency p.gross, "commission" .= money p.currency p.commission
-  , "net" .= money p.currency p.net, "payBy" .= said p.payBy, "reference" .= said p.reference, "paidOn" .= said p.paidAt, "reception" .= said p.received, "note" .= said p.note, "claim" .= said p.issue, "claimOpen" .= p.issueOpen ]
+payoutFields :: Lang -> Payout -> [(String, Json)]
+payoutFields lang p =
+  [ "id" .= idOf "pyt" p.id, "formattedNumber" .= formattedPayout p.number, "kind" .= nameIn payoutKinds p.kind, "status" .= nameIn payoutStates p.status, "period" .= told lang p.period, "gross" .= money p.currency p.gross, "commission" .= money p.currency p.commission
+  , "net" .= money p.currency p.net, "payBy" .= said p.payBy, "reference" .= said p.reference, "paidOn" .= said p.paidAt, "reception" .= fmap (inLang lang) p.received, "note" .= said p.note, "claim" .= said p.issue, "claimOpen" .= p.issueOpen ]
 
-payoutPageJson :: PayoutPage -> Json
-payoutPageJson x = object (payoutFields x.payout ++ ["lines" .= [object ["what" .= l.what, "codeValue" .= said l.code, "at" .= said l.at, "gross" .= money c l.gross, "commission" .= money c l.commission] | l <- x.lines]])
+payoutPageJson :: Lang -> PayoutPage -> Json
+payoutPageJson lang x = object (payoutFields lang x.payout ++ ["lines" .= [object ["what" .= l.what, "codeValue" .= said l.code, "at" .= said l.at, "gross" .= money c l.gross, "commission" .= money c l.commission] | l <- x.lines]])
   where c = x.payout.currency
 
 exportJson :: Seat -> Export -> Json
 exportJson s x = object
-  ["id" .= idOf "exp" x.id, "kind" .= x.kind, "about" .= said x.about, "fileName" .= x.name, "period" .= said x.period, "requestedBy" .= x.who, "requestedAt" .= at' s x.at, "status" .= nameIn exportStates x.status, "rows" .= x.rows, "stockLotId" .= fmap (idOf "lot") x.lot]
+  ["id" .= idOf "exp" x.id, "kind" .= told s.lang x.kind, "about" .= told s.lang x.about, "fileName" .= x.name, "period" .= told s.lang (if x.since == "" && x.until == "" then As "" else saying "{since} a {until}" [("since", As x.since), ("until", As x.until)]), "requestedBy" .= x.who, "requestedAt" .= at' s x.at, "status" .= nameIn exportStates x.status, "rows" .= x.rows, "stockLotId" .= fmap (idOf "lot") x.lot]
 
-numbersJson :: Numbers -> Json
-numbersJson n = object
+numbersJson :: Lang -> Numbers -> Json
+numbersJson lang n = object
   [ "from" .= n.since, "to" .= n.until, "groupedBy" .= n.by, "sales" .= n.sales, "codes" .= n.codes, "sold" .= moneys n.total, "redemptions" .= n.redemptions, "redeemed" .= moneys n.redeemed, "reportedUses" .= n.reports
   , "previous" .= object ["sales" .= n.salesBefore, "codes" .= n.codesBefore, "sold" .= moneys n.totalBefore, "redemptions" .= n.redemptionsBefore, "redeemed" .= moneys n.redeemedBefore, "reportedUses" .= n.reportsBefore]
   , "medianDaysToRedeem" .= n.medianDays, "unredeemed" .= [object ["currency" .= c, "codes" .= k, "amount" .= money c m] | (c, k, m) <- n.unredeemed]
   , "series" .= [object ["label" .= p.label, "sales" .= p.sales, "codes" .= p.codes, "sold" .= moneys p.amounts] | p <- n.series]
-  , "branches" .= [object ["name" .= name, "redemptions" .= k, "reportedUses" .= r, "redeemed" .= moneys ms] | (name, k, r, ms) <- n.byBranch] ]
+  , "branches" .= [object ["name" .= told lang name, "redemptions" .= k, "reportedUses" .= r, "redeemed" .= moneys ms] | (name, k, r, ms) <- n.byBranch] ]
 
 -- The names of what there is one of a few --------------------------------------
 

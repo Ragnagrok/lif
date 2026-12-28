@@ -5,13 +5,14 @@ module Api where
 import Data.Json
 import Domain
 import Lif.Money
+import Lif.Words
 import Network.HTTP.Call (Call, Calls (..))
 
 -- Why something was not done, and in which field.
-data Wrong = Wrong {field, why :: String}
+data Wrong = Wrong {field :: String, why :: Say}
   deriving (Eq, Show, ToJson, FromJson)
 
-wrong :: String -> Wrong
+wrong :: Say -> Wrong
 wrong why = Wrong {field = "", why}
 
 type Done = Either Wrong ()
@@ -36,7 +37,7 @@ data Accept = Accept {token, password :: String, terms :: Bool}
 
 -- What an invitation is to, for who opens it: whether they have a password already, and
 -- whether they are the first who accepts the terms for that merchant.
-data Invitation = Invitation {store, role, name :: String, known, terms :: Bool}
+data Invitation = Invitation {store, name :: String, role :: Maybe Role, known, terms :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Me = Me
@@ -49,7 +50,7 @@ data Me = Me
 data Here' = Here'
   { id :: Int, name :: String, role :: Role, kinds :: [Kind], country, currency, zone :: String, status :: MerchantStatus, statusNote :: String
   -- keysLeft is that some key still lets a system in
-  , keysOn, keysLeft, asksOn, money, shop :: Bool, branches :: [Spot], lands :: [String], mine :: [Int], today, hour, invite, web :: String, logo :: Bool } -- hour says which: "Hora de Uruguay (UTC−3)"
+  , keysOn, keysLeft, asksOn, money, shop :: Bool, branches :: [Spot], lands :: [String], mine :: [Int], hour :: Say, today, invite, web :: String, logo :: Bool } -- hour says which: "Hora de Uruguay (UTC−3)"
   deriving (Eq, Show, ToJson, FromJson)
 
 -- A branch, and its country.
@@ -62,7 +63,7 @@ data Named' = Named' {id :: Int, name :: String}
 -- The start ----------------------------------------------------------
 
 data Home = Home
-  { missing :: [(String, String)] -- what the profile lacks, and its field
+  { missing :: [(Say, String)] -- what the profile lacks, and its field
   , noVat, checking, alone :: Bool -- that somebody of the platform has to look at it, and that nobody else is in its team
   , begun :: Maybe Begun -- until its first publication is approved
   , handed :: Int -- codes of this month, which is what a discount has
@@ -115,7 +116,7 @@ data NewBank = NewBank {country, holder, bank :: String, details :: [(String, St
   deriving (Eq, Show, ToJson, FromJson)
 
 -- With the whole number and what proves it: only for who pays.
-data WholeBank = WholeBank {bank :: Bank, details :: [(String, String)], proof :: Maybe Int}
+data WholeBank = WholeBank {bank :: Bank, details :: [(Say, String)], proof :: Maybe Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- A company of the platform, that merchants bill: that of a country, or the
@@ -123,7 +124,7 @@ data WholeBank = WholeBank {bank :: Bank, details :: [(String, String)], proof :
 data Company = Company {country, name, taxName, taxId, address :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Event = Event {who, what, at :: String}
+data Event = Event {who :: String, what :: Say, at :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- Products and lots --------------------------------------------------
@@ -149,11 +150,11 @@ data Asks = Asks {documents :: [String], country :: String, fullName :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Lot = Lot
-  { id :: Int, kind :: LotKind, place :: Place, shared, expiry, sellUntil :: String, when :: When, units :: Maybe Int, free :: Maybe Int, budget :: Maybe Money, sold, used :: Int
-  , status :: LotStatus, note, created, downloaded, closed, coupons :: String, replaces, replacedBy :: Maybe Int, made :: Bool }
+  { id :: Int, kind :: LotKind, place :: Place, shared, sellUntil :: String, expiry :: Say, when :: When, units :: Maybe Int, free :: Maybe Int, budget :: Maybe Money, sold, used :: Int
+  , status :: LotStatus, note, created, downloaded, coupons :: String, closed :: Maybe Say, replaces, replacedBy :: Maybe Int, made :: Bool }
   deriving (Eq, Show, ToJson, FromJson)
 
-data ProductPage = ProductPage {product :: Product, lots :: [Lot], fixedPlace :: Maybe Place, frozen :: Bool, loads :: [Load], lacks :: [String]} -- lacks is what its publication does
+data ProductPage = ProductPage {product :: Product, lots :: [Lot], fixedPlace :: Maybe Place, frozen :: Bool, loads :: [Load], lacks :: [Say]} -- lacks is what its publication does
   deriving (Eq, Show, ToJson, FromJson)
 
 -- Days as a person writes them: "2026-12-28", or "" for none.
@@ -192,12 +193,12 @@ data Pub = Pub
   , kind :: Kind, currency :: String, status :: PubStatus, note :: String, terms :: Terms, termsOk :: Bool
   , products :: [PubProduct], photos :: [Photo]
   , lacks, stops, warns :: [Lack] -- what the channel asks for, what does not let it be sent, and what is wrong with where it is used
-  , shownIn, seen, termsText, web :: String, known :: [(String, String)], located :: Bool, logo :: Maybe Int }
+  , shownIn, seen :: Say, termsText, web :: String, known :: [(Say, Say)], located :: Bool, logo :: Maybe Int }
   deriving (Eq, Show, ToJson, FromJson)
 
 -- What is missing, with the field of the page where it is written, or the page
 -- of the portal that it is mended in.
-data Lack = Lack {what, field :: String, goes :: [String]}
+data Lack = Lack {what :: Say, field :: String, goes :: [String]}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- The terms as they were from some day on.
@@ -207,7 +208,7 @@ data Version = Version {id :: Int, at, text :: String}
 data Preview = Preview {text :: String, warns :: [Lack]}
   deriving (Eq, Show, ToJson, FromJson)
 
-data PubProduct = PubProduct {id :: Int, name, offer :: String, status :: ProductStatus}
+data PubProduct = PubProduct {id :: Int, name :: String, offer :: Say, status :: ProductStatus}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Photo = Photo {id, file, width :: Int}
@@ -230,7 +231,7 @@ data Try = Try {code :: String, branch :: Maybe Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Found = Found
-  { code, product, offer, expires, currency :: String, notes :: [String], kind :: Kind, amount, balance :: Maybe Money, use :: Maybe Use, asks :: Maybe Asking }
+  { code, product, expires, currency :: String, offer :: Say, notes :: [Say], kind :: Kind, amount, balance :: Maybe Money, use :: Maybe Use, asks :: Maybe Asking }
   deriving (Eq, Show, ToJson, FromJson)
 
 data Asking = Asking {documents :: [String], country :: String, fullName, filled, forgotten, verified :: Bool, left :: Int, locked :: String}
@@ -242,6 +243,33 @@ data Refusal
   | TooMuch Money | NoParts | DataMissing | DataGone | NotVerified | NotAsked | Locked String Int -- until what time, and so many seconds
   | NotAllowed | Repeated | Twice | AskedElsewhere
   deriving (Eq, Show, ToJson, FromJson)
+
+-- What whoever attends reads.
+refusalText :: Refusal -> Say
+refusalText = \case
+  NotFound -> say "No encontramos ese código. Revisá que esté bien escrito."
+  OtherMerchant -> say "Este código es de otro comercio y no se puede canjear acá."
+  OtherOfYours store -> saying "Este código es de {store}, otro comercio en el que tenés acceso. Cambiá de comercio para canjearlo." [("store", As store)]
+  AlreadyUsed _ -> say "Este código ya se canjeó."
+  AlreadyReported -> say "Este código ya se informó como usado."
+  Expired _ -> say "Este código está vencido."
+  NotSold -> say "Este código todavía no se vendió, así que no se puede canjear."
+  NotHere -> say "Este código se canjea en tu sistema (tu caja o tu tienda online). Canjealo ahí."
+  ForAll' -> say "Es un código para todos: no se canjea acá. Se usa en tu caja o tu tienda online."
+  WrongBranch -> say "Este producto no se canjea en la sucursal elegida."
+  BranchNeeded -> say "Elegí en qué sucursal estás para poder canjear."
+  NotYourBranch -> say "No podés canjear en esta sucursal. Hablá con un encargado."
+  TooMuch _ -> say "El monto supera el saldo que le queda a la gift card. Validá el código de nuevo para ver el saldo actual."
+  NoParts -> say "Se usa de una sola vez: no se puede canjear una parte. Si el cliente lo usa, se cobra todo el saldo."
+  DataMissing -> say "Faltan los datos de quien usa el código. La persona tiene que completarlos donde lo recibió. Hasta entonces no se puede canjear."
+  DataGone -> say "Los datos de este código ya se borraron. La persona tiene que volver a completarlos donde lo recibió. Hasta entonces no se puede canjear."
+  NotVerified -> say "La verificación del documento venció o ya se usó en otro canje. Verificá el documento de nuevo."
+  NotAsked -> say "Este código no pide documento: canjealo sin verificar."
+  Locked at _ -> saying "El documento no coincidió varias veces seguidas. La verificación de este código queda bloqueada. Podés volver a intentar a las {at}." [("at", As at)]
+  NotAllowed -> say "Tu rol no puede canjear. Hablá con el Administrador de tu comercio."
+  Repeated -> say "Ese pedido ya se usó para otra cosa."
+  Twice -> say "El mismo código está más arriba en la lista. Cuenta una sola vez."
+  AskedElsewhere -> say "Pide verificar el documento: canjealo de a uno."
 
 data Verify = Verify {code :: String, branch :: Maybe Int, document :: String}
   deriving (Eq, Show, ToJson, FromJson)
@@ -255,13 +283,13 @@ data Confirm = Confirm {code :: String, branch :: Maybe Int, amount :: Maybe Mon
   deriving (Eq, Show, ToJson, FromJson)
 
 data Redemption = Redemption
-  { id, number :: Int, code, product, offer, branch, who, medium, at, currency :: String, amount, remaining :: Maybe Money }
+  { id, number :: Int, code, product, branch, who, medium, at, currency :: String, offer :: Say, amount, remaining :: Maybe Money }
   deriving (Eq, Show, ToJson, FromJson)
 
 data Bulk = Bulk {codes :: [String], branch :: Maybe Int, key :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data BulkLine = BulkLine {code, product, offer, currency :: String, amount :: Maybe Money, result :: BulkResult}
+data BulkLine = BulkLine {code, product, currency :: String, offer :: Say, amount :: Maybe Money, result :: BulkResult}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- One that was redeemed has the id and the number of its redemption. Broke is what
@@ -276,14 +304,14 @@ data Asked = Asked {since, until, text, medium :: String, branch :: Maybe Int, p
 data Today = Today {count :: Int, rows, before :: [Redemption]}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Report = Report {code, product, branch, origin, at :: String}
+data Report = Report {code, product, branch, at :: String, origin :: Say}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- Sales, numbers, payouts --------------------------------------------
 
 -- With no commission while there is no agreement; recalculated is the day the
 -- agreement changed it, if one did.
-data Sale = Sale {id :: Int, at, buyer, product, currency :: String, kind :: Kind, place :: Place, amount :: Money, commission :: Maybe Money, state :: SaleState, recalculated :: String}
+data Sale = Sale {id :: Int, at, product, currency :: String, buyer :: Say, kind :: Kind, place :: Place, amount :: Money, commission :: Maybe Money, state :: SaleState, recalculated :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- What was used of it, as far as is known.
@@ -305,8 +333,8 @@ data Numbers = Numbers
   , noAgreement :: [(String, Money)] -- of what was sold, what has no commission yet
   , sales, salesBefore, codes, codesBefore, buyers, buyersBefore, usedOfSold, reportedOfSold, soldHere, soldThere, spentAll, overUnused, redemptions, redemptionsBefore, reports, reportsBefore :: Int
   , total, totalBefore, redeemed, redeemedBefore, redeemedOfSold, worthHere :: [(String, Money)] -- the last, of the codes that are redeemed in the portal
-  , series :: [Point], whoBought :: [(String, Int, Int, [(String, Money)])], byBranch :: [(String, Int, Int, [(String, Money)])], medianDays, meanDays :: Maybe Int, speed :: [(String, Int)]
-  , unredeemed, soon, unreported :: [(String, Int, Money)], begun, noPrice :: Int, before :: String }
+  , series :: [Point], whoBought, byBranch :: [(Say, Int, Int, [(String, Money)])], medianDays, meanDays :: Maybe Int, speed :: [(Say, Int)]
+  , unredeemed, soon, unreported :: [(String, Int, Money)], begun, noPrice :: Int, before :: (String, String) }
   deriving (Eq, Show, ToJson, FromJson)
 
 -- used is of here, which are those of its codes that are redeemed in the portal.
@@ -317,8 +345,8 @@ data Agreement = Agreement {cardPoints, voucherPoints :: Int, every :: Every, da
   deriving (Eq, Show, ToJson, FromJson)
 
 data Payout = Payout
-  { id, number :: Int, merchant :: String, kind :: PayoutKind, currency, period :: String, every :: Every, gross, commission, net :: Money, status :: PayoutStatus, note, payBy :: String, late :: Bool
-  , reference, paidAt, received, assumedOn, issue :: String, issueOpen :: Bool, solved :: String, invoice, proof :: Maybe Int, created :: String, inAnother :: Maybe InAnother }
+  { id, number :: Int, merchant :: String, kind :: PayoutKind, currency :: String, period :: Say, every :: Every, gross, commission, net :: Money, status :: PayoutStatus, note, payBy :: String, late :: Bool
+  , reference, paidAt, assumedOn, issue :: String, received :: Maybe Say, issueOpen :: Bool, solved :: String, invoice, proof :: Maybe Int, created :: String, inAnother :: Maybe InAnother }
   deriving (Eq, Show, ToJson, FromJson)
 
 -- What was transferred when it was not in the payout's currency: rate is how
@@ -343,7 +371,7 @@ data Paying = Paying {id :: Int, reference :: String, rate :: Maybe Money, proof
 
 -- days is how many after the invoice it is paid in, and payIn the currency of
 -- the account, or of the one that is missing.
-data PayoutPage = PayoutPage {payout :: Payout, lines :: [PayoutLine], bill :: Maybe Company, canBill :: Maybe String, account, payIn :: String, days :: Int}
+data PayoutPage = PayoutPage {payout :: Payout, lines :: [PayoutLine], bill :: Maybe Company, canBill :: Maybe Say, account :: Say, payIn :: String, days :: Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data PayoutLine = PayoutLine {what, code, at :: String, gross, commission :: Money}
@@ -353,13 +381,13 @@ data NewExport = NewExport {kind, since, until :: String, lot :: Maybe Int, form
   deriving (Eq, Show, ToJson, FromJson)
 
 -- about is of which product and lot, if it has codes; file is there while it can be downloaded.
-data Export = Export {id :: Int, kind, about, name, period, who, at :: String, rows :: Int, status :: ExportStatus, downloaded :: Bool, file, lot :: Maybe Int}
+data Export = Export {id :: Int, kind, about :: Say, name, since, until, who, at :: String, rows :: Int, status :: ExportStatus, downloaded :: Bool, file, lot :: Maybe Int}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Shop = Shop {name, url, currency, why :: String, everyLot, connected :: Bool, lots :: Int, coupons :: [Coupon]}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Coupon = Coupon {id :: Int, value, status, why, at :: String}
+data Coupon = Coupon {id :: Int, value, status, at :: String, why :: Say}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- The calls ----------------------------------------------------------
@@ -370,7 +398,6 @@ data Portal f = Portal
   , inviterName :: f String (Maybe String)
   , confirmMail :: f String Done
   , sendMailCode :: f String Done -- to another address, if it is not ""
-  , setLang :: f String ()
   , home :: f (Maybe Int) Home
   , profile :: f () Profile
   , saveProfile :: f (Bool, Profile) Done
@@ -412,7 +439,7 @@ data Portal f = Portal
   , createLot :: f NewLot (Either Wrong Int)
   , previewLoad :: f (Int, Upload) (Either Wrong Seen)
   , startLoad :: f StartLoad Done
-  , changeLot :: f ChangeLot (Either Wrong [String])
+  , changeLot :: f ChangeLot (Either Wrong [Say])
   , setCoupons :: f (Int, String) Done
   , pubs :: f () [Pub]
   , pub :: f Int (Maybe Pub)
@@ -459,12 +486,12 @@ data Search = Search {text, which :: String, page :: Int}
 data Waits = Waits {accounts, taxes, banks, pubs, invoices, toPay, late, issues :: Int}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Client = Client {id :: Int, name, legalName, country, since :: String, status :: MerchantStatus, kinds :: [Kind], waits :: [String]}
+data Client = Client {id :: Int, name, legalName, country, since :: String, status :: MerchantStatus, kinds :: [Kind], waits :: [Say]}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- All that there is of a merchant.
 data ClientPage = ClientPage
-  { client :: Client, currency, zone, statusNote :: String, confirmed, terms, review, keysOn, asksOn :: Bool, profile :: Profile, missing :: [String], agreement :: Maybe Agreement, banks :: [Bank]
+  { client :: Client, currency, zone, statusNote :: String, confirmed, terms, review, keysOn, asksOn :: Bool, profile :: Profile, missing :: [Say], agreement :: Maybe Agreement, banks :: [Bank]
   , team :: [Member], branches :: [Branch], keys :: [Key], products :: [Product], unsold :: [Unsold], pubs :: [Pub], payouts :: [Payout], mails :: [Mailed], deeds :: [Deed] }
   deriving (Eq, Show, ToJson, FromJson)
 
@@ -475,11 +502,11 @@ data Unsold = Unsold {product, lot :: Int, created :: String}
 data NewClient = NewClient {name, country :: String, kinds :: [Kind], admin, email :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Mailed = Mailed {merchant, address, subject, body, at :: String}
+data Mailed = Mailed {merchant, address, subject, at :: String, body :: Maybe String} -- Nothing when it is only for who got it
   deriving (Eq, Show, ToJson, FromJson)
 
 -- What was done: signed is what the merchant reads, and who the person it was.
-data Deed = Deed {client :: Maybe Int, merchant, signed, who, what, at :: String}
+data Deed = Deed {client :: Maybe Int, merchant, signed, who, at :: String, what :: Say}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Colleague = Colleague {id :: Int, name, email :: String, waiting, you :: Bool}
@@ -535,7 +562,7 @@ data Benefit = Benefit {id :: Int, merchant, short, long, terms, currency :: Str
 data Site = Site {name, address, spot :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data BenefitOffer = BenefitOffer {id :: Int, name, offer, description :: String, worth :: Offer, left :: Maybe Int, asks :: Maybe Asks}
+data BenefitOffer = BenefitOffer {id :: Int, name, description :: String, offer :: Say, worth :: Offer, left :: Maybe Int, asks :: Maybe Asks}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- All of it or nothing. The person is who will use what asks for one.
@@ -548,7 +575,7 @@ data Line = Line {product :: Int, amount :: Maybe Money, units :: Int}
 data Person = Person {document, fullName :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Bought = Bought {product, merchant, code, offer, expires, whereTo, status, terms :: String, needs :: Maybe Asks, sale :: Int} -- needs is what is asked of who has it, and not told yet
+data Bought = Bought {product, merchant, code, terms :: String, offer, expires, whereTo, status :: Say, needs :: Maybe Asks, sale :: Int} -- needs is what is asked of who has it, and not told yet
   deriving (Eq, Show, ToJson, FromJson)
 
 data Channel f = Channel

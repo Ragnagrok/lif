@@ -16,13 +16,15 @@ import Payouts
 import Sales
 import Schema
 import qualified Staff
+import Words
+import Lif.Words
 
 set :: Settings
 set = trialSettings
 
 -- Who does what the platform does, and is nobody.
 runs :: Who
-runs = Who {user = UsersId 0, name = "Romina", email = "romina@example.com", lang = "es", staff = True, confirmed = True, seat = Nothing}
+runs = Who {user = UsersId 0, name = "Romina", email = "romina@example.com", lang = Es, staff = True, confirmed = True, seat = Nothing}
 
 must :: Show e => String -> Either e a -> IO a
 must what = either (\e -> error (what ++ ": " ++ show e)) pure
@@ -32,7 +34,11 @@ does db t = transaction db t >>= must "a trial"
 
 -- What a call was refused with, or "" if it was not.
 why :: Either Wrong a -> String
-why = either (.why) (const "")
+why = either (es . (.why)) (const "")
+
+-- What is said, as it is in the code.
+es :: Say -> String
+es = inLang Es
 
 -- The seat that someone has now.
 seatOf :: DB -> UsersId -> IO Seat
@@ -45,7 +51,7 @@ merchant :: DB -> IO (Seat, [Int])
 merchant db = do
   mark <- token digits 10
   code <- token letterDigits 8
-  user <- does db (signUp set "not a hash" "123456" code (SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Prueba " ++ mark, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True}))
+  user <- does db (signUp set Es "not a hash" "123456" code (SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Prueba " ++ mark, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True}))
   s <- seatOf db user
   () <- does db (() <$ update merchants (\m -> [m.status .= tag Approved, m.taxStatus .= tag Verified, m.legalName .= val "UNO SA", m.web .= val "https://uno.example.com", m.asksOn .= val True]) (\m -> m.id .== val s.merchant) :: Tx Wrong ())
   let MerchantsId n = s.merchant
@@ -84,14 +90,14 @@ publish db s ids = do
 purchase :: DB -> Int -> Maybe Money -> IO Bought
 purchase db product amount = do
   code <- token letterDigits 12
-  does db (buyOne code Nothing "Lucía" product amount code Nothing)
+  does db (buyOne set code Nothing "Lucía" product amount code Nothing)
 
 -- An account that is verified, in a bank of a country.
 account :: DB -> Seat -> String -> [(String, String)] -> IO ()
 account db s land details = do
   sealed <- seal set.secret (sealing details)
   let b = NewBank {country = land, holder = "UNO SA", bank = "Banco Uno", details, proof = Nothing}
-  does db (addBank s sealed b)
+  does db (addBank set s sealed b)
   bs <- always db (bankList s.merchant)
   forM_ [x.id | x <- bs, x.status == ToVerify] (\i -> does db (Staff.judgeBank set (UsersId 0) (i, "")))
 

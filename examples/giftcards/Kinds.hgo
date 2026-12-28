@@ -7,9 +7,9 @@ import Account
 import Api
 import Catalog (deleteProduct)
 import Control.Monad
-import Data.List (intercalate)
 import Domain
 import Lif.Sql
+import Lif.Words
 import Schema
 
 setKind :: Settings -> Seat -> SetKind -> Tx Wrong ()
@@ -20,26 +20,26 @@ setKind set s = \case
       old <- profile s
       let p = if paid kind then old {address = place.address, city = place.city, province = place.province, postal = place.postal, vat = maybe old.vat Just vat} else old
           lacking = lacks s.country (kind : now) p
-      forM_ lacking (\(what, field) -> when (field == "address") (refuse (Wrong {field, why = what ++ ": poné la calle y la ciudad"})))
-      needs "vat" "Elegí tu condición frente al IVA" (not (paid kind) || not (noVat s.country [kind] p))
-      needs "" ("Antes completá en tu perfil: " ++ intercalate ", " (map fst lacking)) (lacking == [])
+      forM_ lacking (\(what, field) -> when (field == "address") (refuse (Wrong {field, why = saying "{what}: poné la calle y la ciudad" [("what", what)]})))
+      needs "vat" (say "Elegí tu condición frente al IVA") (not (paid kind) || not (noVat s.country [kind] p))
+      needs "" (saying "Antes completá en tu perfil: {what}" [("what", Joined ", " (map fst lacking))]) (lacking == [])
       insert (MerchantKinds {merchantId = val s.merchant, kind = tag kind})
       -- one that asks for nothing leaves the profile as it is
       when (paid kind) (saveProfile set s p)
-      note s ("Activó " ++ kindName kind)
+      note s (saying "Activó {kind}" [("kind", kindName kind)])
   EraseDrafts kind -> do
     drafts <- alive kind
     forM_ [n | (ProductsId n, Draft) <- drafts] (deleteProduct s)
   SellNoMore kind ending -> do
     now <- sells s.merchant
-    needs "" "Es lo único que vendés: activá antes otro tipo" (now /= [kind])
+    needs "" (say "Es lo único que vendés: activá antes otro tipo") (now /= [kind])
     those <- alive kind
     let drafts = length [() | (_, Draft) <- those]
-    needs "" (if drafts == 1 then "Tenés un borrador: borralo primero" else "Tenés " ++ show drafts ++ " borradores: borralos primero") (drafts == 0)
-    needs "ending" "Marcalo para seguir" (null those || ending)
+    needs "" (saying "{n:Tenés un borrador: borralo primero|Tenés {n} borradores: borralos primero}" [("n", Count drafts)]) (drafts == 0)
+    needs "ending" (say "Marcalo para seguir") (null those || ending)
     forM_ those (\(p, _) -> endProduct p)
     _ <- delete merchantKinds (\x -> x.merchantId .== val s.merchant .&& x.kind .== tag kind)
-    note s ("Desactivó " ++ kindName kind)
+    note s (saying "Desactivó {kind}" [("kind", kindName kind)])
     approveIfReady set s.merchant
   where
     alive kind = select (do { p <- from products; where_ (p.merchantId .== val s.merchant .&& p.kind .== tag kind .&& p.status ./= tag Ended); ascending p.id; pure ((,) <$> col p.id <*> tagged p.status) })

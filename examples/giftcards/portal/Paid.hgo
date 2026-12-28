@@ -8,7 +8,9 @@ import Data.Maybe (isJust)
 import qualified Data.String as S
 import Domain
 import Lif.Money
+import Lif.Words
 import Look
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
@@ -58,61 +60,61 @@ update env msg m = case msg of
   One' l -> (m {one = l}, [], Quiet)
   PickInvoice -> (m {problem = ""}, [perform (Invoice <$> chooseFile ["application/pdf", "image/png", "image/jpeg", "image/webp"])], Quiet)
   Invoice (Left why) -> (m {problem = why}, [], Quiet)
-  Invoice (Right u) -> (m {busy = True}, [ask env.server portal.sendInvoice (here, u) (Did "Factura enviada: la revisamos y te avisamos")], Quiet)
+  Invoice (Right u) -> (m {busy = True}, [ask env.server portal.sendInvoice (here, u) (Did (tell "Factura enviada: la revisamos y te avisamos"))], Quiet)
   Saying' s -> (m {saying = s, problem = "", form = blank}, [focus "issue" | s == Just Amiss], Quiet)
   Received | m.busy -> (m, [], Quiet)
-           | otherwise -> (m {busy = True}, [ask env.server portal.received here (Did "Gracias por confirmarlo")], Quiet)
+           | otherwise -> (m {busy = True}, [ask env.server portal.received here (Did (tell "Gracias por confirmarlo"))], Quiet)
   Complain | m.busy -> (m, [], Quiet)
-           | otherwise -> (m {busy = True, form = sent f}, [ask env.server portal.complain (here, f # "issue") (Did "Ya lo recibimos: lo revisamos y te avisamos")], Quiet)
+           | otherwise -> (m {busy = True, form = sent f}, [ask env.server portal.complain (here, f # "issue") (Did (tell "Ya lo recibimos: lo revisamos y te avisamos"))], Quiet)
   Did said r -> case answered r f of
-    Right () -> (m {saying = Nothing, busy = False, problem = "", form = blank}, load env m, Say said)
+    Right () -> (m {saying = Nothing, busy = False, problem = "", form = blank}, load env m, Toast said)
     Left f' | m.saying == Just Amiss -> (m {busy = False, form = f'}, toWrong f', Quiet)
-            | otherwise -> (m {busy = False, problem = maybe "" (.why) f'.wrong}, [], Quiet)
+            | otherwise -> (m {busy = False, problem = maybe "" (told . (.why)) f'.wrong}, [], Quiet)
   where
     f = m.form
     here = fromMaybe 0 m.this
 
 view :: Env -> Model -> Html Msg
 view env m = case (m.this, m.one) of
-  (Nothing, _) -> screen "Liquidaciones" [] (agreed m.agreement ++ once' m.payouts Again (list m))
+  (Nothing, _) -> screen (tell "Liquidaciones") [] (agreed m.agreement ++ once' m.payouts Again (list m))
   (_, Got (Just x)) -> one env m x
-  _ -> screen "Liquidación" [] (once' m.one Again (const [empty' "Esa liquidación no está." [goesAct ["liquidaciones"] "Ver todas"]]))
+  _ -> screen (tell "Liquidación") [] (once' m.one Again (const [empty' (tell "Esa liquidación no está.") [goesAct ["liquidaciones"] (tell "Ver todas")]]))
 
 agreed :: Loading (Maybe Agreement) -> [Html Msg]
 agreed = \case
   Got (Just a) | a.confirmed -> [section [class_ "agreement"]
-    [ h2 [] [text "Tu acuerdo comercial"]
-    , facts [("Comisión de gift cards", text (points a.cardPoints)), ("Comisión de vouchers", text (points a.voucherPoints)), ("Rige desde", text (dated a.since))]
-    , p [] [text (often a.every a.days)], p [class_ "hint"] [text "Los descuentos no generan comisión: se venden a $ 0."] ]]
-  Got (Just _) -> [notice "" [strong [] [text "Tu acuerdo comercial está en revisión"], p [] [text "Estamos revisando la comisión para tu rubro. Cuando la confirmemos te avisamos, y vas a ver acá los porcentajes."]]]
-  Got Nothing -> [notice "" [strong [] [text "Todavía no tenés un acuerdo comercial"], p [] [text "Elegí el rubro de tu comercio y te proponemos una comisión."], goesAct ["perfil"] "Ir al perfil"]]
+    [ h2 [] [text (tell "Tu acuerdo comercial")]
+    , facts [(tell "Comisión de gift cards", text (points a.cardPoints)), (tell "Comisión de vouchers", text (points a.voucherPoints)), (tell "Rige desde", text (dated a.since))]
+    , p [] [text (often a.every a.days)], p [class_ "hint"] [text (tell "Los descuentos no generan comisión: se venden a $ 0.")] ]]
+  Got (Just _) -> [notice "" [strong [] [text (tell "Tu acuerdo comercial está en revisión")], p [] [text (tell "Estamos revisando la comisión para tu rubro. Cuando la confirmemos te avisamos, y vas a ver acá los porcentajes.")]]]
+  Got Nothing -> [notice "" [strong [] [text (tell "Todavía no tenés un acuerdo comercial")], p [] [text (tell "Elegí el rubro de tu comercio y te proponemos una comisión.")], goesAct ["perfil"] (tell "Ir al perfil")]]
   _ -> []
 
 often :: Every -> Int -> String
 often every days = case every of
-  Month -> "Te liquidamos cada mes y te pagamos a " ++ within ++ "."
-  Fortnight -> "Te liquidamos cada quincena y te pagamos a " ++ within ++ "."
-  Week -> "Te liquidamos cada semana y te pagamos a " ++ within ++ "."
-  where within = plural days "día" "días" ++ ": desde la orden de pago en las gift cards, desde que subís la factura en los vouchers"
+  Month -> telling "Te liquidamos cada mes y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers." n
+  Fortnight -> telling "Te liquidamos cada quincena y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers." n
+  Week -> telling "Te liquidamos cada semana y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers." n
+  where n = [("n", Count days)]
 
 list :: Model -> Payouts' -> [Html Msg]
 list m l =
-  [notice "warn" [strong [] [text ("No tenés una cuenta bancaria verificada en " ++ c)], p [] [text "Sin esa cuenta no podemos pagarte."], goesAct ["banco"] "Ir a datos bancarios"] | Just c <- [l.noAccount]]
-    ++ (if null l.rows && f == blank then [empty' "Tu primera liquidación se arma al terminar el período, con lo que se haya canjeado o vendido." []] else
+  [notice "warn" [strong [] [text (telling "No tenés una cuenta bancaria verificada en {currency}" [("currency", As c)])], p [] [text (tell "Sin esa cuenta no podemos pagarte.")], goesAct ["banco"] (tell "Ir a datos bancarios")] | Just c <- [l.noAccount]]
+    ++ (if null l.rows && f == blank then [empty' (tell "Tu primera liquidación se arma al terminar el período, con lo que se haya canjeado o vendido.") []] else
       [ form [class_ "filters", onSubmit Again]
-          ([ typed Wrote f "month" "Período" "" [type_ "month"], chosen Wrote f "kind" "Tipo" "" [("", "Todos"), (show PaymentOrder, "Orden de pago"), (show WithInvoice, "Con factura")]
-           , chosen Wrote f "status" "Estado" "" (("", "Todos") : [(show s, statusName s) | s <- [minBound .. maxBound]]), chosen Wrote f "reception" "Recepción del pago" "" [("", "Todas"), (show Unconfirmed, "Sin confirmar"), (show Confirmed, "Recibidas")]
-           , typed Wrote f "number" "Número" "" [type_ "search", placeholder "STL-0007"] ]
-            ++ [chosen Wrote f "currency" "Moneda" "" (("", "Todas") : [(c, c) | c <- l.currencies]) | length l.currencies > 1]
-            ++ [act Clear "Limpiar filtros" | f /= blank])
-      , if null l.rows then empty' "Ninguna liquidación es así." [act Clear "Limpiar filtros"] else
-          grid ["N°", "Tipo", "Período", "Moneda", "Bruto", "Comisión", "Neto", "Estado"]
-            [(show x.id, [ goes ["liquidaciones", show x.id] (stl x.number), text (kindName x.kind), two (text x.period) (text (case x.every of { Month -> "Mensual"; Fortnight -> "Quincenal"; Week -> "Semanal" })), text x.currency, amount' x.gross, amount' x.commission, strong [] [amount' x.net]
+          ([ typed Wrote f "month" (tell "Período") "" [type_ "month"], chosen Wrote f "kind" (tell "Tipo") "" [("", tell "Todos"), (show PaymentOrder, tell "Orden de pago"), (show WithInvoice, tell "Con factura")]
+           , chosen Wrote f "status" (tell "Estado") "" (("", tell "Todos") : [(show s, statusName s) | s <- [minBound .. maxBound]]), chosen Wrote f "reception" (tell "Recepción del pago") "" [("", tell "Cualquiera"), (show Unconfirmed, tell "Sin confirmar"), (show Confirmed, tell "Recibidas")]
+           , typed Wrote f "number" (tell "Número") "" [type_ "search", placeholder "STL-0007"] ]
+            ++ [chosen Wrote f "currency" (tell "Moneda") "" (("", tell "Todas") : [(c, c) | c <- l.currencies]) | length l.currencies > 1]
+            ++ [act Clear (tell "Limpiar filtros") | f /= blank])
+      , if null l.rows then empty' (tell "Ninguna liquidación es así.") [act Clear (tell "Limpiar filtros")] else
+          grid ["N°", tell "Tipo", tell "Período", tell "Moneda", tell "Bruto", tell "Comisión", tell "Neto", tell "Estado"]
+            [(show x.id, [ goes ["liquidaciones", show x.id] (stl x.number), text (kindName x.kind), two (text (told x.period)) (text (case x.every of { Month -> tell "Mensual"; Fortnight -> tell "Quincenal"; Week -> tell "Semanal" })), text x.currency, amount' x.gross, amount' x.commission, strong [] [amount' x.net]
                          , two (stateMark x) (under x) ]) | x <- l.rows]
       , pager 50 m.page' l.count To ])
   where
     f = m.form
-    amount' = text . shown
+    amount' = text . told . Price ""
     two a b = div [] [div [] [a], div [class_ "hint"] [b]]
 
 stl :: Int -> String
@@ -120,17 +122,17 @@ stl n = "STL-" ++ S.drop 4 (rdm n)
 
 kindName :: PayoutKind -> String
 kindName = \case
-  PaymentOrder -> "Orden de pago"
-  WithInvoice -> "Con factura"
+  PaymentOrder -> tell "Orden de pago"
+  WithInvoice -> tell "Con factura"
 
 statusName :: PayoutStatus -> String
 statusName = \case
-  Pending -> "Pendiente"
-  Invoiced -> "Factura en revisión"
-  Accepted -> "Aprobada"
-  OnTheWay -> "Pago en camino"
-  Paid -> "Pagada"
-  Rejected -> "Rechazada"
+  Pending -> tell "Pendiente"
+  Invoiced -> tell "Factura en revisión"
+  Accepted -> tell "Aprobada"
+  OnTheWay -> tell "Pago en camino"
+  Paid -> tell "Pagada"
+  Rejected -> tell "Rechazada"
 
 stateMark :: Payout -> Html msg
 stateMark x = mark (case x.status of { Pending -> "warn"; Accepted -> "good"; Paid -> "good"; Rejected -> "bad"; _ -> "" }) (statusName x.status)
@@ -138,52 +140,52 @@ stateMark x = mark (case x.status of { Pending -> "warn"; Accepted -> "good"; Pa
 -- What there is to know of it, under its state.
 under :: Payout -> Html msg
 under x
-  | x.late = mark "bad" "Vencida"
-  | x.status `elem` [OnTheWay, Accepted, Invoiced], x.payBy /= "" = text ("Te pagamos antes del " ++ dated x.payBy)
-  | x.status == Pending = text "Falta tu factura"
-  | x.status == Paid = div [] ([p [] [text (if x.issueOpen then "Avisaste que algo no cuadra" else if x.received /= "" then "Recibida" else "Falta que confirmes que la recibiste")]] ++ [paper n "Ver comprobante" | Just n <- [x.proof]])
+  | x.late = mark "bad" (tell "Vencida")
+  | x.status `elem` [OnTheWay, Accepted, Invoiced], x.payBy /= "" = text (telling "Te pagamos antes del {day}" [("day", Dated x.payBy)])
+  | x.status == Pending = text (tell "Falta tu factura")
+  | x.status == Paid = div [] ([p [] [text (if x.issueOpen then tell "Avisaste que algo no cuadra" else if isJust x.received then tell "Recibida" else tell "Falta que confirmes que la recibiste")]] ++ [paper n (tell "Ver comprobante") | Just n <- [x.proof]])
   | otherwise = nothing
 
 paper :: Int -> String -> Html msg
 paper n t = a [href ("/archivos/" ++ show n), target "_blank"] [text t]
 
 one :: Env -> Model -> PayoutPage -> Html Msg
-one env m x = screen (stl p'.number) ([a [class_ "button", href ("/liquidaciones/" ++ show p'.id ++ "/orden-de-pago.pdf"), target "_blank"] [text "Orden de pago (PDF)"] | p'.kind == PaymentOrder] ++ [goesAct ["liquidaciones"] "Todas"])
-  ([p [class_ "row"] ([stateMark p'] ++ [mark "bad" "Vencida" | p'.late] ++ [span [class_ "hint"] [text (p'.period ++ ", en " ++ p'.currency)]]), div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
-    ++ [notice "bad" [strong [] [text (if p'.kind == PaymentOrder then "Anulamos esta orden de pago" else "Rechazamos esta liquidación")], p [] [text p'.note], p [] [text "Lo que tenía vuelve a lo pendiente y entra en tu próxima liquidación."]] | p'.status == Rejected]
-    ++ [notice "good" [strong [] [text ("Tenés un pago de " ++ net ++ " en camino")], p [] [text ("Te pagamos antes del " ++ dated p'.payBy ++ ". No tenés que hacer nada.")]] | p'.status == OnTheWay]
-    ++ [notice "warn" [text "Pasó la fecha y todavía no te pagamos: ya estamos avisados."] | p'.late]
-    ++ [notice "warn" [strong [] [text ("No tenés una cuenta bancaria verificada en " ++ x.payIn)], p [] [text "Sin esa cuenta no podemos pagarte."], goesAct ["banco"] "Ir a datos bancarios"] | x.account == "", p'.status `notElem` [Paid, Rejected]]
+one env m x = screen (stl p'.number) ([a [class_ "button", href ("/liquidaciones/" ++ show p'.id ++ "/orden-de-pago.pdf"), target "_blank"] [text (tell "Orden de pago (PDF)")] | p'.kind == PaymentOrder] ++ [goesAct ["liquidaciones"] (tell "Todas las liquidaciones")])
+  ([p [class_ "row"] ([stateMark p'] ++ [mark "bad" (tell "Vencida") | p'.late] ++ [span [class_ "hint"] [text (telling "{period}, en {currency}" [("period", p'.period), ("currency", As p'.currency)])]]), div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
+    ++ [notice "bad" [strong [] [text (if p'.kind == PaymentOrder then tell "Anulamos esta orden de pago" else tell "Rechazamos esta liquidación")], p [] [text p'.note], p [] [text (tell "Lo que tenía vuelve a lo pendiente y entra en tu próxima liquidación.")]] | p'.status == Rejected]
+    ++ [notice "good" [strong [] [text (telling "Tenés un pago de {sum} en camino" [("sum", As net)])], p [] [text (telling "Te pagamos antes del {day}. No tenés que hacer nada." [("day", Dated p'.payBy)])]] | p'.status == OnTheWay]
+    ++ [notice "warn" [text (tell "Pasó la fecha y todavía no te pagamos: ya estamos avisados.")] | p'.late]
+    ++ [notice "warn" [strong [] [text (telling "No tenés una cuenta bancaria verificada en {currency}" [("currency", As x.payIn)])], p [] [text (tell "Sin esa cuenta no podemos pagarte.")], goesAct ["banco"] (tell "Ir a datos bancarios")] | x.account == As "", p'.status `notElem` [Paid, Rejected]]
     ++ reception
     ++ [ div [class_ "receipt"]
-           [dl [] (concat [[dt [] [text k], dd [class_ c] [text v]] | (k, v, c) <- [("Bruto", price p'.currency p'.gross, ""), ("Comisión", "− " ++ price p'.currency p'.commission, ""), ("Neto", net, "sum")]])]
-       , facts ([("Tipo", text (kindName p'.kind)), ("Se armó el", text (dated p'.created))]
-           ++ [("Te pagamos antes del", text (dated p'.payBy)) | p'.payBy /= "", p'.status `elem` [OnTheWay, Accepted, Invoiced]]
-           ++ [("Te pagamos en", text x.payIn) | x.payIn /= p'.currency, p'.status /= Rejected]
-           ++ (if p'.status /= Paid then [] else [("Fecha de pago", text (dated p'.paidAt)), ("Referencia", text p'.reference)] ++ concat [[("Monto transferido", text (price o.currency o.amount)), ("Tipo de cambio", text ("1 " ++ o.currency ++ " = " ++ price p'.currency o.rate))] | Just o <- [p'.inAnother]])
-           ++ [("Cuenta", text x.account) | x.account /= ""] ++ [("Comprobante", paper n "Ver comprobante de pago") | Just n <- [p'.proof]] ++ [("Tu factura", paper n "Ver la factura") | Just n <- [p'.invoice]]) ]
+           [dl [] (concat [[dt [] [text k], dd [class_ c] [text v]] | (k, v, c) <- [(tell "Bruto", priced p'.currency p'.gross, ""), (tell "Comisión", "− " ++ priced p'.currency p'.commission, ""), (tell "Neto", net, "sum")]])]
+       , facts ([(tell "Tipo", text (kindName p'.kind)), (tell "Se armó el", text (dated p'.created))]
+           ++ [(tell "Te pagamos antes del", text (dated p'.payBy)) | p'.payBy /= "", p'.status `elem` [OnTheWay, Accepted, Invoiced]]
+           ++ [(tell "Te pagamos en", text x.payIn) | x.payIn /= p'.currency, p'.status /= Rejected]
+           ++ (if p'.status /= Paid then [] else [(tell "Fecha de pago", text (dated p'.paidAt)), (tell "Referencia", text p'.reference)] ++ concat [[(tell "Monto transferido", text (priced o.currency o.amount)), (tell "Tipo de cambio", text ("1 " ++ o.currency ++ " = " ++ priced p'.currency o.rate))] | Just o <- [p'.inAnother]])
+           ++ [(tell "Cuenta", text (told x.account)) | x.account /= As ""] ++ [(tell "Comprobante", paper n (tell "Ver comprobante de pago")) | Just n <- [p'.proof]] ++ [(tell "Tu factura", paper n (tell "Ver la factura")) | Just n <- [p'.invoice]]) ]
     ++ (if p'.kind == WithInvoice && p'.status /= Rejected then billing else [])
-    ++ [section [] [h2 [] [text "Qué incluye"], grid ["Cuándo", "Producto", "Código", "Bruto", "Comisión", "Neto"] [(show i, [text (dated l.at), text l.what, codeText l.code, text (price p'.currency l.gross), text (price p'.currency l.commission), text (price p'.currency (minus l.gross l.commission))]) | (i, l) <- zip [0 :: Int ..] x.lines]] | not (null x.lines)])
+    ++ [section [] [h2 [] [text (tell "Qué incluye")], grid [tell "Cuándo", tell "Producto", tell "Código", tell "Bruto", tell "Comisión", tell "Neto"] [(show i, [text (dated l.at), text l.what, codeText l.code, text (priced p'.currency l.gross), text (priced p'.currency l.commission), text (priced p'.currency (minus l.gross l.commission))]) | (i, l) <- zip [0 :: Int ..] x.lines]] | not (null x.lines)])
   where
     p' = x.payout
-    net = price p'.currency p'.net
+    net = priced p'.currency p'.net
     mine = may env HandlePayouts
     billing =
-      [ section [] ([h2 [] [text "A quién facturar"]]
+      [ section [] ([h2 [] [text (tell "A quién facturar")]]
           ++ [case x.bill of
-                Just c -> facts [("Razón social", text c.name), (c.taxName, text c.taxId), ("Domicilio", text c.address)]
-                Nothing -> p [] [text "Los datos para facturarnos llegan pronto: te los mostramos acá en cuanto estén."]]
+                Just c -> facts [(tell "Razón social", text c.name), (tell c.taxName, text c.taxId), (tell "Domicilio", text c.address)]
+                Nothing -> p [] [text (tell "Los datos para facturarnos llegan pronto: te los mostramos acá en cuanto estén.")]]
           ++ (if p'.status `notElem` [Pending, Invoiced] || not mine then [] else
-               [p [] [text ("Hacé la factura por el neto, " ++ net ++ ". Te pagamos dentro de los " ++ plural x.days "día" "días" ++ " de subirla.")]]
-                 ++ [p [class_ "hint", id_ "cannot-bill"] [text why, text ". ", goes ["perfil"] "Ir al perfil"] | Just why <- [x.canBill]]
-                 ++ [button [type_ "button", class_ (if isJust p'.invoice then "" else "main"), disabled (m.busy || isJust x.canBill), onClick PickInvoice] [text (if m.busy then "Subiendo…" else if isJust p'.invoice then "Cambiar la factura" else "Subir factura")]])) ]
+               [p [] [text (telling "Hacé la factura por el neto, {sum}. Te pagamos {n:al día siguiente|dentro de los {n} días} de subirla." [("sum", As net), ("n", Count x.days)])]]
+                 ++ [p [class_ "hint", id_ "cannot-bill"] [text (told why), text ". ", goes ["perfil"] (tell "Ir al perfil")] | Just why <- [x.canBill]]
+                 ++ [button [type_ "button", class_ (if isJust p'.invoice then "" else "main"), disabled (m.busy || isJust x.canBill), onClick PickInvoice] [text (if m.busy then tell "Subiendo…" else if isJust p'.invoice then tell "Cambiar la factura" else tell "Subir factura")]])) ]
     reception = if p'.status /= Paid then [] else
       [ section [class_ "reception"]
-          ([h2 [] [text "Recepción del pago"]] ++ (if p'.received /= "" then [p [class_ "ok-line"] [text p'.received]] else
-             [notice "warn" [strong [] [text "Estamos revisando lo que nos contaste"], p [] [text p'.issue]] | p'.issueOpen]
-               ++ [notice "good" [text ("Resolvimos tu aviso el " ++ dated p'.solved ++ ". Si te llegó, confirmalo. Si sigue sin cuadrar, volvé a avisarnos.")] | p'.solved /= ""]
+          ([h2 [] [text (tell "Recepción del pago")]] ++ (if isJust p'.received then [p [class_ "ok-line"] [text (told how)] | Just how <- [p'.received]] else
+             [notice "warn" [strong [] [text (tell "Estamos revisando lo que nos contaste")], p [] [text p'.issue]] | p'.issueOpen]
+               ++ [notice "good" [text (telling "Resolvimos tu aviso el {day}. Si te llegó, confirmalo. Si sigue sin cuadrar, volvé a avisarnos." [("day", Dated p'.solved)])] | p'.solved /= ""]
                ++ (case m.saying of
-                     Just Arrived | mine -> [div [class_ "notice", role "group", aria "label" "¿Te llegó el pago?"] [strong [] [text "¿Te llegó el pago?"], p [] [text ("Vas a confirmar que recibiste " ++ (case p'.inAnother of { Just o -> price o.currency o.amount; Nothing -> net }) ++ ". No se puede deshacer.")], div [class_ "row"] [button [type_ "button", class_ "main", disabled m.busy, onClick Received] [text "Sí, me llegó"], act (Saying' Nothing) "Cancelar"]]]
-                     Just Amiss | mine, not p'.issueOpen -> [form [onSubmit Complain, novalidate True, class_ "change"] [area Wrote m.form "issue" "¿Qué no cuadra?" "Por ejemplo: me llegaron $ 40.000 y la orden dice $ 41.000" 3, ending m.form "Avisar" [act (Saying' Nothing) "Cancelar"]]]
-                     _ -> [p [] [text ("Si no nos decís nada, el " ++ dated p'.assumedOn ++ " lo damos por recibido.")] | not p'.issueOpen, p'.assumedOn /= ""]
-                       ++ [div [class_ "row"] ([main' (Saying' (Just Arrived)) "Confirmar que lo recibí"] ++ [act (Saying' (Just Amiss)) "¿Algo no cuadra?" | not p'.issueOpen]) | mine]))) ]
+                     Just Arrived | mine -> [div [class_ "notice", role "group", aria "label" (tell "¿Te llegó el pago?")] [strong [] [text (tell "¿Te llegó el pago?")], p [] [text (telling "Vas a confirmar que recibiste {sum}. No se puede deshacer." [("sum", case p'.inAnother of { Just o -> price o.currency o.amount; Nothing -> As net })])], div [class_ "row"] [button [type_ "button", class_ "main", disabled m.busy, onClick Received] [text (tell "Sí, me llegó")], act (Saying' Nothing) (tell "Cancelar")]]]
+                     Just Amiss | mine, not p'.issueOpen -> [form [onSubmit Complain, novalidate True, class_ "change"] [area Wrote m.form "issue" (tell "¿Qué no cuadra?") (tell "Por ejemplo: me llegaron $ 40.000 y la orden dice $ 41.000") 3, ending m.form (tell "Avisar") [act (Saying' Nothing) (tell "Cancelar")]]]
+                     _ -> [p [] [text (telling "Si no nos decís nada, el {day} lo damos por recibido." [("day", Dated p'.assumedOn)])] | not p'.issueOpen, p'.assumedOn /= ""]
+                       ++ [div [class_ "row"] ([main' (Saying' (Just Arrived)) (tell "Confirmar que lo recibí")] ++ [act (Saying' (Just Amiss)) (tell "¿Algo no cuadra?") | not p'.issueOpen]) | mine]))) ]

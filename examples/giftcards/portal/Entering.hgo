@@ -7,8 +7,11 @@ import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust)
 import qualified Data.String as S
 import Domain
+import Lif.Words
+import qualified Lif.Money as Money
 import Look
 import Phone
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Http (Error, Server, postJson)
@@ -69,63 +72,63 @@ isFound :: Model -> Bool
 isFound m = case m.inviter of { Just (_, Just _) -> True; _ -> False }
 
 findCountries :: String -> [Country]
-findCountries t = [c | c <- countries, S.isInfixOf (plain' (S.strip t)) (plain' c.name)]
+findCountries t = [c | c <- countries, S.isInfixOf (plain' (S.strip t)) (plain' (tell c.name))]
 
 view :: String -> Model -> Html Msg
 view brand m = div [class_ "door"]
-  [ aside [class_ "door-side", aria "hidden" "true"] [div [class_ "fan"] [ticket "blue" "$ 1.000" "Gift card", ticket "pink" "Merienda para dos" "Voucher", ticket "green" "20% off" "Descuento"]]
+  [ aside [class_ "door-side", aria "hidden" "true"] [div [class_ "fan"] [ticket "blue" (priced "" (Money.units 1000)) (tell "Gift card"), ticket "pink" (tell "Merienda para dos") (tell "Voucher"), ticket "green" "20% off" (tell "Descuento")]]
   , main_ [class_ "door-main"] (p [class_ "brand"] [text brand] : body)
   ]
   where
     f = m.form
     ticket c what kind = div [class_ ("mini " ++ c)] [span [] [text kind], worth what]
     t = typed Wrote f
-    password hint how = t "password" "Contraseña" hint [type_ "password", attribute "autocomplete" how]
-    terms = a [href "/terminos", target "_blank"] [text "Leerlos"]
+    password hint how = t "password" (tell "Contraseña") hint [type_ "password", attribute "autocomplete" how]
+    terms = a [href "/terminos", target "_blank"] [text (tell "Leerlos")]
     lands =
       let these = findCountries (f # "search")
           some' = if null these then countries else these
-          group' name' cs = node "optgroup" [attribute "label" name'] [option [value c.code] [text c.name] | c <- cs, c.code `elem` map (.code) some']
-          hint = case country (f # "country") of { Just c -> "Vendés en " ++ c.currency; Nothing -> "" }
-       in labelled f "country" "País" (if null these then "Ninguno se llama así" else hint) (select ([id_ "country", value (f # "country"), onInput (Wrote "country")] ++ wrongs f "country" hint) [group' "Latinoamérica" latin, group' "Otros países" abroad])
+          group' name' cs = node "optgroup" [attribute "label" name'] [option [value c.code] [text (tell c.name)] | c <- cs, c.code `elem` map (.code) some']
+          hint = case country (f # "country") of { Just c -> telling "Vendés en {currency}" [("currency", As c.currency)]; Nothing -> "" }
+       in labelled f "country" (tell "País") (if null these then tell "Ninguno se llama así" else hint) (select ([id_ "country", value (f # "country"), onInput (Wrote "country")] ++ wrongs f "country" hint) [group' (tell "Latinoamérica") latin, group' (tell "Otros países") abroad])
     body = case m.which of
       SignIn ->
-        [ h1 [] [text "Entrá a tu comercio"]
+        [ h1 [] [text (tell "Entrá a tu comercio")]
         , form [onSubmit Send, novalidate True]
-            [t "email" "Email" "" [type_ "email", attribute "autocomplete" "username", autofocus True], password "" "current-password", ending f "Entrar" []]
-        , p [] [text "¿Todavía no vendés acá? ", goes ["crear-cuenta"] "Registrate"] ]
+            [t "email" (tell "Email") "" [type_ "email", attribute "autocomplete" "username", autofocus True], password "" "current-password", ending f (tell "Entrar") []]
+        , p [] [text (tell "¿Todavía no vendés acá?"), text " ", goes ["crear-cuenta"] (tell "Registrate")] ]
       Invited ->
         case m.to of
           Got (Just i) ->
-            [ h1 [] [text ("Sumate a " ++ i.store)]
-            , p [] [text ("Hola, " ++ i.name ++ ". " ++ (if i.role == "" then "Vas a llevar la plataforma. " else "Entrás como " ++ i.role ++ ". ") ++ (if i.known then "Ya tenés cuenta: escribí la contraseña que usás." else "Elegí una contraseña para entrar."))]
+            [ h1 [] [text (telling "Sumate a {name}" [("name", As i.store)])]
+            , p [] [text (unwords [telling "Hola, {name}." [("name", As i.name)], maybe (tell "Vas a llevar la plataforma.") (\r -> telling "Entrás como {role}." [("role", As (roleName' r))]) i.role, if i.known then tell "Ya tenés cuenta: escribí la contraseña que usás." else tell "Elegí una contraseña para entrar."])]
             , form [onSubmit Send, novalidate True]
-                ([password (if i.known then "" else "Al menos 8 caracteres, con un número") (if i.known then "current-password" else "new-password")] ++ [div [class_ "accept"] [ticked Wrote f "terms" ("Acepto los Términos y Condiciones en nombre de " ++ i.store), terms] | i.terms] ++ [ending f "Entrar" []]) ]
-          Got Nothing -> [h1 [] [text "Esta invitación ya no vale"], p [] [text "Puede que ya la hayas usado, o que te hayan mandado otra después. Pedí que te la manden de nuevo, o entrá si ya tenés cuenta."], goesMain ["entrar"] "Entrar"]
-          Lost why -> [h1 [] [text "Sumate al equipo"], notice "bad" [text why]]
-          Waiting -> [h1 [] [text "Sumate al equipo"], p [role "status", class_ "waiting"] [text "Cargando…"]]
+                ([password (if i.known then "" else tell "Al menos 8 caracteres, con un número") (if i.known then "current-password" else "new-password")] ++ [div [class_ "accept"] [ticked Wrote f "terms" (telling "Acepto los Términos y Condiciones en nombre de {name}" [("name", As i.store)]), terms] | i.terms] ++ [ending f (tell "Entrar") []]) ]
+          Got Nothing -> [h1 [] [text (tell "Esta invitación ya no vale")], p [] [text (tell "Puede que ya la hayas usado, o que te hayan mandado otra después. Pedí que te la manden de nuevo, o entrá si ya tenés cuenta.")], goesMain ["entrar"] (tell "Entrar")]
+          Lost why -> [h1 [] [text (tell "Sumate al equipo")], notice "bad" [text why]]
+          Waiting -> [h1 [] [text (tell "Sumate al equipo")], p [role "status", class_ "waiting"] [text (tell "Cargando…")]]
       NewAccount ->
-        [ h1 [] [text "Vendé gift cards, vouchers y descuentos"]
+        [ h1 [] [text (tell "Vendé gift cards, vouchers y descuentos")]
         , form [onSubmit Send, novalidate True]
             ([ fieldset [class_ "field ticks", id_ "kinds", tabindex (-1)]
-                ([legend [] [text "¿Qué querés vender?"]]
-                  ++ [label [class_ "tick"] [input [type_ "checkbox", checked (on' f (show k)), onCheck (\b -> Wrote (show k) (if b then "1" else ""))] [], span [] [text (snd (kindNames k) ++ about)]]
-                       | (k, about) <- [(Discount, ": un beneficio, sin plata de por medio"), (GiftCard, ": saldo para usar en tu local"), (Voucher, ": un producto o servicio ya pago")]]
-                  ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "kinds"])
-            , t "merchant" "Nombre comercial" "Como te conocen tus clientes: por ejemplo, Café del Sur" []
-            , div [class_ "pair"] [lands, t "search" "Buscar país" "Parte del nombre, como fran" [type_ "search", attribute "autocomplete" "off"]] ]
-            ++ [chosen Wrote f "zone" "Zona horaria" "La de tu comercio. Después no se cambia desde el portal" zones | zones@(_ : _) <- [zonesOf (f # "country")]]
-            ++ [chosen Wrote f "vat" "Condición frente al IVA" "La de tu constancia de ARCA (ex AFIP)" (("", "Elegí una") : vats) | f # "country" == "AR", on' f (show GiftCard) || on' f (show Voucher)]
-            ++ [ t "name" "Nombre y apellido" "De quien maneja la cuenta" [attribute "autocomplete" "name"]
-            , div [class_ "pair"] [t "email" "Tu email" "Va a ser tu usuario para entrar" [type_ "email", attribute "autocomplete" "email"], phoned Wrote f "phone" "Tu celular"]
-            , password "Al menos 8 caracteres, con un número" "new-password"
-            , t "invite" "Código de quien te invitó" (case m.inviter of
-                Just (_, Just name') -> "Te invitó " ++ name'
-                Just _ -> "No lo encontramos: revisalo, o seguí igual"
-                Nothing -> "Opcional") [attribute "autocomplete" "off"] ]
-            ++ [chosen Wrote f "heard" ("¿Cómo conociste " ++ brand ++ "?") "Opcional" (("", "Elegí una") : [(h, h) | h <- ["Por redes sociales", "Me contactaron", "Por otro comercio", "Por un buscador", "En un evento", "Otro"]]) | not (isFound m)]
-            ++ [div [class_ "accept"] [ticked Wrote f "terms" "Acepto los Términos y Condiciones", terms], ending f "Crear cuenta" []])
-        , p [] [text "¿Ya tenés cuenta? ", goes ["entrar"] "Entrá"] ]
+                ([legend [] [text (tell "¿Qué querés vender?")]]
+                  ++ [label [class_ "tick"] [input [type_ "checkbox", checked (on' f (show k)), onCheck (\b -> Wrote (show k) (if b then "1" else ""))] [], span [] [text about]]
+                       | (k, about) <- [(Discount, tell "Descuentos: un beneficio, sin plata de por medio"), (GiftCard, tell "Gift cards: saldo para usar en tu local"), (Voucher, tell "Vouchers: un producto o servicio ya pago")]]
+                  ++ [p [class_ "wrong", role "alert"] [text (told w.why)] | Just w <- [f.wrong], w.field == "kinds"])
+            , t "merchant" (tell "Nombre comercial") (tell "Como te conocen tus clientes: por ejemplo, Café del Sur") []
+            , div [class_ "pair"] [lands, t "search" (tell "Buscar país") (tell "Parte del nombre, como fran") [type_ "search", attribute "autocomplete" "off"]] ]
+            ++ [chosen Wrote f "zone" (tell "Zona horaria") (tell "La de tu comercio. Después no se cambia desde el portal") zones | zones@(_ : _) <- [zonesOf (f # "country")]]
+            ++ [chosen Wrote f "vat" (tell "Condición frente al IVA") (tell "La de tu constancia de ARCA (ex AFIP)") (("", tell "Elegí una") : vats) | f # "country" == "AR", on' f (show GiftCard) || on' f (show Voucher)]
+            ++ [ t "name" (tell "Nombre y apellido") (tell "De quien maneja la cuenta") [attribute "autocomplete" "name"]
+            , div [class_ "pair"] [t "email" (tell "Tu email") (tell "Va a ser tu usuario para entrar") [type_ "email", attribute "autocomplete" "email"], phoned Wrote f "phone" (tell "Tu celular")]
+            , password (tell "Al menos 8 caracteres, con un número") "new-password"
+            , t "invite" (tell "Código de quien te invitó") (case m.inviter of
+                Just (_, Just name') -> telling "Te invitó {name}" [("name", As name')]
+                Just _ -> tell "No lo encontramos: revisalo, o seguí igual"
+                Nothing -> tell "Opcional") [attribute "autocomplete" "off"] ]
+            ++ [chosen Wrote f "heard" (telling "¿Cómo conociste {brand}?" [("brand", As brand)]) (tell "Opcional") (("", tell "Elegí una") : map itself [say "Por redes sociales", say "Me contactaron", say "Por otro comercio", say "Por un buscador", say "En un evento", say "Otro"]) | not (isFound m)]
+            ++ [div [class_ "accept"] [ticked Wrote f "terms" (tell "Acepto los Términos y Condiciones"), terms], ending f (tell "Crear cuenta") []])
+        , p [] [text (tell "¿Ya tenés cuenta?"), text " ", goes ["entrar"] (tell "Entrá")] ]
 
 vats :: [(String, String)]
-vats = [(show Registered, "Responsable inscripto"), (show Simplified, "Monotributo"), (show Exempt, "Exento"), (show NotReached, "No alcanzado")]
+vats = [(show Registered, tell "Responsable inscripto"), (show Simplified, tell "Monotributo"), (show Exempt, tell "Exento"), (show NotReached, tell "No alcanzado")]

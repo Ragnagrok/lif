@@ -4,7 +4,7 @@ module Reference (reference, exampleOf) where
 
 import Access
 import Account (roleName)
-import Api (Refusal (..))
+import Api (Refusal (..), refusalText)
 import Counter (refusalOf)
 import Data.Encoding (escapeHtml)
 import Data.Json
@@ -47,7 +47,7 @@ start set = S.concat
   , "<dl><dt>Lo que respondemos</dt><dd>Viene en <code>data</code>. Si algo sale mal, en <code>error</code>, con un código que no cambia.</dd>"
   , "<dt>Los importes</dt><dd>Son un objeto con el importe como texto, con cuatro decimales, y la moneda. Leelo como decimal exacto.</dd>"
   , "<dt>Las fechas</dt><dd>En ISO 8601 y en UTC. Un día solo, como <code>2026-11-05</code>, es en la zona horaria de tu comercio.</dd>"
-  , "<dt>El idioma</dt><dd>Los mensajes vienen en español. Con <code>Accept-Language</code>, <code>X-Locale</code> o <code>?lang=</code> en <code>en</code> o <code>pt</code>, en inglés o portugués. El detalle de las reglas de productos, publicaciones y liquidaciones viene siempre en español.</dd>"
+  , "<dt>El idioma</dt><dd>Los mensajes vienen en español. Con <code>Accept-Language</code>, <code>X-Locale</code> o <code>?lang=</code> en <code>en</code> o <code>pt</code>, en inglés o portugués. El texto de las condiciones de uso sale siempre en español.</dd>"
   , "<dt>El límite</dt><dd>120 pedidos por minuto por persona, con todas sus claves y lo que hace en el portal. <code>X-RateLimit-Remaining</code> dice cuántos te quedan.</dd>"
   , "<dt>Los permisos</dt><dd>Una clave de lectura sólo consulta. Ninguna puede más que el rol que hoy tiene quien la creó.</dd>"
   , "<dt>Sólo desde el portal</dt><dd>Crear, renovar y eliminar claves, manejar el equipo y cargar o retirar cuentas bancarias: con una clave responden <code>403 API_KEY_SESSION_REQUIRED</code>.</dd></dl></div>"
@@ -72,7 +72,7 @@ request set e = S.concat
 who :: Maybe May -> String
 who = \case
   Nothing -> "Cualquier rol."
-  Just may' -> case [roleName r | r <- [minBound .. maxBound], can r may'] of
+  Just may' -> case [inLang Es (roleName r) | r <- [minBound .. maxBound], can r may'] of
     [r] -> "Sólo " ++ r ++ "."
     rs -> S.intercalate ", " (take (length rs - 1) rs) ++ S.concat [" o " ++ r ++ "." | r <- drop (length rs - 1) rs]
 
@@ -98,8 +98,8 @@ errors = S.concat
   , S.concat [S.concat ["<tr><th scope=\"row\"><code>", c, "</code></th><td>", show (status :: Int), "</td><td>", h what, "</td></tr>"] | (c, status, what) <- rows]
   , "</tbody></table></div><p>Un <code>5xx</code> al confirmar puede haber dejado el canje hecho: mandalo de nuevo con el mismo <code>Idempotency-Key</code>, o buscalo antes en tus canjes.</p></section>" ]
   where
-    rows = [(c, status, general Es c) | (c, status) <- [("UNAUTHENTICATED", 401), ("API_KEY_OWNER_INACTIVE", 401), ("ACCOUNT_CLOSED", 401), ("API_KEY_SCOPE_MISSING", 403), ("API_KEY_SESSION_REQUIRED", 403), ("FORBIDDEN", 403), ("NOT_FOUND", 404), ("VALIDATION_FAILED", 422), ("CONFIRMATION_REQUIRED", 422), ("TOO_MANY_REQUESTS", 429)]]
-      ++ [(c, status, refusalIn Es r) | r <- [NotFound, OtherMerchant, AlreadyUsed "", Expired "", NotSold, NotHere, ForAll', WrongBranch, BranchNeeded, NotYourBranch, TooMuch (units 1), NoParts, DataMissing, NotVerified, NotAsked, Locked "15:31" 3600], let (status, c) = refusalOf r]
+    rows = [(c, status, inLang Es (general c)) | (c, status) <- [("UNAUTHENTICATED", 401), ("API_KEY_OWNER_INACTIVE", 401), ("ACCOUNT_CLOSED", 401), ("API_KEY_SCOPE_MISSING", 403), ("API_KEY_SESSION_REQUIRED", 403), ("FORBIDDEN", 403), ("NOT_FOUND", 404), ("VALIDATION_FAILED", 422), ("CONFIRMATION_REQUIRED", 422), ("TOO_MANY_REQUESTS", 429)]]
+      ++ [(c, status, inLang Es (refusalText r)) | r <- [NotFound, OtherMerchant, AlreadyUsed "", Expired "", NotSold, NotHere, ForAll', WrongBranch, BranchNeeded, NotYourBranch, TooMuch (units 1), NoParts, DataMissing, NotVerified, NotAsked, Locked "15:31" 3600], let (status, c) = refusalOf r]
 
 script :: String
 script = "document.addEventListener('click',async e=>{const b=e.target.closest('.code button');if(b){try{await navigator.clipboard.writeText(b.closest('.code').querySelector('pre').textContent);b.textContent='Copiado'}catch{b.textContent='No se pudo'}setTimeout(()=>b.textContent='Copiar',1500)}});const d=document.querySelector('nav details'),s=matchMedia('(max-width:60rem)');const f=()=>{d.open=!s.matches};f();s.addEventListener('change',f);d.addEventListener('click',e=>{if(e.target.closest('a')&&s.matches)d.open=false})"

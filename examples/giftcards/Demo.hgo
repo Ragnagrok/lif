@@ -29,6 +29,7 @@ import Lif.Money
 import Lif.Pdf
 import Lif.Safe
 import Lif.Sql hiding (to)
+import Lif.Words
 import Migrations
 import Payouts
 import Publications
@@ -38,6 +39,7 @@ import Schema
 import Staff (does, judgeBank, judgePub, seenPub)
 import System.Environment (lookupEnv)
 import System.Exit
+import Words
 
 must :: Show e => String -> Either e a -> IO a
 must what = either (\e -> putStrLn (what ++ ": " ++ show e) >> exitWith (ExitFailure 1)) pure
@@ -67,9 +69,9 @@ main = do
   boss <- always db $ do
     insertGet (Users {id = fresh, name = val "Romina Paz", email = val "equipo@example.com", password = val (Just hash), lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}) (\u -> col u.id)
   -- the merchant and its people
-  user <- ok "sign up" (signUp set hash "000000" "AURORA24" (SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Café Aurora", country = "UY", zone, vat = Nothing, name = "Ana Ferreira", email = "ana@example.com", phone = "099 123 456", password = "demo12345", invite = "", heard = "Instagram", terms = True}))
+  user <- ok "sign up" (signUp set Es hash "000000" "AURORA24" (SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Café Aurora", country = "UY", zone, vat = Nothing, name = "Ana Ferreira", email = "ana@example.com", phone = "099 123 456", password = "demo12345", invite = "", heard = "Instagram", terms = True}))
   who <- always db (whoIs "Portal" user Nothing)
-  confirming <- case who of { Just w -> ok "confirm" (confirmMail set w "000000"); Nothing -> pure (Left (wrong "nobody")) }
+  confirming <- case who of { Just w -> ok "confirm" (confirmMail set w "000000"); Nothing -> pure (Left (wrong (As "nobody"))) }
   () <- must "confirm" confirming
   let seatNow = always db (whoIs "Portal" user Nothing) >>= \w -> case w >>= (.seat) of { Just s -> pure s; Nothing -> putStrLn "no seat" >> exitWith (ExitFailure 1) }
   s0 <- seatNow
@@ -78,7 +80,7 @@ main = do
   p <- always db (profile s0)
   ok "profile" (saveProfile set s0 p {legalName = "Aurora Cafés SRL", taxId = "217654330015", address = "18 de Julio 1420", city = "Montevideo", category = "Gastronomía", description = "Café de especialidad, tortas del día y meriendas. Tres locales en Montevideo.", email = "hola@example.com", phone = "099 123 456", web = "https://aurora.example.com", instagram = "@cafeaurora"})
   let MerchantsId m = s0.merchant
-      runs = Who {user = boss, name = "Romina Paz", email = "equipo@example.com", lang = "es", staff = True, confirmed = True, seat = Nothing}
+      runs = Who {user = boss, name = "Romina Paz", email = "equipo@example.com", lang = Es, staff = True, confirmed = True, seat = Nothing}
   ok "tax" (Staff.does set boss (m, TaxOk))
   ok "keys" (Staff.does set boss (m, SetKeys True))
   ok "asks" (Staff.does set boss (m, SetAsks True))
@@ -88,7 +90,7 @@ main = do
   ok "company" (saveCompany (Company {country = "UY", name = set.brand ++ " Uruguay S.A.", taxName = "RUT", taxId = "210000000018", address = "Calle de ejemplo 123, Montevideo"}))
   ok "company" (saveCompany (Company {country = "", name = set.brand ++ " International LLC", taxName = "EIN", taxId = "00-0000000", address = "100 Example Street, Wilmington, Delaware, Estados Unidos"}))
   sealed <- seal secret (sealing account.details)
-  ok "bank" (addBank s sealed account)
+  ok "bank" (addBank set s sealed account)
   bank <- always db (bankList s.merchant)
   forM_ bank (\b -> ok "bank" (judgeBank set boss (b.id, "")))
   let place name address spot = ok name (saveBranch s (Branch {id = 0, name, address, city = "Montevideo", province = "", postal = "", country = "UY", spot, phone = "", person = "", notes = "", active = True}))
@@ -98,11 +100,11 @@ main = do
   forM_ [("Bruno Díaz", "bruno@example.com", Manager, []), ("Carla Núñez", "carla@example.com", Domain.Counter, [centro]), ("Diego Sosa", "diego@example.com", Accounting, []), ("Fabián Rey", "fabian@example.com", Domain.Counter, [centro, pocitos])] $ \(name, email, role, branches) -> do
     t <- token letterDigits 40
     ok name (invite set t s (Member {id = 0, name, email, role, branches, waiting = True, you = False}))
-    ok name (accept hash False (Accept {token = t, password = "demo12345", terms = False}))
+    ok name (accept Es hash False (Accept {token = t, password = "demo12345", terms = False}))
   t <- token letterDigits 40
   ok "Elena" (invite set t s (Member {id = 0, name = "Elena Prieto", email = "elena@example.com", role = Viewer, branches = [], waiting = True, you = False}))
   -- another, that the platform has to look at
-  other <- ok "another" (signUp set hash "000000" "PUERTO24" (SignUp {kinds = [GiftCard, Voucher], merchant = "Librería del Puerto", country = "AR", zone = "America/Argentina/Buenos_Aires", vat = Just Registered, name = "Hugo Lima", email = "hugo@example.com", phone = "11 5555 0101", password = "demo12345", invite = "", heard = "", terms = True}))
+  other <- ok "another" (signUp set Es hash "000000" "PUERTO24" (SignUp {kinds = [GiftCard, Voucher], merchant = "Librería del Puerto", country = "AR", zone = "America/Argentina/Buenos_Aires", vat = Just Registered, name = "Hugo Lima", email = "hugo@example.com", phone = "11 5555 0101", password = "demo12345", invite = "", heard = "", terms = True}))
   hugo <- always db (whoIs "Portal" other Nothing) >>= \w -> case w of { Just x -> pure x; Nothing -> putStrLn "nobody" >> exitWith (ExitFailure 1) }
   ok "confirm" (() <$ confirmMail set hugo "000000")
   s2 <- always db (whoIs "Portal" other Nothing) >>= \w -> case w >>= (.seat) of { Just x -> pure x; Nothing -> putStrLn "no seat" >> exitWith (ExitFailure 1) }
@@ -110,9 +112,9 @@ main = do
   ok "profile" (saveProfile set s2 p2 {legalName = "Puerto Libros SA", taxId = "30-71234567-1", address = "Defensa 800", city = "Buenos Aires", category = "Librería y regalos", description = "Libros usados y nuevos."})
   let theirs = NewBank {country = "AR", holder = "Hugo Lima", bank = "Banco del Sur", details = [("account", "2850590940090418135201"), ("alias", "PUERTO.LIBROS"), ("taxId", "20-12345678-6")], proof = Just (Upload {name = "constancia.pdf", type_ = "application/pdf", content = paper "Constancia de cuenta" [("Titular", "Hugo Lima"), ("CBU", "2850590940090418135201")], width = 0})}
   sealed2 <- seal secret (sealing theirs.details)
-  ok "bank" (addBank s2 sealed2 theirs)
+  ok "bank" (addBank set s2 sealed2 theirs)
   -- one that only gives discounts, and has just begun: it lacks its logo, which it uploads with the first
-  only <- ok "a third" (signUp set hash "000000" "NADIA024" (SignUp {kinds = [Discount], merchant = "Peluquería Nadia", country = "UY", zone, vat = Nothing, name = "Nadia Acosta", email = "nadia@example.com", phone = "098 222 333", password = "demo12345", invite = "", heard = "", terms = True}))
+  only <- ok "a third" (signUp set Es hash "000000" "NADIA024" (SignUp {kinds = [Discount], merchant = "Peluquería Nadia", country = "UY", zone, vat = Nothing, name = "Nadia Acosta", email = "nadia@example.com", phone = "098 222 333", password = "demo12345", invite = "", heard = "", terms = True}))
   nadia <- always db (whoIs "Portal" only Nothing) >>= \w -> case w of { Just x -> pure x; Nothing -> putStrLn "nobody" >> exitWith (ExitFailure 1) }
   ok "confirm" (() <$ confirmMail set nadia "000000")
   s3 <- always db (whoIs "Portal" only Nothing) >>= \w -> case w >>= (.seat) of { Just x -> pure x; Nothing -> putStrLn "no seat" >> exitWith (ExitFailure 1) }
@@ -170,7 +172,7 @@ main = do
         buyer = fromMaybe "Lucía" (people !! luck (i * 3) (length people))
     code <- token letterDigits 12
     closed' <- forM person (seal secret . encode)
-    transaction db (buyOne code closed' buyer what amount ("demo-" ++ show i) person) >>= \case
+    transaction db (buyOne set code closed' buyer what amount ("demo-" ++ show i) person) >>= \case
       Left _ -> pure Nothing -- it had run out
       Right b -> do
         move db b.sale at'
@@ -180,7 +182,7 @@ main = do
             part = if what == choice || what == card then (if luck (i * 23) 2 == 0 then Just (units 450) else Nothing) else Nothing
             use = do
               forM_ person (\x -> ok "verify" (verify secret s' (Verify {code = b.code, branch = Just branch, document = x.document})))
-              r <- ok ("redeem " ++ b.offer) (confirm Nothing s' (Confirm {code = b.code, branch = Just branch, amount = part, key = "demo-" ++ show i}))
+              r <- ok ("redeem " ++ inLang Es b.offer) (confirm Nothing s' (Confirm {code = b.code, branch = Just branch, amount = part, key = "demo-" ++ show i}))
               always db (moveUse r.id usedAt)
             told = do
               () <$ ok "report" (confirmOne s' (Bulk {codes = [b.code], branch = Just centro, key = "demo-" ++ show i}) b.code)
@@ -205,9 +207,9 @@ main = do
       set' (\y -> [y.createdAt .= val (addSeconds 32400 born)] ++ [y.payBy .= val (Just due) | ordered])
       when (i < 6) $ do
         when (not ordered) $ do
-          ok "invoice" (sendInvoice s (x.id, Upload {name = "factura-" ++ show (300 + i) ++ ".pdf", type_ = "application/pdf", content = paper ("Factura " ++ show (300 + i)) [("Emitida por", "Aurora Cafés SRL"), ("Concepto", x.period), ("Total", price x.currency x.net)], width = 0}))
+          ok "invoice" (sendInvoice s (x.id, Upload {name = "factura-" ++ show (300 + i) ++ ".pdf", type_ = "application/pdf", content = paper ("Factura " ++ show (300 + i)) [("Emitida por", "Aurora Cafés SRL"), ("Concepto", inLang Es x.period), ("Total", inLang Es (price x.currency x.net))], width = 0}))
           ok "accept" (acceptInvoice set x.id)
-        ok "pay" (pay set (Paying {id = x.id, reference = "TRF-" ++ show (48210 + 137 * i + (if ordered then 0 else 41)), rate = Nothing, proof = Just (Upload {name = "transferencia.pdf", type_ = "application/pdf", content = paper "Comprobante de transferencia" [("Para", "Aurora Cafés SRL"), ("Referencia", "TRF-" ++ show (48210 + 137 * i + (if ordered then 0 else 41))), ("Monto", price x.currency x.net)], width = 0})}))
+        ok "pay" (pay set (Paying {id = x.id, reference = "TRF-" ++ show (48210 + 137 * i + (if ordered then 0 else 41)), rate = Nothing, proof = Just (Upload {name = "transferencia.pdf", type_ = "application/pdf", content = paper "Comprobante de transferencia" [("Para", "Aurora Cafés SRL"), ("Referencia", "TRF-" ++ show (48210 + 137 * i + (if ordered then 0 else 41))), ("Monto", inLang Es (price x.currency x.net))], width = 0})}))
         let paid' = addSeconds (6 * 86400) born
         set' (\y -> [y.payBy .= val (Just due), y.paidAt .= val (Just paid'), y.assumedFrom .= val (Just paid')])
         when (i < 5 || not ordered) (ok "received" (received s x.id) >> set' (\y -> [y.receivedAt .= val (Just (addSeconds 86400 paid'))]))

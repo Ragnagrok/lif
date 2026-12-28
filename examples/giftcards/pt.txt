@@ -1,0 +1,5394 @@
+# Portuguese of Brazil, where one is você. Each text is in Spanish as it is in the code, and below it, after =, in
+# Portuguese. What is between braces is not translated: it is a value, and {n:one|several} is one of two by the number n.
+#
+# One word for each thing, in every screen, mail and sheet:
+#   canje, canjear       resgate, resgatar            liquidación          repasse (liquidação is a sale of leftovers)
+#   sucursal             filial (and local, local)    publicación          publicação
+#   comercio             comércio                     lote                 lote
+#   validar un código    validar um código            planilla             planilha
+#   vencer, vencimiento  vencer, vencimento           orden de pago        ordem de pagamento
+#   dar de baja          encerrar                     factura              nota fiscal
+#   rubro                ramo                         anular               anular
+#   clave                chave (contraseña, senha)    email, mail          e-mail
+#   Administrador, Encargado, Atención al público, Administración, Solo lectura:
+#                        Administrador, Gerente, Atendimento, Financeiro, Somente leitura
+
+# Access
+¿Dudas? Escribinos a {support}.
+= Dúvidas? Escreva para {support}.
+El archivo es demasiado grande: hasta 8 MB
+= O arquivo é grande demais: até 8 MB
+El archivo no es lo que dice su nombre: abrilo, guardalo de nuevo y probá otra vez
+= O arquivo não é o que o nome diz: abra, salve de novo e tente outra vez
+Hora de {country} (UTC{offset})
+= Horário de {country} (UTC{offset})
+
+# Account
+Mínimo 8 caracteres
+= Mínimo de 8 caracteres
+Tiene que tener al menos un número
+= Precisa ter pelo menos um número
+Elegí al menos uno
+= Escolha pelo menos um
+Falta el nombre de tu comercio
+= Falta o nome do seu comércio
+Elegí tu país
+= Escolha seu país
+Elegí tu condición frente al IVA
+= Escolha sua condição perante o IVA
+Falta tu nombre
+= Falta seu nome
+Ese email no es válido
+= Esse e-mail não é válido
+Para crear la cuenta hay que aceptar los Términos y Condiciones
+= Para criar a conta é preciso aceitar os Termos e Condições
+Ya hay una cuenta con ese email: iniciá sesión
+= Já existe uma conta com esse e-mail: entre nela
+Creó la cuenta
+= Criou a conta
+Confirmá tu email
+= Confirme seu e-mail
+Este es tu código para confirmar tu email en {brand}:\n\n{code}\n\nVale por 30 minutos. Si no fuiste vos, no hagas nada.
+= Este é seu código para confirmar seu e-mail em {brand}:\n\n{code}\n\nEle vale por 30 minutos. Se não foi você, não faça nada.
+Pedí un código nuevo
+= Peça um código novo
+El código venció: pedí otro
+= O código venceu: peça outro
+El código no coincide
+= O código não confere
+Identificación fiscal
+= Identificação fiscal
+Razón social
+= Razão social
+Domicilio fiscal
+= Endereço fiscal
+Descripción
+= Descrição
+Logo
+= Logo
+Mail de contacto
+= E-mail de contato
+Celular de contacto
+= Celular de contato
+Aprobó la cuenta
+= Aprovou a conta
+{name} espera que revisen su cuenta
+= {name} espera a revisão da conta
+Tiene el mismo número fiscal que {twin}.\n\nVer el comercio: {url}
+= Tem o mesmo número fiscal que {twin}.\n\nVer o comércio: {url}
+Le habíamos pedido: {asked}\n\nVer el comercio: {url}
+= Tínhamos pedido: {asked}\n\nVer o comércio: {url}
+Tu cuenta está aprobada
+= Sua conta foi aprovada
+La cuenta de {name} ya está aprobada: podés avisar que tus publicaciones están listas.\n\nIr al portal: {url}
+= A conta de {name} já está aprovada: você pode avisar que suas publicações estão prontas.\n\nIr para o portal: {url}
+Falta el nombre comercial
+= Falta o nome comercial
+Hasta 500 caracteres
+= Até 500 caracteres
+Lo podés cambiar, pero no dejar vacío
+= Você pode mudar, mas não deixar vazio
+La podés cambiar, pero no dejar vacía
+= Você pode mudar, mas não deixar vazia
+Elegí al menos un país
+= Escolha pelo menos um país
+{what}: con la cuenta activa no se puede dejar vacío
+= {what}: com a conta ativa não pode ficar vazio
+Tenés vouchers sin liquidar: lo podés cambiar, pero no dejar vacío
+= Você tem vouchers sem repasse: pode mudar, mas não deixar vazio
+Ya hay una cuenta con este {tax}. Revisá que esté bien escrito y, si esa cuenta es tuya, escribinos
+= Já existe uma conta com este {tax}. Confira se está bem escrito e, se essa conta é sua, escreva para nós
+Cambió el perfil del comercio
+= Mudou o perfil do comércio
+número
+= número
+Ese es el link de una publicación: poné el de tu perfil, o tu usuario
+= Esse é o link de um post: coloque o do seu perfil, ou seu usuário
+Poné tu usuario, como @tucomercio, o el link a tu perfil
+= Coloque seu usuário, como @seucomercio, ou o link do seu perfil
+Ese es el link de una publicación, un video o un evento: poné el de la página de tu comercio
+= Esse é o link de um post, um vídeo ou um evento: coloque o da página do seu comércio
+Poné el link a tu página, como facebook.com/tucomercio
+= Coloque o link da sua página, como facebook.com/seucomercio
+Subí un JPG, PNG o WebP
+= Envie um JPG, PNG ou WebP
+Cambió el logo
+= Mudou o logo
+Falta el nombre
+= Falta o nome
+Ese contacto no está
+= Esse contato não existe
+Descuentos
+= Descontos
+Gift cards
+= Gift cards
+Vouchers
+= Vouchers
+descuentos
+= descontos
+gift cards
+= gift cards
+vouchers
+= vouchers
+Falta la dirección
+= Falta o endereço
+Elegí el país
+= Escolha o país
+La ubicación es latitud, longitud: -34.6037,-58.3816
+= A localização é latitude, longitude: -34.6037,-58.3816
+Esa sucursal no está
+= Essa filial não existe
+Cargó la sucursal {name}
+= Cadastrou a filial {name}
+Cambió la sucursal {name}
+= Mudou a filial {name}
+Activó la sucursal {name}
+= Ativou a filial {name}
+Desactivó la sucursal {name}
+= Desativou a filial {name}
+Eliminó la sucursal {name}
+= Excluiu a filial {name}
+Administrador
+= Administrador
+Encargado
+= Gerente
+Atención al público
+= Atendimento
+Administración
+= Financeiro
+Solo lectura
+= Somente leitura
+Ya está en tu equipo
+= Já está na sua equipe
+Invitó a {name} como {role}
+= Convidou {name} como {role}
+{store} te invitó a {brand}
+= {store} convidou você para {brand}
+{name} te sumó al equipo de {store}. Si ya usás {brand}, entrás con la contraseña que tenés; si no, la creás ahí.\n\nSumarme al equipo: {url}
+= {name} colocou você na equipe de {store}. Se você já usa {brand}, entra com a senha que tem; se não, cria uma ali.\n\nEntrar na equipe: {url}
+Esa invitación ya no está pendiente
+= Esse convite já não está pendente
+Ese email ya tiene cuenta: sacá a la persona e invitala de nuevo
+= Esse e-mail já tem conta: tire a pessoa e convide de novo
+La invitación ya no vale: pedí que te la manden de nuevo
+= O convite já não vale: peça que mandem de novo
+Es la contraseña que ya usás, y no coincide
+= É a senha que você já usa, e não confere
+Para seguir hay que aceptar los Términos y Condiciones
+= Para continuar é preciso aceitar os Termos e Condições
+No podés cambiarte a vos: pedíselo a otro Administrador
+= Você não pode mudar o próprio papel: peça a outro Administrador
+Esa persona no está en tu equipo
+= Essa pessoa não está na sua equipe
+Le dio a {name} el rol {role}
+= Deu a {name} o papel {role}
+Puso a {name} en todas las sucursales
+= Colocou {name} em todas as filiais
+Puso a {name} en {branches}
+= Colocou {name} em {branches}
+Sacó a {name} del equipo
+= Tirou {name} da equipe
+Tu comercio no tiene habilitadas las claves: escribinos
+= Seu comércio não tem as chaves habilitadas: escreva para nós
+Ponele un nombre que diga qué sistema la usa
+= Dê um nome que diga qual sistema a usa
+Creó la clave {name}
+= Criou a chave {name}
+Una clave vencida no se renueva: eliminala y creá otra
+= Uma chave vencida não se renova: exclua e crie outra
+Esa clave no está
+= Essa chave não existe
+Renovó la clave {name}
+= Renovou a chave {name}
+Eliminó la clave {name}
+= Excluiu a chave {name}
+Elegí el país del banco
+= Escolha o país do banco
+Falta el titular
+= Falta o titular
+Falta el banco
+= Falta o banco
+Subí un PDF, JPG o PNG
+= Envie um PDF, JPG ou PNG
+Cargó una cuenta de {bank}
+= Cadastrou uma conta do {bank}
+Se cargó una cuenta bancaria
+= Uma conta bancária foi cadastrada
+{name} cargó una cuenta de {bank} en {currency}. Si no fue alguien de tu equipo, escribinos enseguida.
+= {name} cadastrou uma conta do {bank} em {currency}. Se não foi alguém da sua equipe, escreva para nós imediatamente.
+Sólo se retira una cuenta que está en revisión
+= Só se retira uma conta que está em revisão
+
+# Answers
+Subiste muchas planillas en la última hora. Probá de nuevo en {n:un minuto|{n} minutos}
+= Você enviou muitas planilhas na última hora. Tente de novo em {n:um minuto|{n} minutos}
+Hasta 100 por vez
+= Até 100 por vez
+Ya te mandamos varios códigos. Probá de nuevo en {n:un minuto|{n} minutos}
+= Já mandamos vários códigos. Tente de novo em {n:um minuto|{n} minutos}
+Tu email ya está confirmado
+= Seu e-mail já está confirmado
+Ese email ya tiene cuenta
+= Esse e-mail já tem conta
+Aprobó la factura de la {number}
+= Aprovou a nota fiscal do {number}
+Pagó la {number}
+= Pagou o {number}
+Subió el comprobante de la {number}
+= Enviou o comprovante do {number}
+Anuló la {number}
+= Anulou o {number}
+Resolvió el aviso de la {number}
+= Resolveu o aviso do {number}
+
+# Api
+No encontramos ese código. Revisá que esté bien escrito.
+= Não encontramos esse código. Confira se está bem escrito.
+Este código es de otro comercio y no se puede canjear acá.
+= Este código é de outro comércio e não pode ser resgatado aqui.
+Este código es de {store}, otro comercio en el que tenés acceso. Cambiá de comercio para canjearlo.
+= Este código é de {store}, outro comércio em que você tem acesso. Troque de comércio para resgatar.
+Este código ya se canjeó.
+= Este código já foi resgatado.
+Este código ya se informó como usado.
+= Este código já foi informado como usado.
+Este código está vencido.
+= Este código está vencido.
+Este código todavía no se vendió, así que no se puede canjear.
+= Este código ainda não foi vendido, então não pode ser resgatado.
+Este código se canjea en tu sistema (tu caja o tu tienda online). Canjealo ahí.
+= Este código é resgatado no seu sistema (seu caixa ou sua loja online). Resgate por lá.
+Es un código para todos: no se canjea acá. Se usa en tu caja o tu tienda online.
+= É um código para todos: não é resgatado aqui. Ele é usado no seu caixa ou na sua loja online.
+Este producto no se canjea en la sucursal elegida.
+= Este produto não é resgatado na filial escolhida.
+Elegí en qué sucursal estás para poder canjear.
+= Escolha em qual filial você está para poder resgatar.
+No podés canjear en esta sucursal. Hablá con un encargado.
+= Você não pode resgatar nesta filial. Fale com um gerente.
+El monto supera el saldo que le queda a la gift card. Validá el código de nuevo para ver el saldo actual.
+= O valor passa do saldo que resta no gift card. Valide o código de novo para ver o saldo atual.
+Se usa de una sola vez: no se puede canjear una parte. Si el cliente lo usa, se cobra todo el saldo.
+= É usado de uma só vez: não dá para resgatar uma parte. Se o cliente usar, todo o saldo é cobrado.
+Faltan los datos de quien usa el código. La persona tiene que completarlos donde lo recibió. Hasta entonces no se puede canjear.
+= Faltam os dados de quem usa o código. A pessoa precisa preencher onde recebeu. Até lá, não pode ser resgatado.
+Los datos de este código ya se borraron. La persona tiene que volver a completarlos donde lo recibió. Hasta entonces no se puede canjear.
+= Os dados deste código já foram apagados. A pessoa precisa preencher de novo onde recebeu. Até lá, não pode ser resgatado.
+La verificación del documento venció o ya se usó en otro canje. Verificá el documento de nuevo.
+= A verificação do documento venceu ou já foi usada em outro resgate. Verifique o documento de novo.
+Este código no pide documento: canjealo sin verificar.
+= Este código não pede documento: resgate sem verificar.
+El documento no coincidió varias veces seguidas. La verificación de este código queda bloqueada. Podés volver a intentar a las {at}.
+= O documento não conferiu várias vezes seguidas. A verificação deste código fica bloqueada. Você pode tentar de novo às {at}.
+Tu rol no puede canjear. Hablá con el Administrador de tu comercio.
+= Seu papel não pode resgatar. Fale com o Administrador do seu comércio.
+Ese pedido ya se usó para otra cosa.
+= Esse pedido já foi usado para outra coisa.
+El mismo código está más arriba en la lista. Cuenta una sola vez.
+= O mesmo código está mais acima na lista. Conta uma só vez.
+Pide verificar el documento: canjealo de a uno.
+= Pede para verificar o documento: resgate um por um.
+
+# Banks
+Otro país
+= Outro país
+CBU o CVU
+= CBU ou CVU
+22 números
+= 22 números
+Opcional
+= Opcional
+CUIT o CUIL del titular
+= CUIT ou CUIL do titular
+18 números
+= 18 números
+RFC del titular
+= RFC do titular
+La CURP no sirve para cobrar
+= A CURP não serve para receber
+Número de cuenta
+= Número da conta
+NIT o cédula del titular
+= NIT ou cédula do titular
+RUT del titular
+= RUT do titular
+20 números
+= 20 números
+RUC o DNI del titular
+= RUC ou DNI do titular
+Agencia
+= Agência
+CPF o CNPJ del titular
+= CPF ou CNPJ do titular
+Clave PIX
+= Chave PIX
+9 números
+= 9 números
+IBAN o número de cuenta
+= IBAN ou número da conta
+RUC o CI del titular
+= RUC ou CI do titular
+Cédula jurídica del titular
+= Cédula jurídica do titular
+NIT del titular
+= NIT do titular
+RUC del titular
+= RUC do titular
+Dirección del banco
+= Endereço do banco
+Si tu banco la pide para una transferencia internacional
+= Se o seu banco pedir para uma transferência internacional
+Banco intermediario
+= Banco intermediário
+Si tu banco lo pide para una transferencia internacional
+= Se o seu banco pedir para uma transferência internacional
+Tipo de cuenta
+= Tipo de conta
+8 u 11 letras y números
+= 8 ou 11 letras e números
+Falta este dato
+= Falta este dado
+Elegí uno
+= Escolha um
+Es demasiado largo
+= É longo demais
+El routing number no es válido: revisá los 9 números
+= O routing number não é válido: confira os 9 números
+Un SWIFT/BIC tiene 8 u 11 letras y números
+= Um SWIFT/BIC tem 8 ou 11 letras e números
+El CBU no es válido: revisá los 22 números
+= O CBU não é válido: confira os 22 números
+La CLABE no es válida: revisá los 18 números
+= A CLABE não é válida: confira os 18 números
+El CCI tiene 20 números
+= O CCI tem 20 números
+El IBAN no es válido: revisalo
+= O IBAN não é válido: confira
+Revisá el número de cuenta
+= Confira o número da conta
+El CUIT o CUIL no es válido
+= O CUIT ou CUIL não é válido
+Va el RFC del titular: la CURP no sirve para cobrar
+= Vai o RFC do titular: a CURP não serve para receber
+El RUT tiene 12 números
+= O RUT tem 12 números
+Falta el número
+= Falta o número
+
+# Catalog
+No vence
+= Não vence
+A {n:un día|los {n} días} de la compra
+= {n:Um dia|{n} dias} depois da compra
+El {day}
+= Em {day}
+Ese producto no está
+= Esse produto não existe
+Los días van de 1 a 3650
+= Os dias vão de 1 a 3650
+Elegí una fecha a futuro
+= Escolha uma data futura
+Elegí una fecha
+= Escolha uma data
+No puede venderse después de que venzan sus códigos
+= Não pode ser vendido depois que seus códigos vencem
+Ese producto venció
+= Esse produto venceu
+Un producto que pide datos se canjea siempre en el portal
+= Um produto que pede dados é sempre resgatado no portal
+Mientras tenga un código para todos a la venta, el producto no suma otros lotes
+= Enquanto tiver um código para todos à venda, o produto não aceita outros lotes
+Este producto tiene códigos en juego que se canjean en tu sistema: usá otro producto
+= Este produto tem códigos em jogo que são resgatados no seu sistema: use outro produto
+Este producto tiene códigos en juego que se canjean en el portal: usá otro producto
+= Este produto tem códigos em jogo que são resgatados no portal: use outro produto
+De 1 a 10.000 códigos por lote
+= De 1 a 10.000 códigos por lote
+El monto total es sólo para gift cards
+= O valor total é só para gift cards
+El monto tiene que alcanzar para una al menos
+= O valor precisa dar para pelo menos um
+«{code}» no sirve: de 4 a 64 letras sin tilde, números, guiones y guiones bajos, y empieza con una letra o un número
+= «{code}» não serve: de 4 a 64 letras sem acento, números, hífens e sublinhados, e começa com uma letra ou um número
+Ya están en uso: {codes}
+= Já estão em uso: {codes}
+Un código para todos es sólo para descuentos
+= Um código para todos é só para descontos
+El producto tiene lotes de un código por persona a la venta: usá otro
+= O produto tem lotes de um código por pessoa à venda: use outro
+De 4 a 32 letras sin tilde y números, sin espacios
+= De 4 a 32 letras sem acento e números, sem espaços
+Un código para todos vence siempre, en una fecha
+= Um código para todos sempre vence, em uma data
+El tope va de 1 a 1.000.000
+= O limite vai de 1 a 1.000.000
+Ya usás {code} en otro lote, y todavía no venció: elegí otro código, o esperá a que venza
+= Você já usa {code} em outro lote, e ainda não venceu: escolha outro código, ou espere que vença
+Este código no está disponible: probá con otro
+= Este código não está disponível: tente outro
+Cargó un lote de {n:un código|{n} códigos}
+= Criou um lote de {n:um código|{n} códigos}
+Cargó un lote de {amount} en total
+= Criou um lote de {amount} no total
+Cargó un lote de un código para todos, {code}
+= Criou um lote de um código para todos, {code}
+Cargó un lote de {n:un código propio|{n} códigos propios}
+= Criou um lote de {n:um código próprio|{n} códigos próprios}
+Ese lote no está
+= Esse lote não existe
+sin fecha
+= sem data
+{n:un código|{n} códigos} sin vender
+= {n:um código|{n} códigos} sem vender
+{amount} sin vender
+= {amount} sem vender
+lo que queda por vender
+= o que falta vender
+Sus códigos todavía se están cargando
+= Seus códigos ainda estão sendo carregados
+Ese lote ya no se cambia
+= Esse lote já não pode ser mudado
+Sus códigos no vencen: no hay nada que extender
+= Seus códigos não vencem: não há nada para estender
+Tienen que ser más de {n:un día|{n} días}
+= Precisa ser mais de {n:um dia|{n} dias}
+Tiene que ser después del {day}
+= Precisa ser depois de {day}
+La forma de vencer no cambia: para eso, reemplazá lo que no se vendió
+= A forma de vencer não muda: para isso, substitua o que não foi vendido
+Se vende sin fecha límite: no hay nada que extender
+= É vendido sem data limite: não há nada para estender
+No cambia nada
+= Não muda nada
+Extendió la vigencia del lote {n}
+= Estendeu a validade do lote {n}
+Vencen: {before} → {after}
+= Vencem: {before} → {after}
+Se vende hasta: {before} → {after}
+= À venda até: {before} → {after}
+Toman la vigencia nueva: {what}
+= Recebem a nova validade: {what}
+{n:Un vendido sin usar toma|{n} vendidos sin usar toman} la vigencia nueva
+= {n:Um vendido sem usar recebe|{n} vendidos sem usar recebem} a nova validade
+{n:Un vendido sin usar queda como está|{n} vendidos sin usar quedan como están}
+= {n:Um vendido sem usar fica como está|{n} vendidos sem usar ficam como estão}
+Este lote se va a volver a vender: vuelven {what}
+= Este lote volta a ser vendido: voltam {what}
+Extendé la fecha también en tu sistema: ahí es donde se validan
+= Estenda a data também no seu sistema: é lá que são validados
+Sus códigos ya vencen: extendé la vigencia
+= Seus códigos já vencem: estenda a validade
+Elegí cómo vencen
+= Escolha como vencem
+No puede ser antes de que termine su venta
+= Não pode ser antes do fim da venda
+Le puso vencimiento al lote {n}
+= Colocou vencimento no lote {n}
+Van a vencer {what}: {when}
+= Vão vencer {what}: {when}
+{n:Un vendido sin usar queda|{n} vendidos sin usar quedan} sin vencimiento
+= {n:Um vendido sem usar fica|{n} vendidos sem usar ficam} sem vencimento
+Ese lote ya no se vende
+= Esse lote já não está à venda
+Puede ser hoy o cualquier día a futuro
+= Pode ser hoje ou qualquer dia futuro
+Tiene que ser antes de la fecha que ya tiene: para darle más tiempo, extendé la vigencia
+= Precisa ser antes da data que já tem: para dar mais tempo, estenda a validade
+No cambia nada: ya se vende hasta ese día
+= Não muda nada: já é vendido até esse dia
+Acortó la venta del lote {n}
+= Encurtou a venda do lote {n}
+Dejan de venderse ese día {what}
+= Deixam de ser vendidos nesse dia {what}
+{n:El vendido sin usar sigue|Los {n} vendidos sin usar siguen} valiendo: {when}
+= {n:O vendido sem usar continua|Os {n} vendidos sem usar continuam} valendo: {when}
+Actualizá antes la vigencia en tu sistema, y marcalo acá
+= Atualize antes a validade no seu sistema, e marque aqui
+Un código para todos no se reemplaza: acortá su venta, o cargá otro
+= Um código para todos não é substituído: encurte a venda, ou crie outro
+No queda nada para pasar a otro lote
+= Não resta nada para passar a outro lote
+Todavía no vendió nada: anulalo y cargá uno nuevo
+= Ainda não vendeu nada: anule e crie um novo
+Reemplazó lo no vendido del lote {n}
+= Substituiu o não vendido do lote {n}
+Pasan a un lote nuevo {what}. Vencen: {when}
+= Passam a um lote novo {what}. Vencem: {when}
+{n:Un vendido se queda en éste, como se vendió|{n} vendidos se quedan en éste, como se vendieron}
+= {n:Um vendido fica neste, como foi vendido|{n} vendidos ficam neste, como foram vendidos}
+Los códigos son los mismos: actualizá la vigencia en tu sistema antes de confirmar
+= Os códigos são os mesmos: atualize a validade no seu sistema antes de confirmar
+Ya vendió: lo vendido es de tus clientes. Podés reemplazar lo que no se vendió
+= Já vendeu: o vendido é dos seus clientes. Você pode substituir o que não foi vendido
+Tiene los códigos de un lote anterior: reemplazalo otra vez
+= Tem os códigos de um lote anterior: substitua de novo
+Anuló el lote {n}
+= Anulou o lote {n}
+Salen de la venta {what}
+= Saem da venda {what}
+Sus códigos se borran
+= Seus códigos são apagados
+Es el único lote a la venta: el producto queda sin códigos hasta que cargues otro
+= É o único lote à venda: o produto fica sem códigos até você criar outro
+Alguien descargó la planilla el {day}: sacalos de tu sistema
+= Alguém baixou a planilha em {day}: tire os códigos do seu sistema
+Lo anuló {name} el {day}
+= {name} anulou em {day}
+Elegí la moneda
+= Escolha a moeda
+Elegí en qué países se usa, o que es internacional
+= Escolha em quais países é usado, ou que é internacional
+La sucursal que tenía ya no está: elegile otra
+= A filial que tinha já não existe: escolha outra
+{name} está en {country}, donde no se usa
+= {name} fica em {country}, onde não é usado
+Tu comercio no tiene habilitado pedir datos: escribinos
+= Seu comércio não tem habilitado pedir dados: escreva para nós
+Elegí qué documento acepta
+= Escolha qual documento aceita
+El nombre es igual al de tu comercio, que ya se ve al lado. Que diga qué ofrecés
+= O nome é igual ao do seu comércio, que já aparece ao lado. Que diga o que você oferece
+El nombre es igual al de {brand}. Que diga qué ofrecés
+= O nome é igual ao de {brand}. Que diga o que você oferece
+El nombre parece un código interno. Que diga qué ofrecés
+= O nome parece um código interno. Que diga o que você oferece
+Activá antes {kind} en tu perfil
+= Ative antes {kind} no seu perfil
+Creó el producto {name}
+= Criou o produto {name}
+Un producto vencido no se cambia
+= Um produto vencido não se muda
+La moneda queda fija desde el primer lote
+= A moeda fica fixa desde o primeiro lote
+Con el producto activo, la moneda no se cambia
+= Com o produto ativo, a moeda não muda
+El tipo de valor no cambia mientras tenga códigos en juego
+= O tipo de valor não muda enquanto tiver códigos em jogo
+Con el producto activo, el nombre lo cambiamos nosotros: escribinos
+= Com o produto ativo, nós mudamos o nome: escreva para nós
+Con el producto activo, el valor no cambia
+= Com o produto ativo, o valor não muda
+Sus códigos ya están en tu sistema con el valor de antes
+= Seus códigos já estão no seu sistema com o valor de antes
+Ya vendió: pasar a una sola vez le quitaría saldo a quien la compró
+= Já vendeu: passar para uma só vez tiraria saldo de quem comprou
+Tiene códigos que se canjean en tu sistema: ahí nadie verifica a la persona
+= Tem códigos que são resgatados no seu sistema: lá ninguém verifica a pessoa
+Su publicación se quedaría sin ningún país donde mostrarse: sacalo antes de ella, o armá una aparte
+= Sua publicação ficaria sem nenhum país onde aparecer: tire o produto dela antes, ou monte outra
+Su publicación se va a mostrar en menos países. Ahora: {before}. Después: {after}
+= Sua publicação vai aparecer em menos países. Agora: {before}. Depois: {after}
+Su publicación tiene otros productos en la moneda de antes: sacalo antes de ella
+= Sua publicação tem outros produtos na moeda de antes: tire o produto dela antes
+Ya tenés una publicación de {kinds} en {currency}: sacá antes el producto de la suya
+= Você já tem uma publicação de {kinds} em {currency}: tire antes o produto da dele
+Los productos de una publicación piden todos lo mismo
+= Os produtos de uma publicação pedem todos o mesmo
+Cambió el producto {name}
+= Mudou o produto {name}
+Para reanudarlo, tu cuenta tiene que estar aprobada
+= Para retomar, sua conta precisa estar aprovada
+Ese producto no puede pasar a ese estado
+= Esse produto não pode passar a esse estado
+Activó un producto
+= Ativou um produto
+Pausó un producto
+= Pausou um produto
+Sólo se elimina un borrador: a uno activo lo podés pausar
+= Só se exclui um rascunho: um ativo você pode pausar
+Ya vendió
+= Já vendeu
+Eliminó un borrador
+= Excluiu um rascunho
+Según tu tienda, sí o no
+= Conforme sua loja, sim ou não
+Sólo los lotes que se canjean en tu sistema crean cupones
+= Só os lotes que são resgatados no seu sistema criam cupons
+
+# Counter
+Pegá al menos un código
+= Cole pelo menos um código
+Hasta 500 códigos por vez
+= Até 500 códigos por vez
+La planilla pesa más de 1 MB: dividila en varias
+= A planilha passa de 1 MB: divida em várias
+No pudimos leer la planilla. Guardala como .xlsx o como CSV y probá de nuevo
+= Não conseguimos ler a planilha. Salve como .xlsx ou CSV e tente de novo
+La planilla no tiene códigos en la primera columna
+= A planilha não tem códigos na primeira coluna
+La planilla tiene {n} códigos. Se canjean hasta 500 por vez: dividila en varias
+= A planilha tem {n} códigos. São resgatados até 500 por vez: divida em várias
+
+# Creation
+Escribí la dirección de tu tienda, con https://
+= Escreva o endereço da sua loja, com https://
+Para usarlo en tu local, necesitás al menos una sucursal activa
+= Para usar no seu local, você precisa de pelo menos uma filial ativa
+El alta de ese producto ya terminó
+= O cadastro desse produto já terminou
+Esa publicación está dada de baja
+= Essa publicação está encerrada
+Esa publicación es de {kinds} en {currency}
+= Essa publicação é de {kinds} em {currency}
+Activá antes el producto
+= Ative antes o produto
+
+# Domain
+El monto tiene que ser mayor que cero
+= O valor precisa ser maior que zero
+El máximo tiene que ser mayor que el mínimo, y el mínimo mayor que cero
+= O máximo precisa ser maior que o mínimo, e o mínimo maior que zero
+El precio de referencia tiene que ser mayor que cero
+= O preço de referência precisa ser maior que zero
+El porcentaje es un número entero de 1 a 100
+= A porcentagem é um número inteiro de 1 a 100
+El monto a descontar tiene que ser mayor que cero
+= O valor do desconto precisa ser maior que zero
+Falta decir qué se regala
+= Falta dizer o que é dado de presente
+Entre {low} y {high}
+= De {low} a {high}
+{n}% off
+= {n}% off
+{amount} off
+= {amount} off
+Se usa de una sola vez: se cobra todo el saldo
+= É usado de uma só vez: todo o saldo é cobrado
+Se descuenta del total. Si la compra es menor, no se devuelve la diferencia
+= É descontado do total. Se a compra for menor, a diferença não é devolvida
+Códigos
+= Códigos
+Publicación
+= Publicação
+Condiciones
+= Condições
+Imágenes
+= Imagens
+Resumen
+= Resumo
+Alta a medias
+= Cadastro pela metade
+Borrador
+= Rascunho
+Sin publicación
+= Sem publicação
+Publicación sin enviar
+= Publicação sem enviar
+En revisión
+= Em revisão
+A la venta
+= À venda
+Pausado
+= Pausado
+Sin códigos
+= Sem códigos
+Vencido
+= Vencido
+{some} y {last}
+= {some} e {last}
+Todos los países
+= Todos os países
+El CUIT no es válido: revisá los números
+= O CUIT não é válido: confira os números
+El RUT no es válido: revisá los números
+= O RUT não é válido: confira os números
+El RUT no es válido: revisá los números y lo que va después del guion
+= O RUT não é válido: confira os números e o que vai depois do hífen
+El CNPJ tiene 14 números
+= O CNPJ tem 14 números
+El CNPJ no es válido: revisá los números
+= O CNPJ não é válido: confira os números
+El RUC tiene 11 números
+= O RUC tem 11 números
+El RUC no es válido: revisá los números
+= O RUC não é válido: confira os números
+El RUC tiene 13 números
+= O RUC tem 13 números
+Un RFC tiene 12 o 13 caracteres, y una CURP 18
+= Um RFC tem 12 ou 13 caracteres, e uma CURP 18
+No parece un RFC ni una CURP: revisá las letras y los números
+= Não parece um RFC nem uma CURP: confira as letras e os números
+El EIN tiene 9 números
+= O EIN tem 9 números
+
+# Endpoint
+Es obligatorio.
+= É obrigatório.
+Hasta {n} caracteres.
+= Até {n} caracteres.
+Tiene que ser un texto.
+= Tem que ser um texto.
+Un número entero de {low} a {high}.
+= Um número inteiro de {low} a {high}.
+Tiene que ser true o false.
+= Tem que ser true ou false.
+Mayor que 0 y con hasta 2 decimales.
+= Maior que 0 e com até 2 decimais.
+No es un id: empieza con {prefix}_.
+= Não é um id: começa com {prefix}_.
+Tiene que ser uno de: {names}.
+= Tem que ser um de: {names}.
+Una lista, de hasta {n}.
+= Uma lista, de até {n}.
+Un día, como 2026-11-05.
+= Um dia, como 2026-11-05.
+Un día, como 2026-11-05, o un instante ISO 8601.
+= Um dia, como 2026-11-05, ou um instante ISO 8601.
+Un objeto, de hasta {n} KB.
+= Um objeto, de até {n} KB.
+Tiene que ser un objeto.
+= Tem que ser um objeto.
+Tiene que ser un objeto JSON.
+= Tem que ser um objeto JSON.
+
+# Exports
+Canjes
+= Resgates
+Usos informados
+= Usos informados
+Ventas
+= Vendas
+Códigos de un lote
+= Códigos de um lote
+Códigos disponibles
+= Códigos disponíveis
+Liquidaciones
+= Repasses
+Esa planilla no existe
+= Essa planilha não existe
+Tu rol no puede descargar esa planilla
+= Seu papel não pode baixar essa planilha
+El desde va antes que el hasta
+= A data inicial vem antes da final
+Elegí el lote
+= Escolha o lote
+Sólo se descargan los códigos de un lote por cantidad
+= Só são baixados os códigos de um lote por quantidade
+Ese lote ya no tiene códigos
+= Esse lote já não tem códigos
+Lo que no vendió pasó al lote nuevo: descargalos desde ahí
+= O que não vendeu passou ao lote novo: baixe por lá
+Los códigos de ese lote todavía no se crearon: pedíselos a un Administrador o un Encargado
+= Os códigos desse lote ainda não foram criados: peça a um Administrador ou a um Gerente
+{name}, lote del {day}
+= {name}, lote de {day}
+codigos_{name}_lote-{day}
+= codigos_{name}_lote-{day}
+Pidió la planilla {title}
+= Pediu a planilha {title}
+Tu planilla está lista
+= Sua planilha está pronta
+Ya podés descargar la planilla que pediste: {what}. Tiene {n:una fila|{n} filas} y queda guardada 7 días.
+= Você já pode baixar a planilha que pediu: {what}. Ela tem {n:uma linha|{n} linhas} e fica guardada por 7 dias.
+Ir a Exportaciones: {url}
+= Ir para Exportações: {url}
+Número
+= Número
+Fecha
+= Data
+Código
+= Código
+Producto
+= Produto
+Valor
+= Valor
+Sucursal
+= Filial
+Quién
+= Quem
+Medio
+= Meio
+Moneda
+= Moeda
+Monto
+= Valor
+Saldo
+= Saldo
+Origen
+= Origem
+En el portal
+= No portal
+En tu sistema
+= No seu sistema
+Canal
+= Canal
+Tipo
+= Tipo
+Se canjea
+= Onde se resgata
+Comisión
+= Comissão
+Estado
+= Estado
+Vence
+= Vence
+Lote
+= Lote
+Se vende hasta
+= À venda até
+Total
+= Total
+Disponibles
+= Disponíveis
+Vendidos
+= Vendidos
+Canjeados
+= Resgatados
+Sin límite
+= Sem limite
+Período
+= Período
+Bruto
+= Bruto
+Neto
+= Líquido
+Pagada
+= Pago
+Referencia
+= Referência
+Orden de pago
+= Ordem de pagamento
+Con factura
+= Com nota fiscal
+Cargándose
+= Carregando
+Agotado
+= Esgotado
+Anulado
+= Anulado
+Reemplazado
+= Substituído
+Descuento
+= Desconto
+Gift card
+= Gift card
+Voucher
+= Voucher
+Pendiente
+= Pendente
+Con factura en revisión
+= Com nota fiscal em revisão
+Aprobada
+= Aprovado
+Pago en camino
+= Pagamento a caminho
+Rechazada
+= Sem aprovação
+Usado
+= Usado
+Vendido
+= Vendido
+Disponible
+= Disponível
+Canal de beneficios
+= Canal de benefícios
+
+# Kinds
+{what}: poné la calle y la ciudad
+= {what}: coloque a rua e a cidade
+Antes completá en tu perfil: {what}
+= Preencha antes no seu perfil: {what}
+Activó {kind}
+= Ativou {kind}
+Es lo único que vendés: activá antes otro tipo
+= É só o que você vende: ative antes outro tipo
+{n:Tenés un borrador: borralo primero|Tenés {n} borradores: borralos primero}
+= {n:Você tem um rascunho: apague primeiro|Você tem {n} rascunhos: apague primeiro}
+Marcalo para seguir
+= Marque para continuar
+Desactivó {kind}
+= Desativou {kind}
+
+# Letters
+Abrir el portal
+= Abrir o portal
+
+# Loads
+La planilla pesa más de 5 MB: dividila en varias, o borrá las columnas que no son la de los códigos
+= A planilha passa de 5 MB: divida em várias, ou apague as colunas que não são a dos códigos
+Es un libro de un Excel anterior a 2007: guardalo como .xlsx o como CSV
+= É um arquivo de um Excel anterior a 2007: salve como .xlsx ou CSV
+La planilla tiene más de 50.000 códigos: dividila en varias y subilas por separado
+= A planilha tem mais de 50.000 códigos: divida em várias e envie separadamente
+La planilla está vacía
+= A planilha está vazia
+No pudimos procesar la planilla. Probá de nuevo; si sigue pasando, escribinos a {support}
+= Não conseguimos processar a planilha. Tente de novo; se continuar acontecendo, escreva para {support}
+Esa planilla no está
+= Essa planilha não existe
+Esa planilla ya se cargó
+= Essa planilha já foi carregada
+La vista previa venció: elegí la planilla de nuevo
+= A prévia venceu: escolha a planilha de novo
+Ningún código de la planilla se puede cargar
+= Nenhum código da planilha pode ser carregado
+Tu tienda sólo acepta letras y números, y la planilla tiene códigos con guiones: elegí «Según tu tienda» o «No», o subí otra planilla
+= Sua loja só aceita letras e números, e a planilha tem códigos com hífens: escolha «Conforme sua loja» ou «Não», ou envie outra planilha
+Tus códigos ya están cargados
+= Seus códigos já estão carregados
+Se {n:cargó un código|cargaron {n} códigos} en {name}, y {left:uno se salteó porque ya está|{left} se saltearon porque ya están} en uso.
+= {n:Foi carregado um código|Foram carregados {n} códigos} em {name}, e {left:um foi pulado porque já está|{left} foram pulados porque já estão} em uso.
+Se {n:cargó un código|cargaron {n} códigos} en {name}.
+= {n:Foi carregado um código|Foram carregados {n} códigos} em {name}.
+Ver el producto: {url}
+= Ver o produto: {url}
+
+# Numbers
+Sin sucursal
+= Sem filial
+Menos de un día
+= Menos de um dia
+De 1 a 7 días
+= De 1 a 7 dias
+De 7 a 30 días
+= De 7 a 30 dias
+De 30 a 90 días
+= De 30 a 90 dias
+90 días o más
+= 90 dias ou mais
+
+# Papers
+Orden de pago {number}
+= Ordem de pagamento {number}
+Se paga antes del
+= Pagamento antes de
+Comercio
+= Comércio
+Nombre
+= Nome
+Domicilio
+= Endereço
+Cuenta
+= Conta
+Detalle
+= Detalhe
+Pagada el
+= Pago em
+Monto transferido
+= Valor transferido
+Tipo de cambio
+= Câmbio
+El motivo de la anulación: {why}
+= O motivo da anulação: {why}
+Es lo que se canjeó o se vendió de tus gift cards en el período, menos la comisión. No lleva factura. Emitida por {brand}.
+= É o que foi resgatado ou vendido dos seus gift cards no período, menos a comissão. Não leva nota fiscal. Emitida por {brand}.
+Anulada
+= Anulado
+
+# Payouts
+Tenés un pago de {net} en camino
+= Você tem um pagamento de {net} a caminho
+Es la {number}, de tus gift cards. No tenés que hacer nada.
+= É o {number}, dos seus gift cards. Você não precisa fazer nada.
+Te pagamos antes del
+= Pagamos antes de
+Tu liquidación está lista
+= Seu repasse está pronto
+Es la {number}, de tus vouchers. Hacé tu factura por el neto y subila: te pagamos {n:al día siguiente|dentro de los {n} días}.
+= É o {number}, dos seus vouchers. Faça sua nota fiscal pelo valor líquido e envie: pagamos {n:no dia seguinte|em até {n} dias}.
+Los datos para facturarnos llegan pronto: te los mostramos en la liquidación.
+= Os dados para emitir a nota chegam em breve: vamos mostrar no repasse.
+Hacela a nombre de:
+= Emita em nome de:
+Ver la liquidación: {url}
+= Ver o repasse: {url}
+Lo dimos por recibido el {day}
+= Demos como recebido em {day}
+La confirmó {name} el {day}
+= {name} confirmou em {day}
+Para facturar en México hace falta tu RFC: con la CURP no se puede
+= Para faturar no México é preciso seu RFC: com a CURP não dá
+Para facturar, tus datos fiscales tienen que estar verificados
+= Para faturar, seus dados fiscais precisam estar verificados
+{bank} terminada en {ending}, en {currency}
+= {bank} com final {ending}, em {currency}
+Esa liquidación no está
+= Esse repasse não existe
+Sólo se sube la factura de una liquidación pendiente
+= Só se envia a nota fiscal de um repasse pendente
+Subí un PDF, JPG, PNG o WebP
+= Envie um PDF, JPG, PNG ou WebP
+Es la misma factura de la {number}: cada liquidación lleva la suya
+= É a mesma nota fiscal do {number}: cada repasse leva a sua
+Subió la factura de la {number}
+= Enviou a nota fiscal do {number}
+Todavía no está pagada
+= Ainda não está pago
+Ya figura como recibida
+= Já consta como recebido
+Confirmó que recibió la {number}
+= Confirmou que recebeu o {number}
+Contanos qué pasó, entre 10 y 2.000 caracteres
+= Conte o que aconteceu, entre 10 e 2.000 caracteres
+Ese pago ya figura como recibido
+= Esse pagamento já consta como recebido
+Ya nos avisaste: lo estamos revisando
+= Você já nos avisou: estamos verificando
+Avisó que algo no cuadra en la {number}
+= Avisou que algo não bate no {number}
+{store} avisó que algo no cuadra en la {number}
+= {store} avisou que algo não bate no {number}
+Mientras no se resuelva, el pago no se da por recibido.
+= Enquanto não for resolvido, o pagamento não é dado como recebido.
+No tiene una factura por aprobar
+= Não tem uma nota fiscal para aprovar
+Aprobamos tu factura
+= Aprovamos sua nota fiscal
+Te vamos a pagar {net} por la {number}.
+= Vamos pagar {net} pelo {number}.
+No está lista para pagar
+= Não está pronto para pagar
+Falta la referencia de la transferencia
+= Falta a referência da transferência
+El comercio no tiene una cuenta verificada para esa moneda
+= O comércio não tem uma conta verificada para essa moeda
+Falta el tipo de cambio: cuántos {currency} son un {other}
+= Falta o câmbio: quantos {currency} são um {other}
+Te pagamos {net}
+= Pagamos {net} a você
+Es la {number}. Según tu banco, puede tardar unos días hábiles en acreditarse.
+= É o {number}. Dependendo do seu banco, pode levar alguns dias úteis para cair.
+¿Te llegó?
+= Chegou?
+Confirmar que lo recibí: {url}
+= Confirmar que recebi: {url}
+¿Algo no cuadra?: {url}
+= Algo não bate?: {url}
+Ver comprobante de pago: {url}
+= Ver o comprovante de pagamento: {url}
+El comprobante de la {number}
+= O comprovante do {number}
+Es de la transferencia de {net}.
+= É da transferência de {net}.
+Ese país no está
+= Esse país não existe
+Una liquidación pagada no se rechaza
+= Um repasse pago não se recusa
+Falta el motivo
+= Falta o motivo
+Anulamos la {number}
+= Anulamos o {number}
+El motivo: {why}. Lo que tenía entra en tu próxima liquidación.
+= O motivo: {why}. O que tinha entra no seu próximo repasse.
+No tiene ningún aviso abierto
+= Não tem nenhum aviso aberto
+Resolvimos tu aviso de la {number}
+= Resolvemos seu aviso do {number}
+Si te llegó, confirmalo. Si sigue sin cuadrar, volvé a avisarnos.
+= Se chegou, confirme. Se continuar sem bater, avise de novo.
+La comisión va de 0 a 100 %
+= A comissão vai de 0 a 100%
+El plazo va de 1 a 120 días
+= O prazo vai de 1 a 120 dias
+Cambió el neto de la {number}
+= O valor líquido do {number} mudou
+Cambió tu acuerdo comercial: hacé una factura nueva por el neto, {net}.
+= Seu acordo comercial mudou: faça uma nova nota fiscal pelo valor líquido, {net}.
+¿Te llegó el pago de la {number}?
+= O pagamento do {number} chegou?
+Si no nos decís nada, el {day} lo damos por recibido.
+= Se você não disser nada, em {day} damos como recebido.
+
+# Periods
+1.ª quincena de {month}
+= 1ª quinzena de {month}
+2.ª quincena de {month}
+= 2ª quinzena de {month}
+Semana {week}
+= Semana {week}
+{month} de {year}
+= {month} de {year}
+enero
+= janeiro
+febrero
+= fevereiro
+marzo
+= março
+abril
+= abril
+mayo
+= maio
+junio
+= junho
+julio
+= julho
+agosto
+= agosto
+septiembre
+= setembro
+octubre
+= outubro
+noviembre
+= novembro
+diciembre
+= dezembro
+
+# Phones
+Escribí sólo números
+= Escreva só números
+Revisá el número: le faltan o le sobran números
+= Confira o número: faltam ou sobram números
+Elegí el país del número, o escribilo con + y el código del país
+= Escolha o país do número, ou escreva com + e o código do país
+Tiene que ser un celular, con la característica: por ejemplo, {like}
+= Precisa ser um celular, com o DDD ou código de área: por exemplo, {like}
+
+# Publications
+Las condiciones de uso, sin revisar
+= As condições de uso, sem revisar
+La descripción corta
+= A descrição curta
+Al menos una foto
+= Pelo menos uma foto
+No tiene ningún producto
+= Não tem nenhum produto
+Tiene un producto en borrador: {name}
+= Tem um produto em rascunho: {name}
+Tu cuenta todavía está en revisión
+= Sua conta ainda está em revisão
+Oculta: está pausada
+= Oculta: está pausada
+Oculta: está pausada desde el {day}
+= Oculta: está pausada desde {day}
+Oculta: {why}
+= Oculta: {why}
+Oculta: le falta {what}
+= Oculta: falta {what}
+la descripción corta
+= a descrição curta
+al menos una foto
+= pelo menos uma foto
+las condiciones de uso, sin revisar
+= as condições de uso, sem revisar
+Oculta: no tiene stock
+= Oculta: não tem estoque
+Visible desde el {day}
+= Visível desde {day}
+En preparación en el canal
+= Em preparação no canal
+Esa publicación no está
+= Essa publicação não existe
+Hasta 200 caracteres
+= Até 200 caracteres
+Hasta 5.000 caracteres
+= Até 5.000 caracteres
+Elegí al menos un producto
+= Escolha pelo menos um produto
+Los productos de una publicación son del mismo tipo y la misma moneda
+= Os produtos de uma publicação são do mesmo tipo e da mesma moeda
+Los productos de una publicación piden todos los mismos datos
+= Os produtos de uma publicação pedem todos os mesmos dados
+No comparten ningún país: armá una publicación para cada uno
+= Não têm nenhum país em comum: monte uma publicação para cada um
+Uno de los productos ya está en otra publicación
+= Um dos produtos já está em outra publicação
+Ya tenés una publicación de {kinds} en {currency}: sumá el producto ahí
+= Você já tem uma publicação de {kinds} em {currency}: some o produto lá
+Ya tenés una publicación de {kinds} en {currency}, «{name}»: sumá el producto ahí
+= Você já tem uma publicação de {kinds} em {currency}, «{name}»: some o produto lá
+Creó una publicación
+= Criou uma publicação
+Una publicación dada de baja no se cambia
+= Uma publicação encerrada não se muda
+Una publicación no cambia de tipo una vez que salió de borrador: para los de otro tipo, armá una nueva
+= Uma publicação não muda de tipo depois que saiu de rascunho: para os de outro tipo, monte uma nova
+Una publicación que está en el canal no cambia de moneda: para productos en otra moneda, armá una nueva
+= Uma publicação que está no canal não muda de moeda: para produtos em outra moeda, monte uma nova
+Activá antes los productos en borrador
+= Ative antes os produtos em rascunho
+Uno de los productos no tiene ninguna sucursal activa
+= Um dos produtos não tem nenhuma filial ativa
+Cambió una publicación
+= Mudou uma publicação
+Guardó las condiciones de uso de una publicación
+= Salvou as condições de uso de uma publicação
+Hasta 10 fotos
+= Até 10 fotos
+Esa foto no está
+= Essa foto não existe
+Avisó que está lista la publicación {name}
+= Avisou que a publicação {name} está pronta
+Volvió a borrador la publicación {name}
+= Voltou a publicação {name} para rascunho
+Pausó la publicación {name}
+= Pausou a publicação {name}
+Para reanudarla, tu cuenta tiene que estar aprobada
+= Para retomar, sua conta precisa estar aprovada
+Reanudó la publicación {name}
+= Retomou a publicação {name}
+Dio de baja la publicación {name}
+= Encerrou a publicação {name}
+Esa publicación no puede pasar a ese estado
+= Essa publicação não pode passar a esse estado
+
+# Sales
+Esa referencia ya se usó para otra compra
+= Essa referência já foi usada em outra compra
+Falta la referencia de la compra
+= Falta a referência da compra
+Una compra lleva de 1 a 20 códigos
+= Uma compra leva de 1 a 20 códigos
+Ese producto no está a la venta
+= Esse produto não está à venda
+El monto va de {low} a {high}
+= O valor vai de {low} a {high}
+Se agotó: {name}
+= Esgotou: {name}
+Quedan pocos: {name}
+= Restam poucos: {name}
+A un lote de {name} le queda menos del 15 %. Cargá otro para no cortar la venta.
+= Resta menos de 15% de um lote de {name}. Crie outro para não interromper a venda.
+Vence el {day}
+= Vence em {day}
+En el local
+= No local
+En la caja o la tienda del comercio
+= No caixa ou na loja do comércio
+Para usar
+= Para usar
+Esa compra no pide datos
+= Essa compra não pede dados
+Falta el número del documento
+= Falta o número do documento
+Falta el nombre y apellido
+= Falta o nome e sobrenome
+
+# Server
+Los cierres de período están atrasados
+= Os fechamentos de período estão atrasados
+Los cierres de período ya no están atrasados
+= Os fechamentos de período já não estão atrasados
+Las cargas de códigos están atrasadas
+= As cargas de códigos estão atrasadas
+Las cargas de códigos ya no están atrasadas
+= As cargas de códigos já não estão atrasadas
+Los correos están atrasados
+= Os e-mails estão atrasados
+Los correos ya no están atrasados
+= Os e-mails já não estão atrasados
+Ver el trabajo: {url}
+= Ver o trabalho: {url}
+Se puso al día.
+= Ficou em dia.
+El email o la contraseña no coinciden
+= O e-mail ou a senha não conferem
+Escribí tu nombre
+= Escreva seu nome
+Probaste muchas veces. Esperá {n:un minuto|{n} minutos}
+= Você tentou muitas vezes. Espere {n:um minuto|{n} minutos}
+
+# Shop
+Va la dirección entera, con https://
+= Vai o endereço completo, com https://
+Esa tienda no responde
+= Essa loja não responde
+La tienda no aceptó ese permiso
+= A loja não aceitou essa permissão
+Ahí no hay una tienda
+= Aí não há uma loja
+La tienda vende en {currency} y tu cuenta es en {other}
+= A loja vende em {currency} e sua conta é em {other}
+Conectó la tienda {name}
+= Conectou a loja {name}
+Se canjea en el portal
+= É resgatado no portal
+Lo dejaste afuera
+= Você deixou de fora
+Tu tienda sólo toma los lotes que marques
+= Sua loja só recebe os lotes que você marcar
+El producto está en otra moneda que tu tienda
+= O produto está em outra moeda que a sua loja
+Un regalo no se puede crear como cupón
+= Um presente não pode ser criado como cupom
+Falta elegir el producto de tu tienda
+= Falta escolher o produto da sua loja
+Un voucher con un código para todos no se crea como cupón
+= Um voucher com um código para todos não é criado como cupom
+El código tiene guiones u otros signos: la tienda sólo toma letras y números
+= O código tem hífens ou outros sinais: a loja só aceita letras e números
+La tienda no responde: seguimos probando
+= A loja não responde: continuamos tentando
+Tienda, orden {order}
+= Loja, pedido {order}
+En la orden {order}
+= No pedido {order}
+No tenés ninguna tienda conectada
+= Você não tem nenhuma loja conectada
+Desconectó la tienda
+= Desconectou a loja
+Ese cupón no se puede reintentar
+= Não dá para tentar esse cupom de novo
+
+# Shown
+{since} a {until}
+= {since} a {until}
+
+# Staff
+Ese comercio no está
+= Esse comércio não existe
+Datos fiscales
+= Dados fiscais
+Cuenta bancaria
+= Conta bancária
+Factura
+= Nota fiscal
+Reclamo
+= Reclamação
+- {name}, {number}: {net}, vencía el {day}
+= - {name}, {number}: {net}, vencia em {day}
+Cuentas para revisar
+= Contas para revisar
+Datos fiscales para verificar
+= Dados fiscais para verificar
+Cuentas bancarias para verificar
+= Contas bancárias para verificar
+Publicaciones para revisar
+= Publicações para revisar
+Facturas para aprobar
+= Notas fiscais para aprovar
+Liquidaciones para pagar
+= Repasses para pagar
+Reclamos abiertos
+= Reclamações abertas
+Lo que espera hoy
+= O que espera hoje
+Hay pagos vencidos
+= Há pagamentos vencidos
+Vencidos:
+= Vencidos:
+Lo que espera:
+= O que espera:
+Ir a la plataforma: {url}
+= Ir para a plataforma: {url}
+Falta el nombre del comercio
+= Falta o nome do comércio
+Ya hay un comercio con ese nombre y ese email
+= Já existe um comércio com esse nome e esse e-mail
+Esa cuenta ya está aprobada
+= Essa conta já está aprovada
+Esa cuenta está de baja: reabrila antes
+= Essa conta está encerrada: reabra antes
+Levantó la suspensión de la cuenta
+= Retirou a suspensão da conta
+Tu cuenta vuelve a estar activa
+= Sua conta está ativa de novo
+La cuenta de {name} ya no está suspendida: tus productos se vuelven a vender.
+= A conta de {name} já não está suspensa: seus produtos voltam a ser vendidos.
+Sólo se piden cambios a una cuenta en revisión
+= Só se pedem mudanças a uma conta em revisão
+Revisó la cuenta y pidió: {why}
+= Revisou a conta e pediu: {why}
+Revisamos tu cuenta
+= Revisamos sua conta
+Para aprobarla falta esto: {why}
+= Para aprovar falta isto: {why}
+Cuando lo cambies, la volvemos a mirar.
+= Quando você mudar, olhamos de novo.
+Sólo se suspende una cuenta aprobada
+= Só se suspende uma conta aprovada
+Suspendió la cuenta: {why}
+= Suspendeu a conta: {why}
+Suspendimos tu cuenta
+= Suspendemos sua conta
+El motivo: {why}
+= O motivo: {why}
+Mientras tanto no se vende nada tuyo. Lo que ya vendiste se sigue canjeando, y te lo pagamos.
+= Enquanto isso nada seu é vendido. O que você já vendeu continua sendo resgatado, e nós pagamos.
+Esa cuenta ya está de baja
+= Essa conta já está encerrada
+Dimos de baja tu cuenta
+= Encerramos sua conta
+La cuenta de {name} ya no está activa. El motivo: {why}
+= A conta de {name} já não está ativa. O motivo: {why}
+Lo que tengas para cobrar te lo pagamos igual.
+= O que você tiver para receber, pagamos do mesmo jeito.
+Dio de baja la cuenta: {why}
+= Encerrou a conta: {why}
+Esa cuenta no está de baja
+= Essa conta não está encerrada
+Reabrió la cuenta
+= Reabriu a conta
+Todavía no cargó sus datos fiscales
+= Ainda não cadastrou seus dados fiscais
+Falta el RFC: con la CURP no se verifican sus datos fiscales
+= Falta o RFC: com a CURP seus dados fiscais não são verificados
+Verificó los datos fiscales
+= Verificou os dados fiscais
+Pidió corregir los datos fiscales: {why}
+= Pediu para corrigir os dados fiscais: {why}
+Revisá tus datos fiscales
+= Revise seus dados fiscais
+Cuando los corrijas, los volvemos a verificar.
+= Quando você corrigir, verificamos de novo.
+Volvió a revisar los datos fiscales
+= Voltou a revisar os dados fiscais
+Habilitó las claves de acceso
+= Habilitou as chaves de acesso
+Deshabilitó crear claves de acceso
+= Desabilitou a criação de chaves de acesso
+Habilitó pedir los datos de quien usa el código
+= Habilitou pedir os dados de quem usa o código
+Deshabilitó pedir los datos de quien usa el código
+= Desabilitou pedir os dados de quem usa o código
+Esa zona horaria no existe
+= Esse fuso horário não existe
+Cambió la zona horaria: {before} → {after}
+= Mudou o fuso horário: {before} → {after}
+Confirmó el acuerdo comercial: gift cards {cards}, vouchers {vouchers}, {every} y a {n:un día|{n} días}
+= Confirmou o acordo comercial: gift cards {cards}, vouchers {vouchers}, {every} e em {n:um dia|{n} dias}
+Dejó que la clave {name} también cambie cosas
+= Deixou que a chave {name} também mude coisas
+Dejó la clave {name} en sólo lectura
+= Deixou a chave {name} somente leitura
+Le sacó el vencimiento a la clave {name}
+= Tirou o vencimento da chave {name}
+La clave {name} vence el {day}
+= A chave {name} vence em {day}
+el equipo de {brand}
+= a equipe de {brand}
+Ir al portal: {url}
+= Ir para o portal: {url}
+Ir a mi perfil: {url}
+= Ir para meu perfil: {url}
+Al perfil le falta: {what}
+= Falta no perfil: {what}
+cada mes
+= todo mês
+cada quincena
+= toda quinzena
+cada semana
+= toda semana
+Ya se llama así
+= Já tem esse nome
+Cambió el nombre de un producto: {before} → {after}
+= Mudou o nome de um produto: {before} → {after}
+Es otro tipo de valor: para eso, que cree un producto nuevo
+= É outro tipo de valor: para isso, que crie um produto novo
+Es el valor que ya tiene
+= É o valor que já tem
+Ya vendió: lo vendido se vendió con ese valor. Para otro, que cree un producto nuevo
+= Já vendeu: o vendido foi vendido com esse valor. Para outro, que crie um produto novo
+Corrigió el valor de {name}: {before} → {after}. {why}
+= Corrigiu o valor de {name}: {before} → {after}. {why}
+Corregimos el valor de {name}
+= Corrigimos o valor de {name}
+Antes
+= Antes
+Ahora
+= Agora
+Motivo
+= Motivo
+Tiene códigos que se canjean en tu sistema: revisá ahí que den el valor nuevo, porque nosotros no los podemos cambiar.
+= Tem códigos que são resgatados no seu sistema: confira lá se dão o valor novo, porque nós não podemos mudá-los.
+Los códigos sin vender ya toman el valor nuevo.
+= Os códigos sem vender já recebem o valor novo.
+Sólo vuelve a borrador un producto activo o pausado
+= Só volta a rascunho um produto ativo ou pausado
+Ya vendió: no puede volver a borrador
+= Já vendeu: não pode voltar a rascunho
+Está en una publicación activa o en revisión: pausala o devolvela antes
+= Está em uma publicação ativa ou em revisão: pause ou devolva antes
+Volvió a borrador {name}
+= Voltou {name} para rascunho
+Esa cuenta no está por verificar
+= Essa conta não está para verificar
+Verificó la cuenta de {bank} en {currency}
+= Verificou a conta do {bank} em {currency}
+Verificamos tu cuenta bancaria
+= Verificamos sua conta bancária
+Desde ahora te pagamos en {currency} a tu cuenta de {bank}.
+= A partir de agora pagamos em {currency} na sua conta do {bank}.
+Rechazó la cuenta de {bank} en {currency}: {why}
+= Recusou a conta do {bank} em {currency}: {why}
+No pudimos verificar tu cuenta bancaria
+= Não conseguimos verificar sua conta bancária
+Cargar de nuevo: {url}
+= Cadastrar de novo: {url}
+Esa cuenta no está
+= Essa conta não existe
+Esos datos no se pueden leer: se guardaron con otro secreto
+= Esses dados não podem ser lidos: foram salvos com outro segredo
+Abrió los datos de la cuenta de {bank} terminada en {ending}
+= Abriu os dados da conta do {bank} com final {ending}
+Cargamos tu cuenta bancaria
+= Cadastramos sua conta bancária
+Desde ahora te pagamos ahí. Si no reconocés estos datos, respondé este correo enseguida.
+= A partir de agora pagamos nela. Se você não reconhece estes dados, responda este e-mail imediatamente.
+Banco
+= Banco
+Terminada en
+= Final
+Ver tus datos bancarios: {url}
+= Ver seus dados bancários: {url}
+Esa publicación no está en revisión
+= Essa publicação não está em revisão
+No se puede aprobar: {what}
+= Não pode ser aprovada: {what}
+Aprobó la publicación {name}
+= Aprovou a publicação {name}
+Devolvió la publicación {name}
+= Devolveu a publicação {name}
+Esa publicación no está activa
+= Essa publicação não está ativa
+Tu publicación ya está visible
+= Sua publicação já está visível
+{name} ya se ve en el canal.
+= {name} já aparece no canal.
+Ver la publicación: {url}
+= Ver a publicação: {url}
+Llevaba un código o un link, que ya no se guarda.
+= Levava um código ou um link, que já não é guardado.
+Ya es del equipo
+= Já é da equipe
+Te sumaron al equipo de {brand}
+= Você entrou na equipe de {brand}
+{name} te sumó a quienes llevan la plataforma. Entrás con la contraseña que ya usás.\n\nEntrar: {url}
+= {name} colocou você entre quem cuida da plataforma. Você entra com a senha que já usa.\n\nEntrar: {url}
+{name} te sumó a quienes llevan la plataforma. Elegí una contraseña y entrá.\n\nEntrar: {url}/invitacion?t={token}
+= {name} colocou você entre quem cuida da plataforma. Escolha uma senha e entre.\n\nEntrar: {url}/invitacion?t={token}
+No podés sacarte a vos: pedíselo a otra persona del equipo
+= Você não pode tirar a si mesmo: peça a outra pessoa da equipe
+Esa persona no es del equipo
+= Essa pessoa não é da equipe
+
+# Terms
+Para usarlo en el local, cada producto tiene que tener al menos una sucursal activa: a {name} le falta
+= Para usar no local, cada produto precisa ter pelo menos uma filial ativa: falta em {name}
+Para usarlo online, cargá la dirección de tu tienda o un sitio web con https en tu perfil
+= Para usar online, cadastre o endereço da sua loja ou um site com https no seu perfil
+Va sin links ni los signos < y >
+= Vai sem links nem os sinais < e >
+Va sin los signos < y >, y sin otro link que el de tu tienda
+= Vai sem os sinais < e >, e sem outro link além do da sua loja
+Hasta 1.000 caracteres
+= Até 1.000 caracteres
+Tiene que empezar con https://
+= Precisa começar com https://
+Hasta tres franjas
+= Até três faixas
+A cada franja le van sus días, y desde y hasta qué hora
+= Cada faixa leva seus dias, e de que hora até que hora
+Escribí el celular con la característica
+= Escreva o celular com o DDD ou código de área
+Tiene que ser 1 o más
+= Precisa ser 1 ou mais
+El vencimiento sale de tus lotes: no hace falta que lo aclares
+= O vencimento sai dos seus lotes: você não precisa informar
+Los días y horarios van en «Cuándo»
+= Os dias e horários vão em «Quando»
+Si se combina con otras promociones va en «Reglas»
+= Se combina com outras promoções vai em «Regras»
+La reserva va en «Cuándo»
+= A reserva vai em «Quando»
+Vencimiento
+= Vencimento
+Cuando tengas un lote a la venta
+= Quando você tiver um lote à venda
+Hasta cuándo se vende
+= Até quando é vendido
+Sucursales
+= Filiais
+Países
+= Países
+Un código para todos
+= Um código para todos
+Se puede usar en varias compras, hasta agotar el saldo.
+= Pode ser usado em várias compras, até acabar o saldo.
+Se usa en una sola compra: si queda saldo, se pierde.
+= É usado em uma só compra: se sobrar saldo, ele se perde.
+Es un mismo código para todos: puede agotarse.
+= É um mesmo código para todos: pode esgotar.
+No vence.
+= Não vence.
+Vence {n:al día|a los {n} días} de la compra.
+= Vence {n:um dia|{n} dias} depois da compra.
+Vence el {day}.
+= Vence em {day}.
+La fecha de vencimiento figura junto al código.
+= A data de vencimento aparece junto ao código.
+Se vende hasta el {day} o hasta agotar stock.
+= À venda até {day} ou até acabar o estoque.
+Hasta agotar stock.
+= Até acabar o estoque.
+Sucursales: {branches}.
+= Filiais: {branches}.
+En todas las sucursales.
+= Em todas as filiais.
+{name}: todas las sucursales.
+= {name}: todas as filiais.
+{name}: {branches}.
+= {name}: {branches}.
+
+# Words
+Falta la clave o no es válida.
+= Falta a chave ou ela não é válida.
+Quien creó la clave ya no tiene acceso a tu comercio. Renovala desde el portal, o creá otra.
+= Quem criou a chave já não tem acesso ao seu comércio. Renove pelo portal, ou crie outra.
+Hay algo para revisar antes de hacerlo.
+= Há algo para conferir antes de fazer.
+La cuenta del comercio está dada de baja.
+= A conta do comércio está encerrada.
+El rol de quien creó la clave no puede hacer eso.
+= O papel de quem criou a chave não pode fazer isso.
+La clave no tiene el permiso que hace falta.
+= A chave não tem a permissão necessária.
+Eso se hace sólo desde el portal.
+= Isso só se faz pelo portal.
+No existe lo que pediste.
+= O que você pediu não existe.
+Hay datos que faltan o no son válidos. Revisá los campos marcados.
+= Há dados que faltam ou não são válidos. Confira os campos marcados.
+Hiciste demasiados pedidos seguidos. Esperá un rato y probá de nuevo.
+= Você fez pedidos demais seguidos. Espere um pouco e tente de novo.
+
+# portal/Accounts
+Cuenta guardada: la verificamos y te avisamos
+= Conta salva: vamos verificar e avisar você
+Cuenta retirada
+= Conta retirada
+Datos bancarios
+= Dados bancários
+Cargar otra cuenta
+= Cadastrar outra conta
+Cargar datos bancarios
+= Cadastrar dados bancários
+La cuenta donde te pagamos las liquidaciones. La verificamos antes de usarla.
+= A conta onde pagamos seus repasses. Verificamos antes de usar.
+Todavía no cargaste ninguna cuenta. Sin una cuenta verificada no podemos pagarte.
+= Você ainda não cadastrou nenhuma conta. Sem uma conta verificada não podemos pagar.
+Se te paga en {currency}, la moneda de ese país
+= O pagamento é em {currency}, a moeda desse país
+Vas a recibir una transferencia internacional desde Estados Unidos, en dólares
+= Você vai receber uma transferência internacional dos Estados Unidos, em dólares
+El titular no coincide con tu razón social: se puede, y la revisamos con más cuidado. Si podés, adjuntá la constancia.
+= O titular não confere com sua razão social: tudo bem, e vamos revisar com mais cuidado. Se puder, anexe o comprovante.
+Constancia bancaria
+= Comprovante bancário
+Opcional, en PDF, JPG o PNG: ayuda a que la verifiquemos más rápido
+= Opcional, em PDF, JPG ou PNG: ajuda a verificar mais rápido
+Revisá bien los números: después de guardar sólo se ve el final.
+= Confira bem os números: depois de salvar só aparece o final.
+Guardar
+= Salvar
+Cancelar
+= Cancelar
+{currency}, de {name}
+= {currency}, de {name}
+La cargamos nosotros, con los datos que nos mandaste.
+= Nós cadastramos, com os dados que você mandou.
+El titular no coincide con tu razón social.
+= O titular não confere com sua razão social.
+Mientras la revisamos, te seguimos pagando en la anterior.
+= Enquanto revisamos, continuamos pagando na anterior.
+Retirar
+= Retirar
+Cargar de nuevo
+= Cadastrar de novo
+Cambiar cuenta
+= Trocar conta
+Verificada
+= Verificada
+Reemplazada
+= Substituída
+Retirada
+= Retirada
+País del banco
+= País do banco
+Titular
+= Titular
+Como figura en el banco
+= Como consta no banco
+Cambiar el archivo
+= Trocar o arquivo
+Elegir un archivo
+= Escolher um arquivo
+
+# portal/Books
+Todos
+= Todos
+Sin acuerdo
+= Sem acordo
+Desde
+= Desde
+Hasta
+= Até
+Limpiar filtros
+= Limpar filtros
+No hay ventas para mostrar.
+= Não há vendas para mostrar.
+Cuándo
+= Quando
+Quién compró
+= Quem comprou
+Se canjea en tu sistema
+= Resgatado no seu sistema
+Sin cargo
+= Sem custo
+Recalculada el {day}
+= Recalculada em {day}
+Sin usar
+= Sem usar
+Usado en parte
+= Usado em parte
+
+# portal/Browser
+Tu navegador no nos deja saber dónde estás. Permitilo en sus ajustes, al lado de la dirección de la página, y probá de nuevo.
+= Seu navegador não nos deixa saber onde você está. Permita nos ajustes, ao lado do endereço da página, e tente de novo.
+Tu navegador no sabe decir dónde estás.
+= Seu navegador não sabe dizer onde você está.
+No pudimos saber dónde estás. Probá de nuevo.
+= Não conseguimos saber onde você está. Tente de novo.
+
+# portal/Bulk
+código
+= código
+códigos
+= códigos
+La tanda quedó a medias
+= A leva ficou pela metade
+Listo
+= Pronto
+Canjear varios
+= Resgatar vários
+Validar un código
+= Validar um código
+Uno por línea, o separados por coma o espacio. Hasta 500 por tanda.
+= Um por linha, ou separados por vírgula ou espaço. Até 500 por leva.
+{n:1 código|{n} códigos}
+= {n:1 código|{n} códigos}
+«{code}…» tiene más de 64 caracteres: casi siempre son dos códigos pegados sin separar.
+= «{code}…» tem mais de 64 caracteres: quase sempre são dois códigos colados sem separar.
+Subir una planilla
+= Enviar uma planilha
+CSV, TXT o Excel (.xlsx) con los códigos en una sola columna, con o sin el título «código». Hasta 1 MB.
+= CSV, TXT ou Excel (.xlsx) com os códigos em uma só coluna, com ou sem o título «código». Até 1 MB.
+Se canjean en
+= Resgatados em
+Sin elegir
+= Sem escolher
+Elegí la sucursal
+= Escolha a filial
+Revisar los códigos
+= Conferir os códigos
+Cambiar la lista
+= Mudar a lista
+{why}. Puede que algunos códigos ya se hayan canjeado: probá de nuevo, que ninguno se canjea dos veces.
+= {why}. Pode ser que alguns códigos já tenham sido resgatados: tente de novo, que nenhum é resgatado duas vezes.
+Terminó: así quedó cada código.
+= Terminou: assim ficou cada código.
+Van {n} de {total}. No cierres esta pantalla hasta que termine.
+= Foram {n} de {total}. Não feche esta tela até terminar.
+Avance
+= Avanço
+Se cortó la conexión. Probando de nuevo…
+= A conexão caiu. Tentando de novo…
+{why}. Lo que ya se procesó quedó hecho. Puede que algunos de los pendientes ya se hayan canjeado: ninguno se canjea dos veces.
+= {why}. O que já foi processado está feito. Pode ser que alguns dos pendentes já tenham sido resgatados: nenhum é resgatado duas vezes.
+Reintentar {n:1 pendiente|{n} pendientes}
+= Tentar de novo {n:1 pendente|{n} pendentes}
+Descargar el resultado
+= Baixar o resultado
+Canjear otros
+= Resgatar outros
+Todavía no canjeaste nada: esto es lo que va a pasar con {n:1 código|{n} códigos}.
+= Você ainda não resgatou nada: isto é o que vai acontecer com {n:1 código|{n} códigos}.
+Los que se canjean quedan usados para siempre: no se puede deshacer.
+= Os que são resgatados ficam usados para sempre: não dá para desfazer.
+Probar de nuevo
+= Tentar de novo
+Se canjearon
+= Foram resgatados
+Se informaron como usados
+= Foram informados como usados
+No pudimos procesarlos
+= Não conseguimos processar
+Algo falló con estos códigos. Los demás se procesaron bien. Probalos de a uno en Validar código.
+= Algo falhou com estes códigos. Os outros foram processados. Tente um por um em Validar um código.
+Pendientes
+= Pendentes
+Se canjean
+= Serão resgatados
+Pendientes de informar
+= Pendentes de informar
+Se informan como usados
+= Serão informados como usados
+Son de lotes que se canjean en tu sistema. No cambia nada de lo que cobrás.
+= São de lotes resgatados no seu sistema. Não muda nada do que você recebe.
+Total: {sum}
+= Total: {sum}
+Canje
+= Resgate
+Resultado
+= Resultado
+Canjear {n:1 código|{n} códigos}
+= Resgatar {n:1 código|{n} códigos}
+Informar {n:1 código|{n} códigos}
+= Informar {n:1 código|{n} códigos}
+Canjear {n} e informar {k}
+= Resgatar {n} e informar {k}
+Canjeado
+= Resgatado
+Informado como usado
+= Informado como usado
+No pudimos procesarlo
+= Não conseguimos processar
+No existen
+= Não existem
+No los encontramos. Revisá que estén bien escritos. Un código de otro comercio también aparece acá.
+= Não encontramos. Confira se estão bem escritos. Um código de outro comércio também aparece aqui.
+Ya se canjearon
+= Já foram resgatados
+Ya se informaron como usados
+= Já foram informados como usados
+Están vencidos
+= Estão vencidos
+Todavía no se vendieron
+= Ainda não foram vendidos
+Nadie los compró, así que no se canjean.
+= Ninguém comprou, então não são resgatados.
+No valen en esta sucursal
+= Não valem nesta filial
+El producto no se canjea en la sucursal elegida.
+= O produto não é resgatado na filial escolhida.
+Son códigos para todos
+= São códigos para todos
+No se canjean acá: se usan en tu caja o tu tienda online.
+= Não são resgatados aqui: são usados no seu caixa ou na sua loja online.
+Repetidos en la lista
+= Repetidos na lista
+El mismo código está más arriba. Cuenta una sola vez.
+= O mesmo código está mais acima. Conta uma só vez.
+Piden verificar el documento
+= Pedem para verificar o documento
+Se canjean sólo de a uno, en Validar código, verificando el documento.
+= Só são resgatados um por um, em Validar um código, verificando o documento.
+No se pueden canjear
+= Não podem ser resgatados
+
+# portal/Confirm
+Te mandamos otro código
+= Mandamos outro código
+Te mandamos un código de 6 números a {email}. Si no te llegó, revisá la carpeta de spam.
+= Mandamos um código de 6 números para {email}. Se não chegou, olhe na pasta de spam.
+Reenviar código
+= Reenviar código
+¿Email equivocado? Cambiá tu dirección
+= E-mail errado? Mude seu endereço
+Tu email
+= Seu e-mail
+Cambiarlo y mandar el código
+= Mudar e mandar o código
+
+# portal/Creating
+Elegí dónde se ofrece
+= Escolha onde é oferecido
+Guardado
+= Salvo
+Sucursal guardada
+= Filial salva
+Esperá a que terminen de subir las fotos, o sacá las que faltan
+= Espere as fotos terminarem de enviar, ou tire as que faltam
+Listo: estamos revisando tu publicación
+= Pronto: estamos revisando sua publicação
+Listo: el producto está activo y en su publicación
+= Pronto: o produto está ativo e na sua publicação
+El producto está activo
+= O produto está ativo
+Crear producto
+= Criar produto
+Ese producto no está.
+= Esse produto não existe.
+Ver el catálogo
+= Ver o catálogo
+El alta de este producto ya terminó.
+= O cadastro deste produto já terminou.
+Ver «{name}»
+= Ver «{name}»
+Guardar y seguir
+= Salvar e continuar
+Lo hago después
+= Faço depois
+Guardar y salir
+= Salvar e sair
+Pasos
+= Passos
+Estamos cargando tus códigos.
+= Estamos carregando seus códigos.
+Ya tiene {n:1 lote|{n} lotes} de códigos. Los ves y los cambiás en la página del producto.
+= Já tem {n:1 lote|{n} lotes} de códigos. Você vê e muda na página do produto.
+Seguir
+= Continuar
+Cargar los códigos
+= Criar os códigos
+Tu sucursal
+= Sua filial
+Para usarlo en tu local, necesitás al menos una sucursal activa. Cargala acá, y seguís con los códigos.
+= Para usar no seu local, você precisa de pelo menos uma filial ativa. Cadastre aqui, e continue com os códigos.
+Por ejemplo, Centro
+= Por exemplo, Centro
+Dirección
+= Endereço
+Ciudad
+= Cidade
+Guardar la sucursal
+= Salvar a filial
+¿Dónde se ofrece?
+= Onde é oferecido?
+En «{name}»
+= Em «{name}»
+Es un borrador: lo mandás a revisar al final
+= É um rascunho: você manda revisar no final
+Ya la tenés: el producto se suma al final
+= Você já tem: o produto entra no final
+En una publicación nueva
+= Em uma publicação nova
+Escribís la ficha
+= Você escreve a ficha
+Por ahora no lo publico
+= Por enquanto não publico
+Lo sumás después, desde su página
+= Você adiciona depois, na página dele
+Nombre interno
+= Nome interno
+Opcional. Para reconocerla en tus listados: en el canal no se ve
+= Opcional. Para reconhecer nas suas listas: no canal não aparece
+Descripción corta
+= Descrição curta
+Una o dos líneas, hasta 200 caracteres. El canal la usa para buscar
+= Uma ou duas linhas, até 200 caracteres. O canal usa para buscar
+Descripción larga
+= Descrição longa
+El detalle. Con **negrita** y listas con -
+= O detalhe. Com **negrito** e listas com -
+Los textos los podés completar después.
+= Você pode completar os textos depois.
+Tu logo
+= Seu logo
+Subilo para seguir: sin él no podemos aprobar tu cuenta. Un cuadrado, sin bordes vacíos.
+= Envie para continuar: sem ele não podemos aprovar sua conta. Um quadrado, sem bordas vazias.
+Apaisadas (151:64), de al menos 1.200 píxeles de ancho. Te recomendamos cuatro, y sin texto, logos ni porcentajes encima. La primera es la portada.
+= Horizontais (151:64), com pelo menos 1.200 pixels de largura. Recomendamos quatro, e sem texto, logos nem porcentagens em cima. A primeira é a capa.
+Las imágenes no tienen texto, logos ni porcentajes
+= As imagens não têm texto, logos nem porcentagens
+Subí al menos una imagen
+= Envie pelo menos uma imagem
+Subí antes tu logo
+= Envie antes seu logo
+Falta
+= Falta
+Completar
+= Completar
+El producto no tiene ninguna sucursal activa
+= O produto não tem nenhuma filial ativa
+{n:1 lote|{n} lotes}
+= {n:1 lote|{n} lotes}
+Podés seguir sin códigos, pero así no se vende
+= Você pode continuar sem códigos, mas assim não vende
+Por ahora no lo publicás
+= Por enquanto você não publica
+Tu cuenta está en revisión.
+= Sua conta está em revisão.
+Lo guardamos como borrador, y cuando esté aprobada volvés acá y la mandás.
+= Salvamos como rascunho, e quando a conta estiver aprovada você volta aqui e envia.
+Completar el perfil
+= Completar o perfil
+Activamos el producto, lo sumamos a la publicación y la mandamos a revisar, todo junto. Con el producto activo ya no se cambian su nombre, su valor ni su moneda.
+= Ativamos o produto, colocamos na publicação e mandamos revisar, tudo junto. Com o produto ativo já não mudam seu nome, seu valor nem sua moeda.
+Enviar
+= Enviar
+Guardar borrador
+= Salvar rascunho
+Falta completar algo de arriba
+= Falta completar algo acima
+Activar el producto
+= Ativar o produto
+Activar y sumar
+= Ativar e adicionar
+Enviar a revisión
+= Enviar para revisão
+
+# portal/Desk
+No había nada para cerrar
+= Não havia nada para fechar
+Se armaron {n:una liquidación|{n} liquidaciones}: {numbers}
+= {n:Foi montado um repasse|Foram montados {n} repasses}: {numbers}
+Creado: le mandamos la invitación
+= Criado: mandamos o convite
+Hecho
+= Feito
+Para revisar
+= Para revisar
+Activa
+= Ativa
+Pausada
+= Pausada
+De baja
+= Encerrada
+orden de pago
+= ordem de pagamento
+con factura
+= com nota fiscal
+Cuando llegue la factura
+= Quando chegar a nota fiscal
+Se transfirió
+= Transferido
+{sum}, a {rate} cada {currency}
+= {sum}, a {rate} por {currency}
+Recibida
+= Recebido
+Avisó que algo no cuadra:
+= Avisou que algo não bate:
+Ya está resuelto
+= Já está resolvido
+Ver la factura
+= Ver a nota fiscal
+Ver el comprobante
+= Ver o comprovante
+Cambiar el comprobante
+= Trocar o comprovante
+Adjuntar el comprobante
+= Anexar o comprovante
+Aprobar la factura
+= Aprovar a nota fiscal
+Marcar como pagada
+= Marcar como pago
+Anularla
+= Anular
+Confirmar el pago
+= Confirmar o pagamento
+Hay que transferir
+= É preciso transferir
+Cuántos {currency} son un {other}
+= Quantos {currency} são um {other}
+Falta el tipo de cambio
+= Falta o câmbio
+Referencia de la transferencia
+= Referência da transferência
+Comprobante
+= Comprovante
+Opcional, en PDF, JPG, PNG o WebP: también se puede adjuntar después
+= Opcional, em PDF, JPG, PNG ou WebP: também pode ser anexado depois
+Ir a los comercios
+= Ir para os comércios
+Cerrar
+= Fechar
+Lo lee el comercio. Lo que tenía entra en su próxima liquidación
+= O comércio lê. O que tinha entra no próximo repasse
+Espera la factura
+= Espera a nota fiscal
+Factura para aprobar
+= Nota fiscal para aprovar
+Vencida
+= Fora do prazo
+Para pagar
+= Para pagar
+otro país
+= outro país
+No es la razón social
+= Não é a razão social
+Constancia
+= Comprovante
+No la adjuntó
+= Não anexou
+Ver la constancia
+= Ver o comprovante
+Lleva un código o un link que es sólo de quien lo recibe.
+= Leva um código ou um link que é só de quem recebe.
+Ver
+= Ver
+Buscar
+= Buscar
+
+# portal/Dossier
+Aprobado
+= Aprovado
+Suspendido
+= Suspenso
+Qué hizo
+= O que fez
+Ver todos
+= Ver todos
+Del comercio
+= Do comércio
+Ficha
+= Ficha
+Productos
+= Produtos
+Equipo y claves
+= Equipe e chaves
+Correos
+= E-mails
+Historial
+= Histórico
+Todavía no tiene ninguna.
+= Ainda não tem nenhuma.
+Los últimos 30 que le mandamos.
+= Os últimos 30 que mandamos.
+Ninguno todavía.
+= Nenhum ainda.
+Lo último. El comercio lee que lo hizo la plataforma, y no quién.
+= O mais recente. O comércio lê que foi a plataforma, e não quem.
+Esta página no está.
+= Esta página não existe.
+Levantar la suspensión
+= Retirar a suspensão
+Aprobar
+= Aprovar
+Pedir cambios
+= Pedir mudanças
+Suspender
+= Suspender
+Reabrir la cuenta
+= Reabrir a conta
+Dar de baja
+= Encerrar
+Qué tiene que cambiar
+= O que precisa mudar
+Le llega por mail. Cuando lo cambie, vuelve a esperar que la miren
+= Chega por e-mail. Quando mudar, volta a esperar a revisão
+Pedírselo
+= Pedir
+Motivo de la suspensión
+= Motivo da suspensão
+Lo lee el comercio. No se vende más; lo vendido se sigue canjeando y pagando
+= O comércio lê. Não vende mais; o vendido continua sendo resgatado e pago
+Suspender la cuenta
+= Suspender a conta
+Motivo de la baja
+= Motivo do encerramento
+Lo lee el comercio. Nadie de su equipo entra más, y sus claves dejan de andar.
+= O comércio lê. Ninguém da equipe entra mais, e as chaves deixam de funcionar.
+Le {n:queda 1 liquidación|quedan {n} liquidaciones} sin pagar.
+= {n:Falta pagar 1 repasse|Faltam pagar {n} repasses}.
+Dar de baja la cuenta
+= Encerrar a conta
+Espera que alguien la mire.
+= Espera que alguém olhe.
+Otra cuenta tiene el mismo número fiscal, o se reabrió.
+= Outra conta tem o mesmo número fiscal, ou foi reaberta.
+Le habíamos pedido: {what}
+= Tínhamos pedido: {what}
+Le pedimos: {what}
+= Pedimos: {what}
+Suspendida por: {what}
+= Suspensa por: {what}
+De baja por: {what}
+= Encerrada por: {what}
+Todavía no confirmó su email.
+= Ainda não confirmou o e-mail.
+Perfil
+= Perfil
+Su logo
+= Logo do comércio
+Vende
+= Vende
+País
+= País
+Rubro
+= Ramo
+Email
+= E-mail
+Celular
+= Celular
+Sitio web
+= Site
+Ofrece en
+= Oferece em
+Términos
+= Termos
+Aceptados
+= Aceitos
+Sin aceptar
+= Sem aceitar
+Zona horaria
+= Fuso horário
+Cambiar
+= Mudar
+Cambiarla
+= Mudar
+Como America/Montevideo. Cambia los días en que cierran sus períodos y vencen sus códigos nuevos
+= Como America/Montevideo. Muda os dias em que fecham seus períodos e vencem seus códigos novos
+Número fiscal
+= Número fiscal
+Verificados
+= Verificados
+Por verificar
+= Para verificar
+Se pidió corregirlos: {what}
+= Foi pedido para corrigir: {what}
+Están bien
+= Estão certos
+Pedir que los corrija
+= Pedir que corrija
+Volver a revisarlos
+= Revisar de novo
+Qué hay que corregir
+= O que precisa corrigir
+Le llega por mail
+= Chega por e-mail
+Acuerdo comercial
+= Acordo comercial
+Se propone cuando elige su rubro.
+= É proposto quando escolhe o ramo.
+Se liquida
+= Fecha
+Se paga a los
+= Pago em até
+{n:1 día|{n} días}
+= {n:1 dia|{n} dias}
+Rige desde
+= Vigente desde
+Propuesto, falta confirmarlo
+= Proposto, falta confirmar
+Cambiarlo
+= Mudar
+Revisarlo y confirmarlo
+= Revisar e confirmar
+Confirmar el acuerdo
+= Confirmar o acordo
+Recalcula lo que no se liquidó y las facturas sin aprobar. Lo pagado y las órdenes de pago quedan como están.
+= Recalcula o que ainda não teve repasse e as notas fiscais sem aprovar. O que foi pago e as ordens de pagamento ficam como estão.
+Comisión de gift cards (%)
+= Comissão de gift cards (%)
+Comisión de vouchers (%)
+= Comissão de vouchers (%)
+Cada mes
+= Todo mês
+Cada quincena
+= Toda quinzena
+Cada semana
+= Toda semana
+Plazo de pago, en días
+= Prazo de pagamento, em dias
+Cuentas bancarias
+= Contas bancárias
+No cargó ninguna.
+= Não cadastrou nenhuma.
+{bank}, {currency}, termina en {ending}, de {name}
+= {bank}, {currency}, final {ending}, de {name}
+Otro titular
+= Outro titular
+Ver los datos
+= Ver os dados
+Está bien: verificarla
+= Está certa: verificar
+Rechazarla
+= Recusar
+Por qué no sirve
+= Por que não serve
+Cargarle una cuenta
+= Cadastrar uma conta
+Cargarla ya verificada
+= Cadastrar já verificada
+Se le paga en {currency}
+= O pagamento é em {currency}
+Opcional, en PDF, JPG o PNG
+= Opcional, em PDF, JPG ou PNG
+Reemplaza a la que tenga en esa moneda, y se lo avisamos por mail.
+= Substitui a que tiver nessa moeda, e avisamos por e-mail.
+Contactos
+= Contatos
+No cargó ninguno.
+= Não cadastrou nenhum.
+Para qué
+= Para quê
+Teléfono
+= Telefone
+Inactiva
+= Inativa
+Qué puede hacer
+= O que pode fazer
+Claves para la API:
+= Chaves para a API:
+Habilitadas
+= Habilitadas
+Apagadas
+= Desligadas
+Apagarlas
+= Desligar
+Habilitarlas
+= Habilitar
+Pedir los datos de quien usa el código:
+= Pedir os dados de quem usa o código:
+Habilitado
+= Habilitado
+Apagado
+= Desligado
+Apagarlo
+= Desligar
+Habilitarlo
+= Habilitar
+Rechazada: {why}
+= Recusada: {why}
+El nombre se cambia siempre; el valor, mientras no haya vendido ninguno.
+= O nome sempre pode mudar; o valor, enquanto não tiver vendido nenhum.
+Usados
+= Usados
+Quedan
+= Restam
+Ninguna
+= Nenhuma
+Cambiar el nombre
+= Mudar o nome
+Corregir el valor
+= Corrigir o valor
+Volver a borrador
+= Voltar a rascunho
+Anular el lote {n}
+= Anular o lote {n}
+Cargado el {day}. No vendió nada: sus códigos se borran, y no se puede deshacer.
+= Criado em {day}. Não vendeu nada: seus códigos são apagados, e não dá para desfazer.
+Por qué se anula
+= Por que é anulado
+Lo ve el comercio, en el lote
+= O comércio vê, no lote
+Nombre nuevo
+= Nome novo
+Se ve también en lo que ya se vendió
+= Aparece também no que já foi vendido
+Corregirlo
+= Corrigir
+Por qué se corrige
+= Por que é corrigido
+Le llega al Administrador, con el valor de antes y el nuevo
+= Chega para o Administrador, com o valor de antes e o novo
+Publicaciones
+= Publicações
+No armó ninguna.
+= Não montou nenhuma.
+En el canal
+= No canal
+Pausar
+= Pausar
+Reanudar
+= Retomar
+Revisarla
+= Revisar
+Activo
+= Ativo
+Valor correcto
+= Valor correto
+Porcentaje correcto
+= Porcentagem correta
+Monto correcto
+= Valor correto
+Qué se regala
+= O que é dado de presente
+Condición
+= Condição
+Equipo
+= Equipe
+Invitar a un Administrador
+= Convidar um Administrador
+Enviar la invitación
+= Enviar o convite
+Rol
+= Papel
+Quitarle el acceso
+= Tirar o acesso
+Invitación pendiente
+= Convite pendente
+Claves
+= Chaves
+No tiene ninguna.
+= Não tem nenhuma.
+Empieza con
+= Começa com
+Puede
+= Pode
+Último uso
+= Último uso
+Leer y cambiar
+= Ler e mudar
+Sólo leer
+= Só ler
+Sin vencimiento
+= Sem vencimento
+Venció el {day}
+= Venceu em {day}
+Nunca
+= Nunca
+Dejarla en sólo lectura
+= Deixar somente leitura
+Dejar que cambie cosas
+= Deixar que mude coisas
+Eliminar
+= Excluir
+Guardarlo
+= Salvar
+Hasta cuándo vale la clave {name}
+= Até quando vale a chave {name}
+Vacío, no vence
+= Vazio, não vence
+Responsable inscripto
+= Responsable inscripto (inscrito no IVA)
+Monotributo
+= Monotributo
+Exento
+= Isento
+No alcanzado
+= Não sujeito ao IVA
+
+# portal/Entering
+Merienda para dos
+= Café da tarde para dois
+Contraseña
+= Senha
+Leerlos
+= Ler
+Vendés en {currency}
+= Você vende em {currency}
+Ninguno se llama así
+= Nenhum se chama assim
+Latinoamérica
+= América Latina
+Otros países
+= Outros países
+Entrá a tu comercio
+= Entre no seu comércio
+Entrar
+= Entrar
+¿Todavía no vendés acá?
+= Ainda não vende aqui?
+Registrate
+= Cadastre-se
+Sumate a {name}
+= Entre em {name}
+Hola, {name}.
+= Olá, {name}.
+Vas a llevar la plataforma.
+= Você vai cuidar da plataforma.
+Entrás como {role}.
+= Você entra como {role}.
+Ya tenés cuenta: escribí la contraseña que usás.
+= Você já tem conta: escreva a senha que usa.
+Elegí una contraseña para entrar.
+= Escolha uma senha para entrar.
+Al menos 8 caracteres, con un número
+= Pelo menos 8 caracteres, com um número
+Acepto los Términos y Condiciones en nombre de {name}
+= Aceito os Termos e Condições em nome de {name}
+Esta invitación ya no vale
+= Este convite já não vale
+Puede que ya la hayas usado, o que te hayan mandado otra después. Pedí que te la manden de nuevo, o entrá si ya tenés cuenta.
+= Talvez você já tenha usado, ou tenham mandado outro depois. Peça que mandem de novo, ou entre se já tem conta.
+Sumate al equipo
+= Entrar na equipe
+Cargando…
+= Carregando…
+Vendé gift cards, vouchers y descuentos
+= Venda gift cards, vouchers e descontos
+¿Qué querés vender?
+= O que você quer vender?
+Descuentos: un beneficio, sin plata de por medio
+= Descontos: um benefício, sem dinheiro no meio
+Gift cards: saldo para usar en tu local
+= Gift cards: saldo para usar no seu local
+Vouchers: un producto o servicio ya pago
+= Vouchers: um produto ou serviço já pago
+Nombre comercial
+= Nome comercial
+Como te conocen tus clientes: por ejemplo, Café del Sur
+= Como seus clientes conhecem você: por exemplo, Café do Sul
+Buscar país
+= Buscar país
+Parte del nombre, como fran
+= Parte do nome, como fran
+La de tu comercio. Después no se cambia desde el portal
+= O do seu comércio. Depois não muda pelo portal
+Condición frente al IVA
+= Condição perante o IVA
+La de tu constancia de ARCA (ex AFIP)
+= A do seu comprovante da ARCA (ex-AFIP)
+Elegí una
+= Escolha uma
+Nombre y apellido
+= Nome e sobrenome
+De quien maneja la cuenta
+= De quem cuida da conta
+Va a ser tu usuario para entrar
+= Vai ser seu usuário para entrar
+Tu celular
+= Seu celular
+Código de quien te invitó
+= Código de quem convidou você
+Te invitó {name}
+= {name} convidou você
+No lo encontramos: revisalo, o seguí igual
+= Não encontramos: confira, ou continue mesmo assim
+¿Cómo conociste {brand}?
+= Como você conheceu {brand}?
+Por redes sociales
+= Pelas redes sociais
+Me contactaron
+= Entraram em contato comigo
+Por otro comercio
+= Por outro comércio
+Por un buscador
+= Por um buscador
+En un evento
+= Em um evento
+Otro
+= Outro
+Acepto los Términos y Condiciones
+= Aceito os Termos e Condições
+Crear cuenta
+= Criar conta
+¿Ya tenés cuenta?
+= Já tem conta?
+Entrá
+= Entre
+
+# portal/Goods
+Desmarcamos {branches}, y elegimos las de los otros países
+= Desmarcamos {branches}, e escolhemos as dos outros países
+Desmarcamos {branches}
+= Desmarcamos {branches}
+Es un número entero de 1 a 100
+= É um número inteiro de 1 a 100
+No tenés sucursales en esos países: sumá el país que sacaste, o cargá antes una sucursal allá
+= Você não tem filiais nesses países: volte a incluir o país que tirou, ou cadastre antes uma filial lá
+Escribí un monto, como 1.500
+= Escreva um valor, como 1.500
+¿Qué vas a vender?
+= O que você vai vender?
+Un beneficio, sin plata de por medio
+= Um benefício, sem dinheiro no meio
+Saldo para gastar
+= Saldo para gastar
+Un producto o servicio ya pago
+= Um produto ou serviço já pago
+Con el producto activo lo cambiamos nosotros: escribinos
+= Com o produto ativo nós mudamos: escreva para nós
+Corto y claro, qué ofrecés: tu comercio ya se ve al lado. Por ejemplo, {example}
+= Curto e claro, o que você oferece: seu comércio já aparece ao lado. Por exemplo, {example}
+Cómo funciona: sobre qué productos o servicios vale
+= Como funciona: para quais produtos ou serviços vale
+Con el producto activo no se cambia. Si quedó mal cargado y todavía no vendió, escribinos.
+= Com o produto ativo não muda. Se foi cadastrado errado e ainda não vendeu, escreva para nós.
+¿Cómo se usa el saldo?
+= Como se usa o saldo?
+En varias compras
+= Em várias compras
+Hasta que se termina
+= Até acabar
+De una sola vez
+= De uma só vez
+Si queda saldo, se pierde
+= Se sobrar saldo, ele se perde
+¿Dónde se usa?
+= Onde é usado?
+En estos países
+= Nestes países
+En cualquier país (internacional)
+= Em qualquer país (internacional)
+Para lo que se usa online desde cualquier lugar, como una app o un curso
+= Para o que se usa online de qualquer lugar, como um app ou um curso
+Para sumar otro, agregalo en Perfil del comercio, en dónde ofrecés tus productos
+= Para somar outro, adicione em Perfil do comércio, em onde você oferece seus produtos
+Con el producto activo no se cambia
+= Com o produto ativo não muda
+Queda fija desde el primer lote
+= Fica fixa desde o primeiro lote
+La de los montos del producto, sus códigos y su liquidación
+= A dos valores do produto, seus códigos e seu repasse
+La moneda no es la de ninguno de esos países ({currencies}). Si es a propósito, seguí.
+= A moeda não é a de nenhum desses países ({currencies}). Se é de propósito, continue.
+Sin elegir ninguna, vale en todas
+= Sem escolher nenhuma, vale em todas
+Está en {country}
+= Fica em {country}
+«Todas» incluye las que tenés en otros países: {branches}
+= «Todas» inclui as que você tem em outros países: {branches}
+«Gift card $ 10.000»
+= «Gift card $ 10.000»
+«Masaje de 60 minutos»
+= «Massagem de 60 minutos»
+«-20% en cortes y color»
+= «-20% em cortes e coloração»
+¿Cuánto vale?
+= Quanto vale?
+Un monto fijo
+= Um valor fixo
+Un rango
+= Uma faixa
+Lo que elija quien compra, entre un mínimo y un máximo
+= O que quem compra escolher, entre um mínimo e um máximo
+¿Qué descuento das?
+= Que desconto você dá?
+Porcentaje
+= Porcentagem
+Monto fijo
+= Valor fixo
+Regalo
+= Presente
+También el 2x1 y la segunda unidad gratis
+= Também o 2 por 1 e a segunda unidade grátis
+Mínimo
+= Mínimo
+Máximo
+= Máximo
+Un número entero de 1 a 100
+= Um número inteiro de 1 a 100
+Opcional. Por ejemplo, sólo los martes
+= Opcional. Por exemplo, só às terças
+Monto a descontar
+= Valor do desconto
+Opcional. Por ejemplo, en el local de Palermo
+= Opcional. Por exemplo, no local de Palermo
+¿Qué se regala?
+= O que é dado de presente?
+Por ejemplo, la segunda unidad
+= Por exemplo, a segunda unidade
+Opcional. Por ejemplo, con la compra de una
+= Opcional. Por exemplo, na compra de uma
+Se va a leer: «{offer}»
+= Vai aparecer: «{offer}»
+Precio de referencia
+= Preço de referência
+Cuánto vale lo que ofrecés. Si es una promoción sin precio, cargala como descuento
+= Quanto vale o que você oferece. Se é uma promoção sem preço, cadastre como desconto
+No puede pedir los datos de quien usa el código: tiene códigos que se canjean en tu sistema, donde nadie los verifica.
+= Não pode pedir os dados de quem usa o código: tem códigos que são resgatados no seu sistema, onde ninguém os verifica.
+Pedir los datos de quien usa el código: se verifica el documento al canjear
+= Pedir os dados de quem usa o código: o documento é verificado no resgate
+¿Qué documento se acepta?
+= Qual documento é aceito?
+Cédula
+= Cédula
+Pasaporte
+= Passaporte
+País del documento
+= País do documento
+Pedir también nombre y apellido
+= Pedir também nome e sobrenome
+
+# portal/Help
+Está vencido
+= Está vencido
+Pasó su fecha y no se puede canjear en el portal. Si querés hacer una excepción, es una decisión de tu comercio, por fuera del portal: hablá con un encargado.
+= Passou da data e não pode ser resgatado no portal. Se você quer abrir uma exceção, é uma decisão do seu comércio, fora do portal: fale com um gerente.
+Ya se usó
+= Já foi usado
+Buscalo en los canjes: ahí ves cuándo y en qué sucursal se usó.
+= Busque nos resgates: ali você vê quando e em qual filial foi usado.
+Es de otro comercio
+= É de outro comércio
+Pedile al cliente que revise de qué comercio es su gift card o voucher.
+= Peça ao cliente que confira de qual comércio é o gift card ou voucher.
+No existe
+= Não existe
+Revisalo letra por letra. Las confusiones más comunes son la O con el 0, y la I con el 1. Si sigue sin aparecer, pedile al cliente el mail o el mensaje donde lo recibió.
+= Confira letra por letra. As confusões mais comuns são o O com o 0, e o I com o 1. Se continuar sem aparecer, peça ao cliente o e-mail ou a mensagem onde recebeu.
+Es de otro comercio tuyo
+= É de outro comércio seu
+Este código es de otro comercio en el que tenés acceso.
+= Este código é de outro comércio em que você tem acesso.
+Cambiá de comercio en el menú, y validá el código de nuevo.
+= Troque de comércio no menu, e valide o código de novo.
+Nadie lo compró
+= Ninguém comprou
+Pasa, por ejemplo, con un código de una planilla descargada. No lo canjees: no es una venta y no se cobra.
+= Acontece, por exemplo, com um código de uma planilha baixada. Não resgate: não é uma venda e não é pago.
+Es de un lote que se canjea en tu caja o tu tienda online.
+= É de um lote resgatado no seu caixa ou na sua loja online.
+Es un código para todos
+= É um código para todos
+Es el código de una promo que reciben todos tus clientes por igual: aplicalo en tu caja o tu tienda online.
+= É o código de uma promoção que todos os seus clientes recebem igual: aplique no seu caixa ou na sua loja online.
+No vale en esta sucursal
+= Não vale nesta filial
+Revisá que hayas elegido bien tu sucursal. Si es la correcta, el código no vale en este local.
+= Confira se você escolheu a filial certa. Se for a correta, o código não vale neste local.
+Falta elegir la sucursal
+= Falta escolher a filial
+Elegí tu sucursal arriba del código.
+= Escolha sua filial acima do código.
+No podés canjear en esa sucursal
+= Você não pode resgatar nessa filial
+Pedile al Administrador que te la sume.
+= Peça ao Administrador que inclua para você.
+El monto supera el saldo
+= O valor passa do saldo
+El monto supera el saldo que le queda a la gift card.
+= O valor passa do saldo que resta no gift card.
+Se usó una parte en otra caja y no se cobró nada. Tocá «Validar de nuevo», mirá el saldo que le queda y escribí un monto que entre.
+= Uma parte foi usada em outro caixa e nada foi cobrado. Toque em «Validar de novo», veja o saldo que resta e escreva um valor que caiba.
+Se usa de una sola vez
+= É usado de uma só vez
+No se cobró nada. Si tu cliente la usa, volvé a tocar «Canjear»: se cobra todo el saldo.
+= Nada foi cobrado. Se seu cliente usar, toque de novo em «Resgatar»: todo o saldo é cobrado.
+Faltan los datos
+= Faltam os dados
+Pasa, por ejemplo, con un código que le regalaron. Pedile que entre donde lo recibió, complete sus datos y vuelva.
+= Acontece, por exemplo, com um código que a pessoa ganhou. Peça que entre onde recebeu, preencha seus dados e volte.
+Los datos ya se borraron
+= Os dados já foram apagados
+Los datos de las personas se borran 30 días después de que el código se usa o vence. Es lo mismo que si faltaran.
+= Os dados das pessoas são apagados 30 dias depois que o código é usado ou vence. É o mesmo que se faltassem.
+El documento no coincide
+= O documento não confere
+No coincide. Quedan 4 intentos antes de que se bloquee la verificación.
+= Não confere. Restam 4 tentativas antes de bloquear a verificação.
+Revisá el número con la persona: puede ser un dígito mal tipeado. Si sigue sin coincidir, no canjees el código.
+= Confira o número com a pessoa: pode ser um dígito mal digitado. Se continuar sem conferir, não resgate o código.
+La verificación está bloqueada
+= A verificação está bloqueada
+La verificación de este código queda bloqueada.
+= A verificação deste código fica bloqueada.
+Hubo 5 intentos seguidos que no coincidieron. No se puede canjear hasta la hora que dice el portal. Si la persona insiste en que es su código, que hable con un encargado.
+= Foram 5 tentativas seguidas que não conferiram. Não pode ser resgatado até a hora que o portal diz. Se a pessoa insistir que o código é dela, que fale com um gerente.
+La verificación venció
+= A verificação venceu
+Vale por 15 minutos y para un solo canje. No se cobró nada: escribí de nuevo el documento, verificalo y confirmá.
+= Vale por 15 minutos e para um só resgate. Nada foi cobrado: escreva o documento de novo, verifique e confirme.
+Falló al confirmar
+= Falhou ao confirmar
+No pudimos confirmar el canje. Probá nuevamente.
+= Não conseguimos confirmar o resgate. Tente de novo.
+Mirá primero los canjes. Si aparece ahí, ya se confirmó. Si no, esperá unos segundos y probá de nuevo: ningún código se canjea dos veces.
+= Olhe primeiro os resgates. Se aparecer ali, já foi confirmado. Se não, espere uns segundos e tente de novo: nenhum código é resgatado duas vezes.
+Si el código no pasa
+= Se o código não passa
+Revisá que esté bien escrito, y fijate la sucursal elegida, arriba del código. Después, buscá el mensaje que te apareció.
+= Confira se está bem escrito, e veja a filial escolhida, acima do código. Depois, busque a mensagem que apareceu.
+Si nada de esto funciona
+= Se nada disso funcionar
+Anotá el código y el mensaje exacto, y escribinos a
+= Anote o código e a mensagem exata, e escreva para
+
+# portal/Home
+Tu mail está confirmado
+= Seu e-mail está confirmado
+No pudimos copiarlo: seleccionalo y copialo a mano
+= Não conseguimos copiar: selecione e copie à mão
+Copiado
+= Copiado
+Hola, {name}
+= Olá, {name}
+Ver tus productos
+= Ver seus produtos
+¿Te traen un código?
+= Trouxeram um código?
+Validar
+= Validar
+Vendido este mes
+= Vendido este mês
+{n:1 venta|{n} ventas}
+= {n:1 venda|{n} vendas}
+Entregados este mes
+= Entregues este mês
+{n:código|códigos}
+= {n:código|códigos}
+Canjes del mes
+= Resgates do mês
+Hoy, {n}
+= Hoje, {n}
+Productos activos
+= Produtos ativos
+De lo vendido, {sum} todavía no tienen comisión ni neto: se calculan cuando confirmemos tu acuerdo comercial.
+= Do vendido, {sum} ainda não têm comissão nem líquido: são calculados quando confirmarmos seu acordo comercial.
+Últimos canjes
+= Últimos resgates
+Acá van a aparecer los códigos que canjees.
+= Aqui vão aparecer os códigos que você resgatar.
+Usó
+= Usou
+Hoy
+= Hoje
+{n:canje|canjes}
+= {n:resgate|resgates}
+Primeros pasos
+= Primeiros passos
+Cómo se hace
+= Como fazer
+Seguir el alta
+= Continuar o cadastro
+Confirmá tu mail
+= Confirme seu e-mail
+Confirmar
+= Confirmar
+Lo confirma un Administrador, con el código que le mandamos.
+= Um Administrador confirma, com o código que mandamos.
+Completá el perfil del comercio
+= Complete o perfil do comércio
+Falta: {what}.
+= Falta: {what}.
+Completar perfil
+= Completar perfil
+Creá tu primera gift card
+= Crie seu primeiro gift card
+Creá tu primer voucher
+= Crie seu primeiro voucher
+Creá tu primer descuento
+= Crie seu primeiro desconto
+Creá tu primer producto
+= Crie seu primeiro produto
+Quedó a medias, en el paso {step}.
+= Ficou pela metade, no passo {step}.
+Qué es, cuánto vale y sus códigos.
+= O que é, quanto vale e seus códigos.
+Crear
+= Criar
+Mandá tu publicación a revisión
+= Mande sua publicação para revisão
+Es lo que la gente ve en el canal.
+= É o que as pessoas veem no canal.
+Tu cuenta todavía no está aprobada: podés armarla igual, y mandarla cuando lo esté.
+= Sua conta ainda não está aprovada: você pode montar mesmo assim, e mandar quando estiver.
+Ir a la publicación
+= Ir para a publicação
+Armar la publicación
+= Montar a publicação
+Revisamos tu publicación
+= Revisamos sua publicação
+No tenés que hacer nada: te avisamos por mail.
+= Você não precisa fazer nada: avisamos por e-mail.
+¡A vender!
+= Hora de vender!
+Con la publicación aprobada, tus productos están a la venta.
+= Com a publicação aprovada, seus produtos estão à venda.
+Estamos revisando tu cuenta: una persona la mira, y te avisamos por mail.
+= Estamos revisando sua conta: uma pessoa olha, e avisamos por e-mail.
+Confirmá tu mail para terminar
+= Confirme seu e-mail para terminar
+Completá tu perfil para empezar a vender
+= Complete seu perfil para começar a vender
+Estamos revisando tu cuenta.
+= Estamos revisando sua conta.
+Una persona la mira, y te avisamos por mail.
+= Uma pessoa olha, e avisamos por e-mail.
+Completá tu condición frente al IVA.
+= Complete sua condição perante o IVA.
+Con ella sabemos si la comisión va con IVA o sin IVA.
+= Com ela sabemos se a comissão vai com IVA ou sem IVA.
+Completarla
+= Completar
+{n:1 sucursal no tiene|{n} sucursales no tienen} su lugar en el mapa.
+= {n:1 filial não tem|{n} filiais não têm} seu lugar no mapa.
+Marcarlo
+= Marcar
+Sumá a tu equipo
+= Inclua sua equipe
+Quien atiende puede canjear con su propio usuario, sin ver montos.
+= Quem atende pode resgatar com seu próprio usuário, sem ver valores.
+Ir a Equipo
+= Ir para Equipe
+Ahora no
+= Agora não
+
+# portal/Inviting
+Invitá a otro comercio
+= Convide outro comércio
+¿Conocés otro comercio que podría vender acá? Pasale tu link para que se registre.
+= Conhece outro comércio que poderia vender aqui? Mande seu link para que se cadastre.
+Copiar
+= Copiar
+Mandar por WhatsApp
+= Mandar por WhatsApp
+Mandar por mail
+= Mandar por e-mail
+Sumaste {n:1 comercio|{n} comercios} con tu link.
+= Você trouxe {n:1 comércio|{n} comércios} com seu link.
+Te invito a vender tus gift cards, vouchers y descuentos. Registrate con este link: {url}
+= Convido você a vender seus gift cards, vouchers e descontos. Cadastre-se com este link: {url}
+
+# portal/Look
+No hay conexión con el servidor
+= Sem conexão com o servidor
+Tu sesión terminó: volvé a entrar
+= Sua sessão terminou: entre de novo
+Tu rol no puede hacer eso
+= Seu papel não pode fazer isso
+El servidor no pudo responder ({n})
+= O servidor não conseguiu responder ({n})
+Esta página quedó vieja: volvé a cargarla
+= Esta página ficou antiga: carregue de novo
+Si está bien así, volvé a tocar «{button}».
+= Se está certo assim, toque de novo em «{button}».
+Un momento…
+= Um momento…
+Anteriores
+= Anteriores
+{first} a {last} de {n}
+= {first} a {last} de {n}
+Siguientes
+= Seguintes
+{documents}, de {country}
+= {documents}, de {country}
+cédula
+= cédula
+pasaporte
+= passaporte
+{a} o {b}
+= {a} ou {b}
+{a}, {b} o {c}
+= {a}, {b} ou {c}
+
+# portal/Lots
+Elegí la planilla con tus códigos
+= Escolha a planilha com seus códigos
+Lote cargado
+= Lote criado
+Estamos cargando tus códigos
+= Estamos carregando seus códigos
+Listo: el lote cambió
+= Pronto: o lote mudou
+Se está descargando la planilla
+= A planilha está sendo baixada
+Escribí cuántos días
+= Escreva quantos dias
+Elegí la fecha
+= Escolha a data
+Elegí cuándo vencen
+= Escolha quando vencem
+Escribí el monto total
+= Escreva o valor total
+Elegí dónde se canjean
+= Escolha onde são resgatados
+Escribí cuántos códigos
+= Escreva quantos códigos
+¿Cuándo vencen?
+= Quando vencem?
+Como están
+= Como estão
+Días desde la venta
+= Dias desde a venda
+Se cuentan desde que tu cliente compra
+= São contados desde que seu cliente compra
+Fecha fija
+= Data fixa
+Todos vencen ese día
+= Todos vencem nesse dia
+Días
+= Dias
+Vencen el
+= Vencem em
+Hasta las 23:59 de ese día.
+= Até as 23:59 desse dia.
+Mientras {code} esté a la venta, el producto no suma otros lotes. Para pasar a otro código, esperá a que se agote o venza, o acortá su venta.
+= Enquanto {code} estiver à venda, o produto não aceita outros lotes. Para passar a outro código, espere que esgote ou vença, ou encurte a venda.
+¿Cómo son los códigos?
+= Como são os códigos?
+Un código por persona
+= Um código por pessoa
+Cada uno se usa una vez
+= Cada um é usado uma vez
+El mismo, como PROMO20, para cada cliente
+= O mesmo, como PROMO20, para cada cliente
+¿Hasta cuándo se vende?
+= Até quando é vendido?
+Opcional: sin fecha, hasta que se agota.
+= Opcional: sem data, até esgotar.
+¿Crea cupones en tu tienda?
+= Cria cupons na sua loja?
+Elegir otra planilla
+= Escolher outra planilha
+Revisar la planilla
+= Conferir a planilha
+Cargar {n:1 código|{n} códigos}
+= Carregar {n:1 código|{n} códigos}
+Tiene códigos que se canjean en el portal todavía en juego: para un código para todos, usá otro producto.
+= Ainda tem códigos em jogo que são resgatados no portal: para um código para todos, use outro produto.
+Pide los datos de quien usa el código, así que cada código es de una persona.
+= Pede os dados de quem usa o código, então cada código é de uma pessoa.
+Tiene lotes de un código por persona a la venta: para un código para todos, usá otro producto o esperá a que se agoten.
+= Tem lotes de um código por pessoa à venda: para um código para todos, use outro produto ou espere que esgotem.
+Pide los datos de quien usa el código: se canjea siempre en el portal.
+= Pede os dados de quem usa o código: é sempre resgatado no portal.
+Es donde se canjean los códigos que ya tiene en juego. Para el otro lugar, usá otro producto.
+= É onde são resgatados os códigos que já tem em jogo. Para o outro lugar, use outro produto.
+¿Quién crea los códigos?
+= Quem cria os códigos?
+Los creamos nosotros
+= Nós criamos
+Uno distinto para cada venta
+= Um diferente para cada venda
+Ya tengo mis códigos
+= Já tenho meus códigos
+Los subís en una planilla
+= Você envia em uma planilha
+Tus propios códigos se canjean siempre en tu sistema, y este producto se canjea en el portal.
+= Seus próprios códigos são sempre resgatados no seu sistema, e este produto é resgatado no portal.
+¿Dónde se canjean?
+= Onde são resgatados?
+Quien atiende los valida acá, en Canjear
+= Quem atende valida aqui, em Resgatar
+Tu caja o tu tienda online: descargás la planilla y los cargás ahí
+= Seu caixa ou sua loja online: você baixa a planilha e carrega lá
+Tipo de lote
+= Tipo de lote
+Por cantidad
+= Por quantidade
+Un número fijo de códigos
+= Um número fixo de códigos
+Por monto total
+= Por valor total
+Un tope en plata que se va gastando
+= Um limite em dinheiro que vai sendo gasto
+Monto total
+= Valor total
+En {currency}
+= Em {currency}
+¿Cuántos códigos?
+= Quantos códigos?
+Hasta 10.000 por lote
+= Até 10.000 por lote
+Tus códigos
+= Seus códigos
+Una planilla de Excel o un CSV con una columna Código, uno por fila: hasta 50.000. Se canjean en tu sistema.
+= Uma planilha de Excel ou um CSV com uma coluna Código, um por linha: até 50.000. São resgatados no seu sistema.
+Descargar planilla de ejemplo
+= Baixar planilha de exemplo
+Elegir la planilla
+= Escolher a planilha
+¿Dónde lo usa tu cliente?
+= Onde seu cliente usa?
+En mi local
+= No meu local
+Online
+= Online
+Dirección de tu tienda
+= Endereço da sua loja
+Con https://
+= Com https://
+Uno por persona
+= Um por pessoa
+Uno para todos
+= Um para todos
+¿Cómo validás cada código?
+= Como você valida cada código?
+En este portal
+= Neste portal
+Quien atiende lo escribe en Canjear
+= Quem atende escreve em Resgatar
+En tu caja
+= No seu caixa
+Descargás la planilla y los cargás ahí
+= Você baixa a planilha e carrega lá
+Los creamos nosotros, y descargás la planilla para cargarlos en tu tienda.
+= Nós criamos, e você baixa a planilha para carregar na sua loja.
+Más opciones
+= Mais opções
+El código
+= O código
+De 4 a 32 letras sin tilde y números. Se guarda en mayúsculas
+= De 4 a 32 letras sem acento e números. É salvo em maiúsculas
+¿Cuántas veces se puede usar?
+= Quantas vezes pode ser usado?
+Hasta un tope
+= Até um limite
+Después deja de ofrecerse
+= Depois deixa de ser oferecido
+Hasta que vence
+= Até vencer
+Tope
+= Limite
+Se canjea en tu sistema: en tu caja o tu tienda. Cualquiera que vea el código lo puede usar.
+= É resgatado no seu sistema: no seu caixa ou na sua loja. Qualquer pessoa que veja o código pode usar.
+Se canjean en el portal
+= Resgatados no portal
+Se canjean en tu sistema
+= Resgatados no seu sistema
+Según tu tienda
+= Conforme sua loja
+Sí
+= Sim
+No
+= Não
+Vista previa
+= Prévia
+{n:1 código listo|{n} códigos listos} para cargar
+= {n:1 código pronto|{n} códigos prontos} para carregar
+Usamos la columna {column}. Las demás no se cargan.
+= Usamos a coluna {column}. As outras não são carregadas.
+Se cargan así:
+= São carregados assim:
+{n:1 código tiene guiones: se carga igual, pero no se puede crear como cupón en tu tienda|{n} códigos tienen guiones: se cargan igual, pero no se pueden crear como cupón en tu tienda}.
+= {n:1 código tem hífens: é carregado igual, mas não pode ser criado como cupom na sua loja|{n} códigos têm hífens: são carregados igual, mas não podem ser criados como cupom na sua loja}.
+{n:1 código no se va a cargar|{n} códigos no se van a cargar}
+= {n:1 código não vai ser carregado|{n} códigos não vão ser carregados}
+Fila {row}:
+= Linha {row}:
+Muy corto
+= Muito curto
+Muy largo
+= Muito longo
+Tiene espacios u otros signos
+= Tem espaços ou outros sinais
+Repetido en la planilla
+= Repetido na planilha
+Ya está en uso
+= Já está em uso
+No pudimos terminar de cargar {name}. Probá de nuevo; si sigue pasando, escribinos.
+= Não conseguimos terminar de carregar {name}. Tente de novo; se continuar acontecendo, escreva para nós.
+{name}: {n:1 código cargado|{n} códigos cargados}, y {left:1 salteado porque ya está en uso|{left} salteados porque ya están en uso}.
+= {name}: {n:1 código carregado|{n} códigos carregados}, e {left:1 pulado porque já está em uso|{left} pulados porque já estão em uso}.
+{name}: {n:1 código cargado|{n} códigos cargados}.
+= {name}: {n:1 código carregado|{n} códigos carregados}.
+Cargando {name}: {n} de {total}. Podés cerrar la página: el lote empieza a venderse cuando termina.
+= Carregando {name}: {n} de {total}. Você pode fechar a página: o lote começa a ser vendido quando terminar.
+Códigos cargados
+= Códigos carregados
+Estamos preparando la planilla. Si está en unos segundos, se descarga sola.
+= Estamos preparando a planilha. Se ficar pronta em alguns segundos, é baixada sozinha.
+La planilla está tardando. Te llega por email cuando esté lista, y queda en Exportaciones.
+= A planilha está demorando. Chega por e-mail quando estiver pronta, e fica em Exportações.
+Ir a Exportaciones
+= Ir para Exportações
+Lote {n}
+= Lote {n}
+Cargado el {day}
+= Criado em {day}
+Son
+= São
+{sum} en total
+= {sum} no total
+{code}, un código para todos, hasta {n:1 vez|{n} veces}
+= {code}, um código para todos, até {n:1 vez|{n} vezes}
+{code}, un código para todos, sin límite
+= {code}, um código para todos, sem limite
+{n:1 código tuyo|{n} códigos tuyos}
+= {n:1 código seu|{n} códigos seus}
+Lo sacaron
+= Foi pego
+{n:1 vez|{n} veces}
+= {n:1 vez|{n} vezes}
+{sold}, y {n:1 canjeado|{n} canjeados}
+= {sold}, e {n:1 resgatado|{n} resgatados}
+Dónde
+= Onde
+Reemplaza a
+= Substitui
+Sigue en
+= Continua em
+Ver el lote nuevo
+= Ver o lote novo
+Descargado
+= Baixado
+Anular lote
+= Anular lote
+Ya vendió: lo vendido es de tus clientes
+= Já vendeu: o vendido é dos seus clientes
+Descargar los códigos
+= Baixar os códigos
+Crea cupones en tu tienda:
+= Cria cupons na sua loja:
+Crea cupones en tu tienda
+= Cria cupons na sua loja
+Descargar
+= Baixar
+Crear y descargar
+= Criar e baixar
+Extender la vigencia
+= Estender a validade
+Ponerle vencimiento
+= Colocar vencimento
+Acortar la venta
+= Encurtar a venda
+Reemplazar lo no vendido
+= Substituir o não vendido
+Esto es lo que va a cambiar:
+= Isto é o que vai mudar:
+Ya actualicé la vigencia en mi sistema
+= Já atualizei a validade no meu sistema
+Opcional: te sirve para acordarte después
+= Opcional: ajuda a lembrar depois
+Revisar el cambio
+= Conferir a mudança
+Extender
+= Estender
+Reemplazar
+= Substituir
+Vacío queda como está.
+= Vazio, fica como está.
+También los códigos que ya vendiste y no se usaron
+= Também os códigos que você já vendeu e não foram usados
+Es el mismo código para quienes ya lo tienen: cambia para todos.
+= É o mesmo código para quem já tem: muda para todos.
+Vale para lo que todavía no se vendió. Lo vendido queda sin vencimiento.
+= Vale para o que ainda não foi vendido. O vendido fica sem vencimento.
+Lo que no se vendió pasa a un lote nuevo, con estas reglas. Lo vendido no se toca, y no se puede deshacer.
+= O que não foi vendido passa a um lote novo, com estas regras. No vendido não se mexe, e não dá para desfazer.
+Vacío es sin fecha.
+= Vazio, fica sem data.
+No se puede deshacer: para volver atrás, cargá un lote nuevo.
+= Não dá para desfazer: para voltar atrás, crie um lote novo.
+
+# portal/Market
+Quedó en tu compra
+= Está na sua compra
+No pudimos saber dónde estás.
+= Não conseguimos saber onde você está.
+Datos guardados
+= Dados salvos
+De 1 a 20
+= De 1 a 20
+{brand} para todos
+= {brand} para todos
+Beneficios
+= Benefícios
+Tu compra ({n})
+= Sua compra ({n})
+Mis compras
+= Minhas compras
+Tu compra
+= Sua compra
+Todos los beneficios
+= Todos os benefícios
+Ese beneficio ya no está
+= Esse benefício já não existe
+Ver los beneficios
+= Ver os benefícios
+Para regalar, o para vos
+= Para presentear, ou para você
+Todavía no hay nada publicado.
+= Ainda não há nada publicado.
+Un comercio, un café, un masaje
+= Um comércio, um café, uma massagem
+Cerca de mí
+= Perto de mim
+No encontramos nada con eso.
+= Não encontramos nada com isso.
+Buscando dónde estás…
+= Buscando onde você está…
+No hay nada a menos de 50 km.
+= Não há nada a menos de 50 km.
+Lo que compres queda acá, con su código.
+= O que você comprar fica aqui, com seu código.
+Guardar mis datos
+= Salvar meus dados
+Para ver el código faltan los datos de quien lo va a usar.
+= Para ver o código faltam os dados de quem vai usar.
+Completarlos
+= Preencher
+Condiciones de uso
+= Condições de uso
+Número de documento
+= Número do documento
+{document}. Es el que te van a pedir en el local
+= {document}. É o que vão pedir no local
+Como está en el documento
+= Como está no documento
+Tu nombre
+= Seu nome
+Es una tienda de prueba: no se cobra nada
+= É uma loja de teste: nada é cobrado
+Quien lo use va a mostrar su documento en el local. Podés completarlo ahora, o antes de ver el código.
+= Quem usar vai mostrar o documento no local. Você pode preencher agora, ou antes de ver o código.
+Listo, es tuyo. Para ver el código faltan los datos de quien lo va a usar.
+= Pronto, é seu. Para ver o código faltam os dados de quem vai usar.
+Listo, es tuyo. El código es
+= Pronto, é seu. O código é
+Listo, es tuyo. Son {n} códigos, y están en tus compras.
+= Pronto, é seu. São {n} códigos, e estão nas suas compras.
+Ver mis compras
+= Ver minhas compras
+Pedir el código
+= Pedir o código
+Comprar
+= Comprar
+Seguir mirando
+= Continuar olhando
+Comprar por {sum}
+= Comprar por {sum}
+De cuánto
+= De quanto
+Cuántos
+= Quantos
+Sumar a tu compra
+= Adicionar à sua compra
+Todavía no sumaste nada.
+= Você ainda não adicionou nada.
+Uno menos de {name}
+= Um a menos de {name}
+Uno más de {name}
+= Um a mais de {name}
+Pedir los códigos
+= Pedir os códigos
+
+# portal/Metrics
+Métricas
+= Métricas
+Últimos 6 meses
+= Últimos 6 meses
+Últimos 12 meses
+= Últimos 12 meses
+Este mes
+= Este mês
+Últimos 30 días
+= Últimos 30 dias
+Elegir las fechas
+= Escolher as datas
+Agrupar
+= Agrupar
+Por día
+= Por dia
+Por semana
+= Por semana
+Por mes
+= Por mês
+Volver a los últimos 6 meses
+= Voltar aos últimos 6 meses
+Del {since} al {until}, hora de {place}. La comparación es con el período anterior, del {before} al {to}.
+= De {since} a {until}, horário de {place}. A comparação é com o período anterior, de {before} a {to}.
+Por día se ven períodos de hasta 92 días: te lo mostramos por semana.
+= Por dia dá para ver períodos de até 92 dias: mostramos por semana.
+Sin ventas en el período. Probá con un período más largo, por ejemplo los últimos 12 meses.
+= Sem vendas no período. Tente um período mais longo, por exemplo os últimos 12 meses.
+Total vendido
+= Total vendido
+Total vendido en {currency}
+= Total vendido em {currency}
+Antes de la comisión
+= Antes da comissão
+De eso, {sum} todavía no tienen comisión ni neto: se calculan cuando confirmemos tu acuerdo comercial.
+= Disso, {sum} ainda não têm comissão nem líquido: são calculados quando confirmarmos seu acordo comercial.
+Ver en el gráfico
+= Ver no gráfico
+Códigos vendidos
+= Códigos vendidos
+Monto vendido en {currency}
+= Valor vendido em {currency}
+Clientes que te trajimos
+= Clientes que trouxemos para você
+No sabemos quién recibe cada código, y una persona puede tener más de uno: por eso se cuentan códigos, no personas.
+= Não sabemos quem recebe cada código, e uma pessoa pode ter mais de um: por isso contamos códigos, não pessoas.
+Empresas que compraron
+= Empresas que compraram
+Códigos ya usados
+= Códigos já usados
+Códigos con uso informado
+= Códigos com uso informado
+Quién te compró
+= Quem comprou de você
+Empresa o canal
+= Empresa ou canal
+Pagó
+= Pagou
+Canjes por sucursal
+= Resgates por filial
+Los que se hicieron en el período, sin importar cuándo se vendió el código.
+= Os que foram feitos no período, sem importar quando o código foi vendido.
+Todas las sucursales
+= Todas as filiais
+Monto canjeado en {currency}
+= Valor resgatado em {currency}
+Monto canjeado
+= Valor resgatado
+Tasa y tiempo de canje
+= Taxa e tempo de resgate
+Qué pasó hasta hoy con los códigos vendidos en el período. Lo más reciente siempre se ve más bajo: tuvo menos días para usarse.
+= O que aconteceu até hoje com os códigos vendidos no período. O mais recente sempre aparece mais baixo: teve menos dias para ser usado.
+Tasa de canje
+= Taxa de resgate
+Canjeado de lo vendido en {currency}
+= Resgatado do vendido em {currency}
+Hasta el primer canje
+= Até o primeiro resgate
+Sin canjes
+= Sem resgates
+En promedio, {days}
+= Em média, {days}
+La mitad tardó menos y la otra mitad, más
+= A metade levou menos e a outra metade, mais
+Usados del todo
+= Usados por completo
+Vencidos sin usar
+= Vencidos sem usar
+Sin códigos vendidos
+= Sem códigos vendidos
+{share}, {n} de {total}
+= {share}, {n} de {total}
+Cuánto tardan en usarse
+= Quanto demoram para ser usados
+Tasa de uso informado
+= Taxa de uso informado
+Al menos {share}
+= Pelo menos {share}
+Plata sin canjear
+= Dinheiro sem resgatar
+A hoy, sin importar el período: lo vendido que todavía no se usó.
+= Até hoje, sem importar o período: o vendido que ainda não foi usado.
+No queda plata sin canjear.
+= Não resta dinheiro sem resgatar.
+Sin canjear, en {currency}
+= Sem resgatar, em {currency}
+Vence pronto, en {currency}
+= Vence em breve, em {currency}
+{n:1 código vence|{n} códigos vencen} en 30 días
+= {n:1 código vence|{n} códigos vencem} em 30 dias
+Sin uso informado, en {currency}
+= Sem uso informado, em {currency}
+{n:1 código. No sabemos si ya se usó|{n} códigos. No sabemos si ya se usaron}
+= {n:1 código. Não sabemos se já foi usado|{n} códigos. Não sabemos se já foram usados}
+{n:1 código ya tiene|{n} códigos ya tienen} un canje parcial.
+= {n:1 código já tem|{n} códigos já têm} um resgate parcial.
+{n:1 código vendido sin precio está|{n} códigos vendidos sin precio están} sin usar, como los descuentos: no suman plata.
+= {n:1 código vendido sem preço está|{n} códigos vendidos sem preço estão} sem usar, como os descontos: não somam dinheiro.
+En tu sistema, sólo lo informado
+= No seu sistema, só o informado
+Sin comparación
+= Sem comparação
+Igual que antes
+= Igual a antes
+más de 10 veces
+= mais de 10 vezes
+Antes, {value}
+= Antes, {value}
+menos de 1 %
+= menos de 1%
+Ver como tabla
+= Ver como tabela
+ene feb mar abr may jun jul ago sep oct nov dic
+= jan fev mar abr mai jun jul ago set out nov dez
+Semana del {day}
+= Semana de {day}
+
+# portal/Office
+No pudimos copiarla: seleccionala y copiala a mano
+= Não conseguimos copiar: selecione e copie à mão
+Copiada
+= Copiada
+Sucursal eliminada
+= Filial excluída
+Ya no puede entrar al portal
+= Já não pode entrar no portal
+Tienda desconectada
+= Loja desconectada
+Clave eliminada
+= Chave excluída
+Lo estamos creando de nuevo
+= Estamos criando de novo
+Rol cambiado
+= Papel mudado
+Invitación enviada
+= Convite enviado
+Configuración
+= Configurações
+Ir a {name}
+= Ir para {name}
+Ir
+= Ir
+Perfil del comercio
+= Perfil do comércio
+Tu marca, tus datos fiscales, tus contactos y qué vendés
+= Sua marca, seus dados fiscais, seus contatos e o que você vende
+Dónde te pagamos
+= Onde pagamos você
+Tus locales, y su lugar en el mapa
+= Seus locais, e seu lugar no mapa
+Quién entra al portal, y con qué rol
+= Quem entra no portal, e com qual papel
+Integraciones
+= Integrações
+Tu tienda online
+= Sua loja online
+Desarrolladores
+= Desenvolvedores
+Las claves para tus sistemas
+= As chaves para seus sistemas
+Invitar a alguien
+= Convidar alguém
+Ahí le llega la invitación
+= O convite chega nele
+Qué va a poder hacer
+= O que vai poder fazer
+Enviar invitación
+= Enviar convite
+{name} (vos)
+= {name} (você)
+Eliminar del equipo
+= Tirar da equipe
+Reenviar invitación
+= Reenviar convite
+Cambiar el rol
+= Mudar o papel
+Editar sucursales
+= Editar filiais
+Las claves de acceso que creó también dejan de funcionar. Si tus sistemas las usan, renovalas antes, en Desarrolladores: pasan a tu nombre.
+= As chaves de acesso que criou também deixam de funcionar. Se seus sistemas as usam, renove antes, em Desenvolvedores: passam para seu nome.
+Todas
+= Todas
+Ninguna: la que tenía se eliminó
+= Nenhuma: a que tinha foi excluída
+Sucursales donde trabaja
+= Filiais onde trabalha
+Sin elegir ninguna, puede canjear en todas
+= Sem escolher nenhuma, pode resgatar em todas
+El rol de {name}
+= O papel de {name}
+{name} pasa de {before} a {after}.
+= {name} passa de {before} a {after}.
+Va a poder: {what}.
+= Vai poder: {what}.
+Si creó claves de acceso, también pasan a poder eso.
+= Se criou chaves de acesso, elas também passam a poder isso.
+El email de {name}
+= O e-mail de {name}
+Si estaba mal, corregilo antes de mandarla
+= Se estava errado, corrija antes de mandar
+Reenviar
+= Reenviar
+Crear clave
+= Criar chave
+Tu clave secreta
+= Sua chave secreta
+Copiala ahora: después de cerrar este aviso no se puede ver de nuevo. Tratala como una contraseña: no la mandes por chat.
+= Copie agora: depois de fechar este aviso não dá para ver de novo. Trate como uma senha: não mande por chat.
+Lo guardé
+= Já guardei
+Con una clave, tu caja, tu tienda o tu programa se conectan sin que nadie inicie sesión, y pueden lo mismo que tu rol de hoy.
+= Com uma chave, seu caixa, sua loja ou seu programa se conectam sem ninguém entrar, e podem o mesmo que seu papel de hoje.
+Tu comercio ya no tiene habilitadas las claves: podés ver y eliminar las que quedan, pero no crear ni renovar. Si las necesitás, escribinos.
+= Seu comércio já não tem as chaves habilitadas: você pode ver e excluir as que restam, mas não criar nem renovar. Se precisar delas, escreva para nós.
+Qué sistema la usa, como Caja del local Centro. Una distinta para cada uno
+= Qual sistema usa, como Caixa do local Centro. Uma diferente para cada um
+Prefijo
+= Prefixo
+Creada
+= Criada
+No funciona: quien la creó ya no tiene acceso
+= Não funciona: quem criou já não tem acesso
+Eliminarla
+= Excluir
+La clave actual deja de funcionar en este momento, y la nueva queda a tu nombre.
+= A chave atual deixa de funcionar neste momento, e a nova fica no seu nome.
+Renovar
+= Renovar
+Probala
+= Teste
+Si responde tus sucursales, anda.
+= Se responder com suas filiais, funciona.
+Todo lo que se puede pedir, con ejemplos para copiar
+= Tudo o que dá para pedir, com exemplos para copiar
+Tienda
+= Loja
+Conectada
+= Conectada
+Lotes que crean cupones
+= Lotes que criam cupons
+Qué lotes crean cupones
+= Quais lotes criam cupons
+Todos los que se canjean en mi sistema
+= Todos os que são resgatados no meu sistema
+Los nuevos entran solos; podés dejar afuera los que quieras
+= Os novos entram sozinhos; você pode deixar de fora os que quiser
+Sólo los que marque
+= Só os que eu marcar
+Lo elegís en cada lote
+= Você escolhe em cada lote
+Cupones
+= Cupons
+Cuando se venda un código de esos lotes, su cupón aparece acá.
+= Quando um código desses lotes for vendido, seu cupom aparece aqui.
+Qué pasó
+= O que aconteceu
+Reintentar
+= Tentar de novo
+Los códigos que se vendan desde ahora no van a crear cupones. Los que ya están en tu tienda quedan.
+= Os códigos vendidos a partir de agora não vão criar cupons. Os que já estão na sua loja ficam.
+Desconectarla
+= Desconectar
+Desconectar la tienda
+= Desconectar a loja
+Conectá tu tienda online y cada código que se venda se crea solo como cupón, listo para usar al pagar. Cuando alguien lo usa, el código queda usado.
+= Conecte sua loja online e cada código vendido é criado sozinho como cupom, pronto para usar ao pagar. Quando alguém usa, o código fica usado.
+Dirección de la tienda
+= Endereço da loja
+La de su API, con https
+= O da sua API, com https
+Permiso
+= Permissão
+El token que te da la tienda
+= O token que a loja dá para você
+Conectar la tienda
+= Conectar a loja
+La conecta un Administrador.
+= Um Administrador conecta.
+Crear sucursal
+= Criar filial
+Cargá tus sucursales
+= Cadastre suas filiais
+Si tenés un solo local, cargá uno igual: ordena los canjes y pone tu local en el mapa.
+= Se você tem um só local, cadastre mesmo assim: organiza os resgates e coloca seu local no mapa.
+Ubicá tu local
+= Localize seu local
+{n:1 sucursal activa está sin ubicar|{n} sucursales activas están sin ubicar}: los canales muestran tus productos a quien está cerca.
+= {n:1 filial ativa está sem localização|{n} filiais ativas estão sem localização}: os canais mostram seus produtos a quem está perto.
+¿Dónde queda tu local?
+= Onde fica seu local?
+Notas
+= Notas
+Opcional: horarios, cómo llegar
+= Opcional: horários, como chegar
+Mapa
+= Mapa
+Sin ubicar
+= Sem localizar
+Ubicada
+= Localizada
+Desactivarla
+= Desativar
+Activarla
+= Ativar
+Editar
+= Editar
+¿Vendés por tu web?
+= Você vende pelo seu site?
+Tu tienda online no se carga como sucursal: son locales físicos, y van al mapa. Para que se use online, decilo en las condiciones de uso de cada publicación.
+= Sua loja online não é cadastrada como filial: filiais são locais físicos, e vão no mapa. Para usar online, diga isso nas condições de uso de cada publicação.
+Como la conoce tu gente: Centro, Palermo
+= Como sua gente a conhece: Centro, Palermo
+Calle y número
+= Rua e número
+Provincia o departamento
+= Estado ou província
+Código postal
+= CEP ou código postal
+Lugar en el mapa
+= Lugar no mapa
+Latitud y longitud, como -34.9058,-56.1913
+= Latitude e longitude, como -34.9058,-56.1913
+Quitar el pin
+= Tirar o pino
+Todo, incluso el equipo, el banco y las claves
+= Tudo, até a equipe, o banco e as chaves
+Productos, códigos, publicaciones, sucursales y canjes
+= Produtos, códigos, publicações, filiais e resgates
+Canjear, y ver los canjes de sus sucursales
+= Resgatar, e ver os resgates das suas filiais
+Liquidaciones, facturas y datos bancarios
+= Repasses, notas fiscais e dados bancários
+Mirar, sin cambiar nada
+= Olhar, sem mudar nada
+
+# portal/Page
+Regalos
+= Regalos
+No pudimos cambiar el idioma. Probá de nuevo.
+= Não conseguimos mudar o idioma. Tente de novo.
+Idioma
+= Idioma
+Elegí el comercio
+= Escolha o comércio
+Ayuda
+= Ajuda
+Términos y Condiciones
+= Termos e Condições
+Canjear
+= Resgatar
+Catálogo
+= Catálogo
+Exportaciones
+= Exportações
+Plataforma
+= Plataforma
+¿Con qué comercio entrás?
+= Com qual comércio você entra?
+Salir
+= Sair
+¿Salir con la tanda a medias?
+= Sair com a leva pela metade?
+¿Salir sin guardar?
+= Sair sem salvar?
+Lo que ya se procesó quedó hecho. Si volvés con Atrás, podés seguir con los pendientes.
+= O que já foi processado está feito. Se você voltar com Voltar, pode continuar com os pendentes.
+Lo que cambiaste acá se pierde.
+= O que você mudou aqui se perde.
+Quedarme
+= Ficar
+Salir igual
+= Sair mesmo assim
+Salir sin guardar
+= Sair sem salvar
+tu email
+= seu e-mail
+Verificar y continuar
+= Verificar e continuar
+Menú
+= Menu
+Portal
+= Portal
+Lo que espera
+= O que espera
+Comercios
+= Comércios
+A quién se factura
+= Para quem se fatura
+Trabajo de fondo
+= Trabalho de fundo
+Sobre esta pantalla
+= Sobre esta tela
+Escribinos
+= Fale conosco
+Tu cuenta está suspendida.
+= Sua conta está suspensa.
+Revisamos tu cuenta, y para aprobarla falta esto:
+= Revisamos sua conta, e para aprovar falta isto:
+Ambiente de prueba: los canjes no son de verdad, y las claves de acá no funcionan en producción.
+= Ambiente de teste: os resgates não são de verdade, e as chaves daqui não funcionam em produção.
+Volver a Configuración
+= Voltar para Configurações
+Inicio
+= Início
+Actividad
+= Atividade
+Mi comercio
+= Meu comércio
+Sistema
+= Sistema
+La cuenta de {name} está de baja
+= A conta de {name} está encerrada
+Ya no se puede entrar a este comercio. Lo que tenga para cobrar se paga igual. Si no sabés por qué, respondé el mail que te mandamos.
+= Já não é possível entrar neste comércio. O que ele tiver para receber é pago do mesmo jeito. Se você não sabe por quê, responda o e-mail que mandamos.
+Esta página no está
+= Esta página não existe
+Puede que tu rol no la vea, o que la dirección haya cambiado.
+= Pode ser que seu papel não a veja, ou que o endereço tenha mudado.
+Ir al inicio
+= Ir para o início
+
+# portal/Paid
+Factura enviada: la revisamos y te avisamos
+= Nota fiscal enviada: vamos revisar e avisar você
+Gracias por confirmarlo
+= Obrigado por confirmar
+Ya lo recibimos: lo revisamos y te avisamos
+= Recebemos: vamos verificar e avisar você
+Liquidación
+= Repasse
+Esa liquidación no está.
+= Esse repasse não existe.
+Ver todas
+= Ver todos
+Tu acuerdo comercial
+= Seu acordo comercial
+Comisión de gift cards
+= Comissão de gift cards
+Comisión de vouchers
+= Comissão de vouchers
+Los descuentos no generan comisión: se venden a $ 0.
+= Os descontos não geram comissão: são vendidos a $ 0.
+Tu acuerdo comercial está en revisión
+= Seu acordo comercial está em revisão
+Estamos revisando la comisión para tu rubro. Cuando la confirmemos te avisamos, y vas a ver acá los porcentajes.
+= Estamos revisando a comissão para seu ramo. Quando confirmarmos avisamos, e você vai ver aqui as porcentagens.
+Todavía no tenés un acuerdo comercial
+= Você ainda não tem um acordo comercial
+Elegí el rubro de tu comercio y te proponemos una comisión.
+= Escolha o ramo do seu comércio e propomos uma comissão.
+Ir al perfil
+= Ir para o perfil
+Te liquidamos cada mes y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers.
+= Fazemos um repasse todo mês e pagamos em {n:1 dia|{n} dias}: desde a ordem de pagamento nos gift cards, desde que você envia a nota fiscal nos vouchers.
+Te liquidamos cada quincena y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers.
+= Fazemos um repasse toda quinzena e pagamos em {n:1 dia|{n} dias}: desde a ordem de pagamento nos gift cards, desde que você envia a nota fiscal nos vouchers.
+Te liquidamos cada semana y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers.
+= Fazemos um repasse toda semana e pagamos em {n:1 dia|{n} dias}: desde a ordem de pagamento nos gift cards, desde que você envia a nota fiscal nos vouchers.
+No tenés una cuenta bancaria verificada en {currency}
+= Você não tem uma conta bancária verificada em {currency}
+Sin esa cuenta no podemos pagarte.
+= Sem essa conta não podemos pagar.
+Ir a datos bancarios
+= Ir para dados bancários
+Tu primera liquidación se arma al terminar el período, con lo que se haya canjeado o vendido.
+= Seu primeiro repasse é montado quando termina o período, com o que foi resgatado ou vendido.
+Recepción del pago
+= Recebimento do pagamento
+Cualquiera
+= Qualquer um
+Sin confirmar
+= Sem confirmar
+Recibidas
+= Recebidos
+Ninguna liquidación es así.
+= Nenhum repasse é assim.
+Mensual
+= Mensal
+Quincenal
+= Quinzenal
+Semanal
+= Semanal
+Factura en revisión
+= Nota fiscal em revisão
+Te pagamos antes del {day}
+= Pagamos antes de {day}
+Falta tu factura
+= Falta sua nota fiscal
+Avisaste que algo no cuadra
+= Você avisou que algo não bate
+Falta que confirmes que la recibiste
+= Falta você confirmar que recebeu
+Ver comprobante
+= Ver comprovante
+Orden de pago (PDF)
+= Ordem de pagamento (PDF)
+Todas las liquidaciones
+= Todos os repasses
+{period}, en {currency}
+= {period}, em {currency}
+Anulamos esta orden de pago
+= Anulamos esta ordem de pagamento
+Rechazamos esta liquidación
+= Recusamos este repasse
+Lo que tenía vuelve a lo pendiente y entra en tu próxima liquidación.
+= O que tinha volta ao pendente e entra no seu próximo repasse.
+Tenés un pago de {sum} en camino
+= Você tem um pagamento de {sum} a caminho
+Te pagamos antes del {day}. No tenés que hacer nada.
+= Pagamos antes de {day}. Você não precisa fazer nada.
+Pasó la fecha y todavía no te pagamos: ya estamos avisados.
+= Passou da data e ainda não pagamos: já estamos avisados.
+Se armó el
+= Montado em
+Te pagamos en
+= Pagamos em
+Fecha de pago
+= Data de pagamento
+Ver comprobante de pago
+= Ver comprovante de pagamento
+Tu factura
+= Sua nota fiscal
+Qué incluye
+= O que inclui
+A quién facturar
+= Para quem faturar
+Los datos para facturarnos llegan pronto: te los mostramos acá en cuanto estén.
+= Os dados para emitir a nota chegam em breve: mostramos aqui assim que estiverem prontos.
+Hacé la factura por el neto, {sum}. Te pagamos {n:al día siguiente|dentro de los {n} días} de subirla.
+= Faça a nota fiscal pelo valor líquido, {sum}. Pagamos {n:no dia seguinte ao|em até {n} dias depois do} envio.
+Subiendo…
+= Enviando…
+Cambiar la factura
+= Trocar a nota fiscal
+Subir factura
+= Enviar nota fiscal
+Estamos revisando lo que nos contaste
+= Estamos verificando o que você contou
+Resolvimos tu aviso el {day}. Si te llegó, confirmalo. Si sigue sin cuadrar, volvé a avisarnos.
+= Resolvemos seu aviso em {day}. Se chegou, confirme. Se continuar sem bater, avise de novo.
+¿Te llegó el pago?
+= O pagamento chegou?
+Vas a confirmar que recibiste {sum}. No se puede deshacer.
+= Você vai confirmar que recebeu {sum}. Não dá para desfazer.
+Sí, me llegó
+= Sim, chegou
+¿Qué no cuadra?
+= O que não bate?
+Por ejemplo: me llegaron $ 40.000 y la orden dice $ 41.000
+= Por exemplo: chegaram $ 40.000 e a ordem diz $ 41.000
+Avisar
+= Avisar
+Confirmar que lo recibí
+= Confirmar que recebi
+¿Algo no cuadra?
+= Algo não bate?
+
+# portal/Phone
+País del número
+= País do número
+Queda {number}
+= Fica {number}
+Un celular, con la característica: {number}
+= Um celular, com o DDD ou código de área: {number}
+Un celular, con la característica
+= Um celular, com o DDD ou código de área
+
+# portal/Photos
+{name} pesa más de 25 MB: quedó afuera
+= {name} passa de 25 MB: ficou de fora
+{name} no es JPG, PNG ni WebP: quedó afuera
+= {name} não é JPG, PNG nem WebP: ficou de fora
+Entran hasta {n} fotos: {left:va la primera|van las primeras {left}}
+= Cabem até {n} fotos: {left:entra a primeira|entram as primeiras {left}}
+{name} no se pudo abrir: quedó afuera
+= Não deu para abrir {name}: ficou de fora
+Logo guardado
+= Logo salvo
+Foto agregada, en baja resolución
+= Foto adicionada, em baixa resolução
+Foto agregada
+= Foto adicionada
+Foto borrada
+= Foto apagada
+El navegador no pudo recortarla
+= O navegador não conseguiu recortar
+Subiendo {n} de {total}
+= Enviando {n} de {total}
+Abriendo…
+= Abrindo…
+Subir imágenes
+= Enviar imagens
+También podés arrastrarlas acá. JPG, PNG o WebP.
+= Você também pode arrastar para cá. JPG, PNG ou WebP.
+Foto {n} de {name}
+= Foto {n} de {name}
+Portada
+= Capa
+Mide {n} px de ancho: conviene de {least} o más
+= Tem {n} px de largura: o ideal é {least} ou mais
+Baja res.
+= Baixa res.
+Pasar antes la foto {n}
+= Passar antes a foto {n}
+Pasar después la foto {n}
+= Passar depois a foto {n}
+Borrar
+= Apagar
+No se pudo subir: {why}
+= Não deu para enviar: {why}
+Quitar
+= Tirar
+En la fila
+= Na fila
+Logo de {name}
+= Logo de {name}
+Cambiar el logo
+= Trocar o logo
+Subir el logo
+= Enviar o logo
+JPG, PNG o WebP. Se guarda apenas lo recortás.
+= JPG, PNG ou WebP. É salvo assim que você recorta.
+Lo carga el Administrador.
+= O Administrador envia.
+Encuadrar
+= Enquadrar
+Encuadrá la imagen {n} de {total}
+= Enquadre a imagem {n} de {total}
+Encuadrá tu logo
+= Enquadre seu logo
+Encuadrá la imagen
+= Enquadre a imagem
+Movela con el dedo, con el mouse o con las flechas del teclado. Lo que queda afuera del marco no se ve.
+= Mova com o dedo, com o mouse ou com as setas do teclado. O que fica fora da moldura não aparece.
+Encuadre de {name}
+= Enquadramento de {name}
+Zoom
+= Zoom
+Así mide menos de 1.200 px de ancho: puede verse borrosa.
+= Assim tem menos de 1.200 px de largura: pode ficar borrada.
+Recortar y seguir
+= Recortar e continuar
+Recortar y subir
+= Recortar e enviar
+Centrar las que faltan
+= Centralizar as que faltam
+Saltear esta
+= Pular esta
+
+# portal/Platform
+Actualizar
+= Atualizar
+Pagos vencidos
+= Pagamentos vencidos
+No hay nada esperando.
+= Não há nada esperando.
+Cada mañana, si algo espera, les llega un mail con esto a todos los del equipo.
+= Toda manhã, se algo espera, todos da equipe recebem um e-mail com isto.
+Nuevo comercio
+= Novo comércio
+Crearlo e invitar
+= Criar e convidar
+Nombre del comercio
+= Nome do comércio
+Qué va a ofrecer
+= O que vai oferecer
+Quién lo va a administrar
+= Quem vai administrar
+Su email
+= E-mail da pessoa
+Ahí le llega la invitación, y acepta los Términos al entrar
+= O convite chega nele, e a pessoa aceita os Termos ao entrar
+Nombre, razón social, número fiscal o email
+= Nome, razão social, número fiscal ou e-mail
+Los que esperan algo
+= Os que esperam algo
+Aprobados
+= Aprovados
+Suspendidos
+= Suspensos
+No hay ninguno así.
+= Não há nenhum assim.
+Espera
+= Espera
+No hay nada para revisar.
+= Não há nada para revisar.
+Cerrar períodos
+= Fechar períodos
+Cerrarlos
+= Fechar
+Como si fuera el día
+= Como se fosse o dia
+Se cierran los períodos que terminaron antes
+= São fechados os períodos que terminaram antes
+Comercio o referencia
+= Comércio ou referência
+Vencidas
+= Vencidos
+Con factura para aprobar
+= Com nota fiscal para aprovar
+Con reclamo
+= Com reclamação
+Esperan la factura
+= Esperam a nota fiscal
+Pagadas
+= Pagos
+Anuladas
+= Anulados
+No hay ninguna así.
+= Não há nada assim.
+Correos enviados
+= E-mails enviados
+Email o asunto
+= E-mail ou assunto
+La empresa a la que los comercios de cada país hacen la factura de sus vouchers. Si un país no tiene, es la internacional.
+= A empresa para a qual os comércios de cada país emitem a nota fiscal dos seus vouchers. Se um país não tem, é a internacional.
+Internacional
+= Internacional
+Equipo de la plataforma
+= Equipe da plataforma
+Sumar a alguien
+= Adicionar alguém
+Sumarlo
+= Adicionar
+Si ya tiene cuenta entra con ella; si no, le llega una invitación
+= Se já tem conta, entra com ela; se não, chega um convite
+Sacarlo del equipo
+= Tirar da equipe
+Sacar
+= Tirar
+Comercio, persona o qué hizo
+= Comércio, pessoa ou o que fez
+Lo que hizo el equipo
+= O que a equipe fez
+Todo
+= Tudo
+No hay nada así.
+= Não há nada assim.
+Sin cargar
+= Sem cadastrar
+Cargarla
+= Cadastrar
+Guardarla
+= Salvar
+Cómo se llama su número fiscal
+= Como se chama o número fiscal
+RUT, CUIT, EIN
+= RUT, CUIT, EIN
+Devolver
+= Devolver
+Mostrarla en el canal
+= Mostrar no canal
+Ocultarla
+= Ocultar
+Lo lee el comercio en la publicación
+= O comércio lê na publicação
+Devolverla
+= Devolver
+Por qué no se muestra
+= Por que não aparece
+
+# portal/Profile
+Tu marca
+= Sua marca
+Contacto
+= Contato
+Todavía no cargaste ninguna
+= Você ainda não cadastrou nenhuma
+Sumá al menos un contacto Comercial
+= Inclua pelo menos um contato Comercial
+Terminá de recortar el logo, o cancelalo
+= Termine de recortar o logo, ou cancele
+Contacto borrado
+= Contato apagado
+{kinds}: ya podés crear el primero
+= {kinds}: você já pode criar o primeiro
+Borradores borrados
+= Rascunhos apagados
+Dejaste de vender {kinds}
+= Você deixou de vender {kinds}
+Falta la razón social
+= Falta a razão social
+Falta el {number}
+= Falta o {number}
+Falta la calle y el número
+= Falta a rua e o número
+Falta la ciudad
+= Falta a cidade
+Elegí tu rubro
+= Escolha seu ramo
+Escribí una descripción
+= Escreva uma descrição
+Falta el mail
+= Falta o e-mail
+Falta el celular
+= Falta o celular
+Completar paso a paso
+= Completar passo a passo
+Información
+= Informações
+¡Tu cuenta está lista!
+= Sua conta está pronta!
+Tu comercio
+= Seu comércio
+Contanos de tu comercio. Con estos datos, tu logo y tu mail confirmado, tu cuenta se aprueba sola.
+= Conte sobre seu comércio. Com estes dados, seu logo e seu e-mail confirmado, sua conta é aprovada sozinha.
+El logo lo subís después, junto con las fotos de tu descuento.
+= O logo você envia depois, junto com as fotos do seu desconto.
+Guardar y crear mi descuento
+= Salvar e criar meu desconto
+Los datos de tu comercio
+= Os dados do seu comércio
+Cargá los datos de tu comercio, paso a paso. Cada paso se guarda al seguir, y lo que lleva * es lo que necesitamos para aprobarte.
+= Preencha os dados do seu comércio, passo a passo. Cada passo é salvo ao continuar, e o que leva * é o que precisamos para aprovar você.
+Para hablar con vos, y para que te encuentren.
+= Para falar com você, e para que encontrem você.
+Tus locales, con su lugar en el mapa. Si vendés sólo por tu web, seguí de largo.
+= Seus locais, com seu lugar no mapa. Se você vende só pelo seu site, siga em frente.
+Anterior
+= Anterior
+Ya hay una cuenta con este {number}
+= Já existe uma conta com este {number}
+Revisá que esté bien escrito. Si esa cuenta es tuya, {write}. Igual podés seguir.
+= Confira se está bem escrito. Se essa conta é sua, {write}. Mesmo assim você pode continuar.
+escribinos
+= escreva para nós
+El RFC o la CURP. Para facturar y cobrar tus liquidaciones hace falta el RFC
+= O RFC ou a CURP. Para faturar e receber seus repasses é preciso o RFC
+Es una CURP: con ella se aprueba tu cuenta, pero para facturar y cobrar necesitás el RFC
+= É uma CURP: com ela sua conta é aprovada, mas para faturar e receber você precisa do RFC
+Se guarda como {name}
+= É salvo como {name}
+Como te conocen tus clientes
+= Como seus clientes conhecem você
+¿Va todo en mayúsculas?
+= É tudo em maiúsculas?
+Escribir «{name}»
+= Escrever «{name}»
+Mi marca se escribe oficialmente en mayúsculas
+= Minha marca se escreve oficialmente em maiúsculas
+Según el rubro te proponemos la comisión, que rige cuando la revisamos
+= Pelo ramo propomos a comissão, que vigora quando a revisamos
+{n} de 500. Acompaña tu marca en los canales: qué hacés, dónde y desde cuándo
+= {n} de 500. Acompanha sua marca nos canais: o que você faz, onde e desde quando
+Con o sin https://, como www.tucomercio.com
+= Com ou sem https://, como www.seucomercio.com
+Tu usuario, como @tucomercio, o el link a tu perfil
+= Seu usuário, como @seucomercio, ou o link do seu perfil
+El link a tu página, como facebook.com/tucomercio
+= O link da sua página, como facebook.com/seucomercio
+Dónde ofrecés tus productos
+= Onde você oferece seus produtos
+Cada producto tiene sus países, de los que elijas acá
+= Cada produto tem seus países, entre os que você escolher aqui
+Los elige el Administrador
+= O Administrador escolhe
+Quitar {country}
+= Tirar {country}
+Sumar otro país
+= Adicionar outro país
+Guardar cambios
+= Salvar mudanças
+Datos fiscales:
+= Dados fiscais:
+Falta el RFC
+= Falta o RFC
+Con la CURP podés vender y publicar, pero no facturar ni cobrar tus liquidaciones.
+= Com a CURP você pode vender e publicar, mas não faturar nem receber seus repasses.
+Los estamos verificando
+= Estamos verificando
+Hacen falta para subir la factura de una liquidación. No frenan nada más.
+= São necessários para enviar a nota fiscal de um repasse. Não travam mais nada.
+Hay que corregirlos
+= É preciso corrigir
+Las personas de tu comercio con quienes hablamos. Sumá al menos una Comercial: la vamos a pedir para mandar publicaciones a revisión.
+= As pessoas do seu comércio com quem falamos. Inclua pelo menos uma Comercial: vamos pedir para mandar publicações para revisão.
+Comercial es por tus publicaciones
+= Comercial é para suas publicações
+Agregar
+= Adicionar
+Guardar el contacto
+= Salvar o contato
+Borrarlo
+= Apagar
+Agregar un contacto
+= Adicionar um contato
+Los carga el Administrador.
+= O Administrador cadastra.
+Completar {step}
+= Completar {step}
+Ir a Inicio
+= Ir para o Início
+Ver el perfil
+= Ver o perfil
+Qué vendés
+= O que você vende
+Inactivo
+= Inativo
+Es lo único que vendés
+= É só o que você vende
+Desactivar
+= Desativar
+Activar
+= Ativar
+Activar {kinds}
+= Ativar {kinds}
+Antes completá en tu perfil:
+= Preencha antes no seu perfil:
+Para cobrar vas a necesitar también tus datos bancarios: los cargás después.
+= Para receber você vai precisar também dos seus dados bancários: cadastre depois.
+Sale con lo que ya cargaste en tu perfil. Con los descuentos no hay comisión ni liquidaciones.
+= Vai com o que você já tem no seu perfil. Nos descontos não há comissão nem repasses.
+Guardar y activar
+= Salvar e ativar
+La comisión es la de tu acuerdo: {percent}.
+= A comissão é a do seu acordo: {percent}.
+Por tu rubro, {category}, te proponemos una comisión de {percent}. Rige cuando la validemos.
+= Pelo seu ramo, {category}, propomos uma comissão de {percent}. Vigora quando validarmos.
+Para proponerte una comisión, elegí antes tu rubro en el perfil.
+= Para propormos uma comissão, escolha antes seu ramo no perfil.
+Ver mis {kinds}
+= Ver meus {kinds}
+Desactivar {kinds}
+= Desativar {kinds}
+{n:Te queda un borrador. Se borra con sus lotes y sus códigos|Te quedan {n} borradores. Se borran con sus lotes y sus códigos}, y no se puede deshacer.
+= {n:Resta um rascunho. É apagado com seus lotes e seus códigos|Restam {n} rascunhos. São apagados com seus lotes e seus códigos}, e não dá para desfazer.
+Borrar {n:1 borrador|{n} borradores}
+= Apagar {n:1 rascunho|{n} rascunhos}
+{n:Te queda un producto activo o pausado. Al vencerlo deja de venderse y su publicación se pausa|Te quedan {n} productos activos o pausados. Al vencerlos dejan de venderse y sus publicaciones se pausan}. Los códigos que ya vendiste siguen valiendo.
+= {n:Resta um produto ativo ou pausado. Ao encerrar, ele deixa de ser vendido e sua publicação é pausada|Restam {n} produtos ativos ou pausados. Ao encerrar, eles deixam de ser vendidos e suas publicações são pausadas}. Os códigos que você já vendeu continuam valendo.
+Entiendo que vencer los productos no se puede deshacer
+= Entendo que encerrar os produtos não pode ser desfeito
+Vencer {n:1 producto|{n} productos} y desactivar
+= Encerrar {n:1 produto|{n} produtos} e desativar
+Sale del menú, y no vas a poder crear productos de este tipo. Lo que vendiste sigue valiendo, y lo podés activar de nuevo cuando quieras.
+= Sai do menu, e você não vai poder criar produtos deste tipo. O que você vendeu continua valendo, e pode ativar de novo quando quiser.
+Tu cuenta está aprobada.
+= Sua conta está aprovada.
+Tu cuenta está en revisión. Falta: {what}.
+= Sua conta está em revisão. Falta: {what}.
+Confirmá tu mail para terminar.
+= Confirme seu e-mail para terminar.
+El código de 6 números se escribe en Inicio.
+= O código de 6 números é escrito em Início.
+
+# portal/Publishing
+Publicación creada
+= Publicação criada
+Condiciones guardadas
+= Condições salvas
+Producto activado
+= Produto ativado
+La estamos revisando
+= Estamos revisando
+Quedó en pausa
+= Ficou em pausa
+Ya se vuelve a mostrar
+= Já voltou a aparecer
+Volvió a borrador
+= Voltou para rascunho
+Dada de baja
+= Encerrada
+la ficha
+= a ficha
+las condiciones de uso
+= as condições de uso
+Antes de avisar que está lista, guardá {what}.
+= Antes de avisar que está pronta, salve {what}.
+No entendemos ese monto: escribilo como 15000 o 15.000,50
+= Não entendemos esse valor: escreva como 15000 ou 15.000,50
+Va un número, sin nada más
+= Vai um número, sem mais nada
+En pausa
+= Em pausa
+Nueva publicación
+= Nova publicação
+Una publicación es lo que se ve en el canal: junta tus productos de un mismo tipo, con fotos y condiciones de uso.
+= Uma publicação é o que aparece no canal: junta seus produtos de um mesmo tipo, com fotos e condições de uso.
+Crear la primera
+= Criar a primeira
+{n:1 producto|{n} productos} en {currency}
+= {n:1 produto|{n} produtos} em {currency}
+Crear publicación
+= Criar publicação
+Esa publicación no está.
+= Essa publicação não existe.
+Ver las publicaciones
+= Ver as publicações
+Se muestra en: {lands}
+= Aparece em: {lands}
+Devolvimos esta publicación:
+= Devolvemos esta publicação:
+Ver qué falta guardar
+= Ver o que falta salvar
+Esta publicación tiene {n:un producto|{n} productos} en borrador
+= Esta publicação tem {n:um produto|{n} produtos} em rascunho
+Hay algo para corregir. No la saca del canal:
+= Há algo para corrigir. Não a tira do canal:
+Sin sucursales ubicadas, no aparece en «Cerca de mí».
+= Sem filiais localizadas, não aparece em «Perto de mim».
+Ubicar tus locales
+= Localizar seus locais
+La primera es la portada. Hasta 10, apaisadas: dejá lo principal en el centro.
+= A primeira é a capa. Até 10, horizontais: deixe o principal no centro.
+Guardar la ficha
+= Salvar a ficha
+¿Ya está todo?
+= Já está tudo?
+La ficha está completa.
+= A ficha está completa.
+Falta esto:
+= Falta isto:
+Avisar que está lista
+= Avisar que está pronta
+Dar de baja no tiene vuelta: deja de verse, y sus productos quedan libres para otra.
+= Encerrar não tem volta: deixa de aparecer, e seus produtos ficam livres para outra.
+Darla de baja
+= Encerrar
+No comparten ningún país: armá una publicación para cada uno.
+= Não têm nenhum país em comum: monte uma publicação para cada um.
+Con este, la publicación se muestra sólo en {lands}.
+= Com este, a publicação aparece só em {lands}.
+No tenés productos libres: cada uno va en una sola publicación
+= Você não tem produtos livres: cada um vai em uma só publicação
+Del mismo tipo y la misma moneda
+= Do mesmo tipo e da mesma moeda
+{name}, en borrador
+= {name}, em rascunho
+En este orden
+= Nesta ordem
+Subir {name}
+= Subir {name}
+Bajar {name}
+= Descer {name}
+Ya tenés una publicación de {kinds} en {currency}: los productos van ahí.
+= Você já tem uma publicação de {kinds} em {currency}: os produtos vão lá.
+Ir a «{name}»
+= Ir para «{name}»
+Para reconocerla en tus listados: en el canal no se ve. Vacío, sigue a tus productos
+= Para reconhecer nas suas listas: no canal não aparece. Vazio, segue seus produtos
+Hay cambios sin guardar
+= Há mudanças sem salvar
+Vista previa en el canal
+= Prévia no canal
+Computadora
+= Computador
+En el listado
+= Na lista
+Al entrar
+= Ao entrar
+En el canal se llama como tu comercio. La descripción corta no se ve: es para la búsqueda.
+= No canal ela se chama como seu comércio. A descrição curta não aparece: é para a busca.
+Revisá y guardá tus condiciones antes de activar. Alcanza con guardar, aunque no cambies nada.
+= Revise e salve suas condições antes de ativar. Basta salvar, mesmo sem mudar nada.
+Lo completamos con tus datos
+= Preenchemos com seus dados
+Si algo no está bien, cambialo en el producto, el lote o la sucursal, y el texto se actualiza solo.
+= Se algo não está certo, mude no produto, no lote ou na filial, e o texto se atualiza sozinho.
+Dónde y cómo se usa
+= Onde e como se usa
+En el local y online
+= No local e online
+Dirección de la tienda online
+= Endereço da loja online
+Vacía, va la de tu perfil: {url}
+= Vazio, vai o do seu perfil: {url}
+Pasos para usarlo
+= Passos para usar
+Cambiar los pasos
+= Mudar os passos
+Uno por renglón
+= Um por linha
+Volver a los estándar
+= Voltar aos padrões
+Cambiaste dónde se usa: revisá los pasos, que no cambian solos.
+= Você mudou onde é usado: revise os passos, que não mudam sozinhos.
+Cualquier día y horario
+= Qualquer dia e horário
+{n:1 franja|{n} franjas}
+= {n:1 faixa|{n} faixas}
+con reserva
+= com reserva
+¿Cuándo se puede usar?
+= Quando pode ser usado?
+Algunos días y horarios
+= Alguns dias e horários
+Sumar otra franja
+= Adicionar outra faixa
+Sacar la última
+= Tirar a última
+Vale también en feriados
+= Vale também em feriados
+¿Hace falta reservar?
+= Precisa reservar?
+Sí, por teléfono
+= Sim, por telefone
+Sí, por WhatsApp
+= Sim, por WhatsApp
+Sí, en una página
+= Sim, em uma página
+Dirección para reservar
+= Endereço para reservar
+Con la característica
+= Com o DDD ou código de área
+Con cuánta anticipación
+= Com quanta antecedência
+Por ejemplo, 24 horas
+= Por exemplo, 24 horas
+Reglas
+= Regras
+Se combina con otras promociones
+= Combina com outras promoções
+No se combina
+= Não combina
+varios códigos por compra
+= vários códigos por compra
+un código por compra
+= um código por compra
+Se pueden usar varios códigos en una misma compra
+= Vários códigos podem ser usados em uma mesma compra
+Códigos por persona
+= Códigos por pessoa
+Códigos por compra
+= Códigos por compra
+Compra mínima, en {currency}
+= Compra mínima, em {currency}
+Vacía, no hay
+= Vazia, não há
+Tope de descuento, en {currency}
+= Limite de desconto, em {currency}
+Vacío, no hay
+= Vazio, não há
+Qué no incluye
+= O que não inclui
+Saldo y devoluciones
+= Saldo e devoluções
+Devoluciones: el texto estándar
+= Devoluções: o texto padrão
+Devoluciones: tu texto
+= Devoluções: seu texto
+Devoluciones
+= Devoluções
+Vacío, va el texto estándar
+= Vazio, vai o texto padrão
+Aclaraciones
+= Observações
+{n:1 aclaración|{n} aclaraciones}
+= {n:1 observação|{n} observações}
+Una por renglón, hasta 1.000 caracteres, sin links. La cláusula legal la sumamos nosotros
+= Uma por linha, até 1.000 caracteres, sem links. A cláusula legal nós acrescentamos
+Guardar condiciones
+= Salvar condições
+Así lo ve tu cliente
+= É assim que seu cliente vê
+Por ahora, el texto sale siempre en español.
+= Por enquanto, o texto sai sempre em espanhol.
+Corregirlo ahí
+= Corrigir lá
+Vacío, no hay límite
+= Vazio, não há limite
+Franja {n}
+= Faixa {n}
+Lu
+= Seg
+Ma
+= Ter
+Mi
+= Qua
+Ju
+= Qui
+Vi
+= Sex
+Sá
+= Sáb
+Do
+= Dom
+Desde las
+= Das
+Hasta las
+= Até as
+Ver las versiones anteriores
+= Ver as versões anteriores
+Versiones
+= Versões
+Cada venta queda con la que estaba vigente ese día.
+= Cada venda fica com a que vigorava nesse dia.
+Desde el {day}
+= Desde {day}
+
+# portal/Redeemed
+Todos los canjes
+= Todos os resgates
+Ese canje no está, o es de otra sucursal.
+= Esse resgate não existe, ou é de outra filial.
+Se usó
+= Foi usado
+Quedó
+= Ficou
+Lo canjeó
+= Quem resgatou
+Por
+= Por
+Qué ver
+= O que ver
+Canjeados acá
+= Resgatados aqui
+Número del canje
+= Número do resgate
+El portal
+= O portal
+Tu sistema, por la API
+= Seu sistema, pela API
+No hay usos informados con esos filtros.
+= Não há usos informados com esses filtros.
+Todavía no hay usos informados. Acá aparece lo que se usa en tu sistema o en tu tienda online.
+= Ainda não há usos informados. Aqui aparece o que é usado no seu sistema ou na sua loja online.
+Quién lo informó
+= Quem informou
+Todavía no canjeaste ningún código.
+= Você ainda não resgatou nenhum código.
+No hay canjes con esos filtros.
+= Não há resgates com esses filtros.
+
+# portal/Selling
+Ya está en la publicación
+= Já está na publicação
+Borrador eliminado
+= Rascunho excluído
+Editar producto
+= Editar produto
+Guardar los cambios
+= Salvar as mudanças
+Crear lote
+= Criar lote
+Un producto es lo que alguien compra: una gift card de $ 1.000, una merienda para dos, un 20% off.
+= Um produto é o que alguém compra: um gift card de $ 1.000, um café da tarde para dois, 20% off.
+Tipos
+= Tipos
+Buscar por nombre
+= Buscar por nome
+Ningún producto es así.
+= Nenhum produto é assim.
+Ofrece
+= Oferece
+Dónde está
+= Onde está
+Todavía no está en ningún canal
+= Ainda não está em nenhum canal
+{stage} ({step})
+= {stage} ({step})
+Volver
+= Voltar
+Se usa en
+= É usado em
+Cualquier país
+= Qualquer país
+Ninguna: elegile otra, la que tenía se eliminó
+= Nenhuma: escolha outra, a que tinha foi excluída
+Se usa en varias compras
+= É usado em várias compras
+Pide
+= Pede
+{document}, y nombre y apellido
+= {document}, e nome e sobrenome
+{document}
+= {document}
+A la publicación le falta: {what}.
+= Falta na publicação: {what}.
+Todavía no tiene códigos para vender.
+= Ainda não tem códigos para vender.
+El alta de este producto quedó a medias.
+= O cadastro deste produto ficou pela metade.
+Falta desde el paso {step}.
+= Falta desde o passo {step}.
+Todavía no está en ningún canal.
+= Ainda não está em nenhum canal.
+Lo ibas a sumar a «{name}».
+= Você ia adicionar a «{name}».
+Sumarlo a la publicación
+= Adicionar à publicação
+Para que se venda, tiene que estar en una publicación.
+= Para ser vendido, precisa estar em uma publicação.
+Se elimina el borrador. No se puede deshacer.
+= O rascunho é excluído. Não dá para desfazer.
+Se elimina el borrador, y sus lotes se dan de baja con él. No se puede deshacer. Si descargaste esos códigos y los cargaste en tu sistema, sacalos de ahí.
+= O rascunho é excluído, e seus lotes com ele. Não dá para desfazer. Se você baixou esses códigos e carregou no seu sistema, tire de lá.
+Para reanudarlo, tu cuenta tiene que estar aprobada.
+= Para retomar, sua conta precisa estar aprovada.
+
+# portal/Sheets
+Estamos preparando la planilla
+= Estamos preparando a planilha
+Nueva exportación
+= Nova exportação
+Las planillas que pidas quedan acá 7 días, listas para descargar.
+= As planilhas que você pedir ficam aqui 7 dias, prontas para baixar.
+Pedida
+= Pedida
+Planilla
+= Planilha
+Pedida por
+= Pedida por
+Filas
+= Linhas
+Quedan guardadas 7 días. Cuidalas como si fueran plata: quien tenga un código puede usarlo.
+= Ficam guardadas 7 dias. Cuide delas como se fossem dinheiro: quem tiver um código pode usar.
+En espera
+= Em espera
+Preparándose
+= Em preparo
+Lista
+= Pronta
+Pedila otra vez
+= Peça de novo
+Hasta el {day}
+= Até {day}
+Una fila por lote, con cuántos códigos le quedan ahora
+= Uma linha por lote, com quantos códigos restam agora
+Opcional.
+= Opcional.
+Opcional. Incluye el día entero
+= Opcional. Inclui o dia inteiro
+Formato
+= Formato
+Excel (.xlsx)
+= Excel (.xlsx)
+Pedir la planilla
+= Pedir a planilha
+Antes de descargar los códigos
+= Antes de baixar os códigos
+Para descargarlos, primero creamos los códigos
+= Para baixar, primeiro criamos os códigos
+Los códigos de la planilla se venden en los canales, igual que los demás: es para que tu sistema los reconozca, no para venderlos vos.
+= Os códigos da planilha são vendidos nos canais, como os outros: é para que seu sistema os reconheça, não para você vender.
+Este lote crea cada código al venderse. Ahora se crean todos los que le quedan por vender, y después se arma la planilla. No se puede deshacer.
+= Este lote cria cada código ao ser vendido. Agora são criados todos os que faltam vender, e depois a planilha é montada. Não dá para desfazer.
+Desde que los cargás en tu sistema, sos responsable de dónde se usan: cargalos en un solo lugar y no los compartas.
+= Desde que você os carrega no seu sistema, é responsável por onde são usados: carregue em um só lugar e não compartilhe.
+Entiendo que, al descargarlos, soy responsable de dónde los uso
+= Entendo que, ao baixar, sou responsável por onde uso
+
+# portal/Storefront
+{n:Queda|Quedan} {n}
+= {n:Resta|Restam} {n}
+Dónde se usa
+= Onde se usa
+Ver {name} en el mapa
+= Ver {name} no mapa
+Ver en el mapa
+= Ver no mapa
+
+# portal/Till
+Escribí el código, o leelo con el lector
+= Escreva o código, ou leia com o leitor
+No pudimos validar el código. Verificá que sea correcto.
+= Não conseguimos validar o código. Confira se está correto.
+{why}. Si ya se había confirmado, está en los canjes, y no se canjea dos veces.
+= {why}. Se já tinha sido confirmado, está nos resgates, e não é resgatado duas vezes.
+Es más que el saldo que le queda
+= É mais que o saldo que resta
+Escribí un monto, como 1.500 o 350,50
+= Escreva um valor, como 1.500 ou 350,50
+Tu sucursal ya no está: pedile a un Administrador que te elija otra.
+= Sua filial já não existe: peça a um Administrador que escolha outra para você.
+Estás en
+= Você está em
+Acá aparece el ticket, con lo que vale.
+= Aqui aparece o ticket, com o que vale.
+Hoy en {branch}
+= Hoje em {branch}
+Hoy en tus sucursales
+= Hoje nas suas filiais
+Todavía no hubo canjes.
+= Ainda não houve resgates.
+Hubo {n:1 canje|{n} canjes}.
+= {n:Houve 1 resgate|Houve {n} resgates}.
+Hora
+= Hora
+Historial reciente
+= Histórico recente
+Ver todos los canjes
+= Ver todos os resgates
+¿Un código no pasa?
+= Um código não passa?
+Todos los mensajes, y qué hacer con cada uno
+= Todas as mensagens, e o que fazer com cada uma
+Qué significa y qué hacer
+= O que significa e o que fazer
+Fue el {day}.
+= Foi em {day}.
+Buscalo en los canjes
+= Busque nos resgates
+Venció el {day}.
+= Venceu em {day}.
+Validar de nuevo
+= Validar de novo
+Es el saldo que le queda, de {sum}
+= É o saldo que resta, de {sum}
+Buscar otro código
+= Buscar outro código
+{document}. Con o sin puntos
+= {document}. Com ou sem pontos
+No coincide. {n:Queda 1 intento|Quedan {n} intentos} antes de que se bloquee la verificación.
+= Não confere. {n:Resta 1 tentativa|Restam {n} tentativas} antes de bloquear a verificação.
+Verificar
+= Verificar
+El documento coincide
+= O documento confere
+El documento coincide: {name}
+= O documento confere: {name}
+Monto a canjear
+= Valor a resgatar
+Se cobran {sum}. Le quedan {left} para otra compra.
+= Serão cobrados {sum}. Restam {left} para outra compra.
+Se cobran {sum}. Se usa todo el saldo.
+= Serão cobrados {sum}. Todo o saldo é usado.
+Una vez confirmado, no se puede deshacer.
+= Depois de confirmado, não dá para desfazer.
+Canjear {sum}
+= Resgatar {sum}
+Se usaron {sum}.
+= Foram usados {sum}.
+Le quedan {left}.
+= Restam {left}.
+Canjear otro
+= Resgatar outro
+Ver el canje
+= Ver o resgate
+
+# portal/Topics
+Todos los temas
+= Todos os temas
+¿No está lo que buscás? Escribinos a
+= Não encontrou o que procura? Escreva para
+Tus primeros pasos
+= Seus primeiros passos
+Desde que creás la cuenta hasta tu primera venta son seis pasos, y **Primeros pasos**, en Inicio, dice en cuál vas.
+= Da criação da conta até sua primeira venda são seis passos, e **Primeiros passos**, em Início, diz em qual você está.
+- **Confirmá tu mail** con el código de 6 números que te mandamos. Vale por 30 minutos: si venció, pedí otro.
+= - **Confirme seu e-mail** com o código de 6 números que mandamos. Vale por 30 minutos: se venceu, peça outro.
+- **Completá el perfil del comercio.** Con todos los datos y tu mail confirmado, la cuenta se aprueba sola.
+= - **Complete o perfil do comércio.** Com todos os dados e seu e-mail confirmado, a conta é aprovada sozinha.
+- **Creá tu primer producto**: una gift card, un voucher o un descuento.
+= - **Crie seu primeiro produto**: um gift card, um voucher ou um desconto.
+- **Mandá tu publicación a revisión.** Es lo que la gente ve en el canal, y necesita la cuenta aprobada.
+= - **Mande sua publicação para revisão.** É o que as pessoas veem no canal, e precisa da conta aprovada.
+- **La revisamos.** No tenés que hacer nada, y te avisamos por mail.
+= - **Nós revisamos.** Você não precisa fazer nada, e avisamos por e-mail.
+- **¡A vender!** Con la publicación aprobada, tus productos están a la venta.
+= - **Hora de vender!** Com a publicação aprovada, seus produtos estão à venda.
+Mientras la cuenta está en revisión podés cargar sucursales, crear productos, activarlos y cargarles códigos.
+= Enquanto a conta está em revisão você pode cadastrar filiais, criar produtos, ativá-los e criar códigos para eles.
+Son los datos que piden los canales para ofrecer tus productos, y tu contacto. Los podés cargar **paso a paso** o todos juntos.
+= São os dados que os canais pedem para oferecer seus produtos, e seu contato. Você pode preencher **passo a passo** ou todos juntos.
+- **Razón social y número fiscal**: se guardan en mayúsculas y con sus guiones, como te lo mostramos al escribir.
+= - **Razão social e número fiscal**: são salvos em maiúsculas e com seus hífens, como mostramos ao escrever.
+- **Domicilio fiscal**: sólo si vendés gift cards o vouchers.
+= - **Endereço fiscal**: só se você vende gift cards ou vouchers.
+- **Descripción y logo**: acompañan tu marca en los canales. El logo se recorta en cuadrado.
+= - **Descrição e logo**: acompanham sua marca nos canais. O logo é recortado em quadrado.
+- **Mail y celular de contacto**: los podés cambiar, pero no dejar vacíos.
+= - **E-mail e celular de contato**: você pode mudar, mas não deixar vazios.
+**Qué vendés**
+= **O que você vende**
+Un Administrador activa y desactiva los tipos de producto. Para desactivar uno no te tiene que quedar ningún producto vivo de ese tipo: los borradores se borran, y los activos o pausados se vencen. Lo que vendiste sigue valiendo.
+= Um Administrador ativa e desativa os tipos de produto. Para desativar um, não pode restar nenhum produto vivo desse tipo: os rascunhos são apagados, e os ativos ou pausados são encerrados. O que você vendeu continua valendo.
+**Si tu comercio es de México**
+= **Se seu comércio é do México**
+Con el RFC o la CURP se aprueba tu cuenta, pero para facturar y cobrar tus liquidaciones hace falta el RFC.
+= Com o RFC ou a CURP sua conta é aprovada, mas para faturar e receber seus repasses é preciso o RFC.
+Cargá una por cada local donde atendés, con su dirección y su lugar en el mapa. Sirven para decir dónde vale cada producto, y para que los canales te muestren a quien está cerca.
+= Cadastre uma para cada local onde você atende, com seu endereço e seu lugar no mapa. Servem para dizer onde vale cada produto, e para que os canais mostrem você a quem está perto.
+Una sucursal inactiva no canjea ni se muestra, y la podés activar de nuevo. Eliminarla es para la que cargaste de más.
+= Uma filial inativa não resgata nem aparece, e você pode ativá-la de novo. Excluir é para a que você cadastrou a mais.
+Cada persona entra con su propio email y ve lo que le permite su rol.
+= Cada pessoa entra com seu próprio e-mail e vê o que seu papel permite.
+- **Administrador**: todo, incluso el equipo, el banco y las claves.
+= - **Administrador**: tudo, até a equipe, o banco e as chaves.
+- **Encargado**: productos, códigos, publicaciones, sucursales y canjes.
+= - **Gerente**: produtos, códigos, publicações, filiais e resgates.
+- **Atención al público**: canjea, y ve los canjes de sus sucursales. No ve montos.
+= - **Atendimento**: resgata, e vê os resgates das suas filiais. Não vê valores.
+- **Administración**: liquidaciones, facturas y datos bancarios.
+= - **Financeiro**: repasses, notas fiscais e dados bancários.
+- **Solo lectura**: mira, sin cambiar nada.
+= - **Somente leitura**: olha, sem mudar nada.
+La invitación llega por mail. Si no llegó, la podés reenviar, o corregir el email.
+= O convite chega por e-mail. Se não chegou, você pode reenviar, ou corrigir o e-mail.
+Crear un producto
+= Criar um produto
+El alta va en pasos y cada uno se guarda al seguir: podés salir en cualquiera y seguir después donde quedaste.
+= O cadastro vai em passos e cada um é salvo ao continuar: você pode sair em qualquer um e continuar depois de onde parou.
+- **Producto**: qué es y cuánto vale. Con el producto activo ya no se cambian su nombre, su valor ni su moneda.
+= - **Produto**: o que é e quanto vale. Com o produto ativo já não mudam seu nome, seu valor nem sua moeda.
+- **Códigos**: los hacemos nosotros, o cargás los tuyos.
+= - **Códigos**: nós criamos, ou você carrega os seus.
+- **Publicación**: dónde se ofrece. La primera se escribe ahí mismo.
+= - **Publicação**: onde é oferecido. A primeira é escrita ali mesmo.
+- **Condiciones** e **Imágenes**: lo que lee y ve quien compra.
+= - **Condições** e **Imagens**: o que quem compra lê e vê.
+- **Resumen**: qué está y qué falta. Desde ahí se manda todo junto a revisión.
+= - **Resumo**: o que está e o que falta. Dali se manda tudo junto para revisão.
+Tu lista de productos
+= Sua lista de produtos
+Cada producto dice en qué está: en qué paso quedó su alta, si le faltan códigos, si espera revisión o si ya está a la venta.
+= Cada produto diz como está: em que passo ficou seu cadastro, se faltam códigos, se espera revisão ou se já está à venda.
+Arriba filtrás por tipo y por estado, y buscás por nombre. La dirección de la página guarda lo que elegiste: la podés copiar.
+= Em cima você filtra por tipo e por estado, e busca por nome. O endereço da página guarda o que você escolheu: pode copiar.
+Los códigos de un producto
+= Os códigos de um produto
+Cada venta entrega un código, así que sin códigos no hay nada para vender. Se cargan en **lotes**, y cada lote tiene su vencimiento.
+= Cada venda entrega um código, então sem códigos não há nada para vender. São criados em **lotes**, e cada lote tem seu vencimento.
+- **Los hacemos nosotros**: decís cuántos.
+= - **Nós criamos**: você diz quantos.
+- **Cargás los tuyos**: pegados, o de una planilla .xlsx o CSV de hasta 50.000 filas. Primero te mostramos qué se va a cargar y qué filas tienen un error; después se cargan en segundo plano y te avisamos por mail.
+= - **Você carrega os seus**: colados, ou de uma planilha .xlsx ou CSV de até 50.000 linhas. Primeiro mostramos o que vai ser carregado e quais linhas têm erro; depois são carregados em segundo plano e avisamos por e-mail.
+- **Un código para todos**, sólo en los descuentos.
+= - **Um código para todos**, só nos descontos.
+Los códigos se canjean en el portal, o en tu propia caja o tienda online.
+= Os códigos são resgatados no portal, ou no seu próprio caixa ou loja online.
+Una publicación es la ficha que la gente ve en el canal: textos, fotos, condiciones de uso y los productos activos que ofrece.
+= Uma publicação é a ficha que as pessoas veem no canal: textos, fotos, condições de uso e os produtos ativos que oferece.
+Cuando está completa, avisás que está lista y la revisamos. Si hay algo para corregir te lo decimos. Una vez aprobada, los cambios de textos y fotos salen en el momento.
+= Quando está completa, você avisa que está pronta e nós revisamos. Se há algo para corrigir, dizemos. Uma vez aprovada, as mudanças de textos e fotos saem na hora.
+Canjear un código
+= Resgatar um código
+Escribí el código o pegalo, y tocá **Validar**. Te decimos si vale y qué se lleva el cliente. Recién con **Confirmar el canje** queda usado.
+= Escreva o código ou cole, e toque em **Validar**. Dizemos se vale e o que o cliente leva. Só com **Confirmar o resgate** ele fica usado.
+Desde cualquier pantalla, la tecla **/** te trae acá.
+= De qualquer tela, a tecla **/** traz você aqui.
+**Si un código no pasa**
+= **Se um código não passa**
+- **Está vencido**: ya no se puede canjear.
+= - **Está vencido**: já não pode ser resgatado.
+- **Ya se canjeó**: buscalo en Canjes y vas a ver cuándo y dónde.
+= - **Já foi resgatado**: busque em Resgates e você vai ver quando e onde.
+- **Es de otro comercio**: pedile al cliente que revise de quién es.
+= - **É de outro comércio**: peça ao cliente que confira de quem é.
+- **No lo encontramos**: revisalo letra por letra.
+= - **Não encontramos**: confira letra por letra.
+Todo lo que se canjeó: cuándo, en qué sucursal y quién lo hizo. Se busca por código, por número o por producto, y se baja en una planilla.
+= Tudo o que foi resgatado: quando, em qual filial e quem fez. Busca-se por código, por número ou por produto, e se baixa em uma planilha.
+Cada gift card, voucher o descuento que se entregó, con su importe, tu comisión y el estado de su código. Lo que se vendió antes de confirmar tu acuerdo comercial se calcula cuando lo confirmamos.
+= Cada gift card, voucher ou desconto que foi entregue, com seu valor, sua comissão e o estado do seu código. O que foi vendido antes de confirmar seu acordo comercial é calculado quando confirmamos.
+Cuánto vendiste y cuánto se canjeó en un período, comparado con el anterior, y qué productos y sucursales se movieron más.
+= Quanto você vendeu e quanto foi resgatado em um período, comparado com o anterior, e quais produtos e filiais se movimentaram mais.
+Las planillas se preparan en segundo plano y te avisamos por mail cuando están. Cada una se puede bajar durante siete días, y después se borra: si la necesitás de nuevo, pedí otra.
+= As planilhas são preparadas em segundo plano e avisamos por e-mail quando estão prontas. Cada uma pode ser baixada durante sete dias, e depois é apagada: se precisar de novo, peça outra.
+Cuando cierra cada período, juntamos lo que te corresponde en una liquidación.
+= Quando fecha cada período, juntamos o que cabe a você em um repasse.
+- **Gift cards**: se cobran con una orden de pago, sin factura.
+= - **Gift cards**: são pagos com uma ordem de pagamento, sem nota fiscal.
+- **Vouchers**: subís tu factura, la revisamos y te pagamos.
+= - **Vouchers**: você envia sua nota fiscal, revisamos e pagamos.
+Cuando te llegue el dinero, confirmalo. Si algo no cuadra, avisanos desde la misma liquidación.
+= Quando o dinheiro chegar, confirme. Se algo não bater, avise pelo próprio repasse.
+Es la cuenta donde te pagamos. La verificamos antes de usarla. Si cargás otra, la anterior sigue hasta que la nueva quede verificada.
+= É a conta onde pagamos. Verificamos antes de usar. Se você cadastrar outra, a anterior continua até que a nova seja verificada.
+Con tu tienda online conectada, cada código que se vende se crea solo como cupón, y cuando alguien lo usa al pagar, el código queda usado.
+= Com sua loja online conectada, cada código vendido é criado sozinho como cupom, e quando alguém usa ao pagar, o código fica usado.
+Claves de acceso
+= Chaves de acesso
+Una clave deja que tu caja, tu tienda o tu programa se conecten sin que nadie inicie sesión, con lo que puede hacer quien la creó. Se ve una sola vez: guardala como una contraseña.
+= Uma chave permite que seu caixa, sua loja ou seu programa se conectem sem ninguém entrar, com o que pode fazer quem a criou. Aparece uma só vez: guarde como uma senha.
+Quién cambió qué en tu comercio, y cuándo.
+= Quem mudou o quê no seu comércio, e quando.
+Términos y Condiciones para Comercios
+= Termos e Condições para Comércios
+**1. Qué hacemos**
+= **1. O que fazemos**
+Mostramos en nuestros canales las gift cards, los vouchers y los descuentos que tu comercio publica, entregamos sus códigos y te pagamos lo que corresponda.
+= Mostramos nos nossos canais os gift cards, os vouchers e os descontos que seu comércio publica, entregamos seus códigos e pagamos o que for devido.
+**2. Lo que ofrecés**
+= **2. O que você oferece**
+Tu comercio responde por lo que publica: que exista, que valga lo que dice y que se entregue en las condiciones escritas. Un código entregado se respeta hasta su vencimiento, aunque el producto deje de venderse.
+= Seu comércio responde pelo que publica: que exista, que valha o que diz e que seja entregue nas condições escritas. Um código entregue é respeitado até seu vencimento, mesmo que o produto deixe de ser vendido.
+**3. Comisión y pagos**
+= **3. Comissão e pagamentos**
+La comisión es la de tu acuerdo comercial. Lo vendido se liquida cuando cierra cada período y se paga en la cuenta bancaria verificada de tu comercio.
+= A comissão é a do seu acordo comercial. O vendido entra no repasse quando fecha cada período e é pago na conta bancária verificada do seu comércio.
+**4. Tus datos**
+= **4. Seus dados**
+Los datos del comercio tienen que ser verdaderos y estar al día. Los de quienes compran se usan sólo para entregarles lo que compraron.
+= Os dados do comércio têm que ser verdadeiros e estar em dia. Os de quem compra são usados só para entregar o que comprou.
+**5. Tu cuenta**
+= **5. Sua conta**
+Cada persona usa su propio usuario. Podemos suspender una cuenta que no cumpla con esto, y te decimos el motivo.
+= Cada pessoa usa seu próprio usuário. Podemos suspender uma conta que não cumpra isto, e dizemos o motivo.
+
+# The countries
+Afganistán
+= Afeganistão
+Albania
+= Albânia
+Alemania
+= Alemanha
+Andorra
+= Andorra
+Angola
+= Angola
+Antigua y Barbuda
+= Antígua e Barbuda
+Arabia Saudí
+= Arábia Saudita
+Argelia
+= Argélia
+Armenia
+= Armênia
+Australia
+= Austrália
+Austria
+= Áustria
+Azerbaiyán
+= Azerbaijão
+Bahamas
+= Bahamas
+Bangladés
+= Bangladesh
+Barbados
+= Barbados
+Baréin
+= Barein
+Bélgica
+= Bélgica
+Belice
+= Belize
+Benín
+= Benin
+Bielorrusia
+= Bielorrússia
+Bosnia y Herzegovina
+= Bósnia e Herzegovina
+Botsuana
+= Botsuana
+Brunéi
+= Brunei
+Bulgaria
+= Bulgária
+Burkina Faso
+= Burquina Faso
+Burundi
+= Burundi
+Bután
+= Butão
+Cabo Verde
+= Cabo Verde
+Camboya
+= Camboja
+Camerún
+= Camarões
+Canadá
+= Canadá
+Catar
+= Catar
+Chad
+= Chade
+Chequia
+= Tchéquia
+China
+= China
+Chipre
+= Chipre
+Ciudad del Vaticano
+= Cidade do Vaticano
+Comoras
+= Comores
+Congo
+= Congo
+Corea del Norte
+= Coreia do Norte
+Corea del Sur
+= Coreia do Sul
+Côte d’Ivoire
+= Costa do Marfim
+Croacia
+= Croácia
+Dinamarca
+= Dinamarca
+Dominica
+= Dominica
+Egipto
+= Egito
+Emiratos Árabes Unidos
+= Emirados Árabes Unidos
+Eritrea
+= Eritreia
+Eslovaquia
+= Eslováquia
+Eslovenia
+= Eslovênia
+Estonia
+= Estônia
+Esuatini
+= Essuatíni
+Etiopía
+= Etiópia
+Filipinas
+= Filipinas
+Finlandia
+= Finlândia
+Fiyi
+= Fiji
+Gabón
+= Gabão
+Gambia
+= Gâmbia
+Georgia
+= Geórgia
+Ghana
+= Gana
+Granada
+= Granada
+Grecia
+= Grécia
+Guinea
+= Guiné
+Guinea Ecuatorial
+= Guiné Equatorial
+Guinea-Bisáu
+= Guiné-Bissau
+Guyana
+= Guiana
+Haití
+= Haiti
+Hungría
+= Hungria
+India
+= Índia
+Indonesia
+= Indonésia
+Irak
+= Iraque
+Irán
+= Irã
+Irlanda
+= Irlanda
+Islandia
+= Islândia
+Islas Marshall
+= Ilhas Marshall
+Islas Salomón
+= Ilhas Salomão
+Israel
+= Israel
+Italia
+= Itália
+Jamaica
+= Jamaica
+Japón
+= Japão
+Jordania
+= Jordânia
+Kazajistán
+= Cazaquistão
+Kenia
+= Quênia
+Kirguistán
+= Quirguistão
+Kiribati
+= Quiribati
+Kuwait
+= Kuwait
+Laos
+= Laos
+Lesoto
+= Lesoto
+Letonia
+= Letônia
+Líbano
+= Líbano
+Liberia
+= Libéria
+Libia
+= Líbia
+Liechtenstein
+= Liechtenstein
+Lituania
+= Lituânia
+Luxemburgo
+= Luxemburgo
+Macedonia del Norte
+= Macedônia do Norte
+Madagascar
+= Madagascar
+Malasia
+= Malásia
+Malaui
+= Malaui
+Maldivas
+= Maldivas
+Mali
+= Mali
+Malta
+= Malta
+Marruecos
+= Marrocos
+Mauricio
+= Maurício
+Mauritania
+= Mauritânia
+Micronesia
+= Micronésia
+Moldavia
+= Moldávia
+Mónaco
+= Mônaco
+Mongolia
+= Mongólia
+Montenegro
+= Montenegro
+Mozambique
+= Moçambique
+Myanmar (Birmania)
+= Mianmar (Birmânia)
+Namibia
+= Namíbia
+Nauru
+= Nauru
+Nepal
+= Nepal
+Níger
+= Níger
+Nigeria
+= Nigéria
+Noruega
+= Noruega
+Nueva Zelanda
+= Nova Zelândia
+Omán
+= Omã
+Países Bajos
+= Países Baixos
+Pakistán
+= Paquistão
+Palaos
+= Palau
+Papúa Nueva Guinea
+= Papua-Nova Guiné
+Polonia
+= Polônia
+Portugal
+= Portugal
+Reino Unido
+= Reino Unido
+República Centroafricana
+= República Centro-Africana
+República Democrática del Congo
+= República Democrática do Congo
+Ruanda
+= Ruanda
+Rumanía
+= Romênia
+Rusia
+= Rússia
+Samoa
+= Samoa
+San Cristóbal y Nieves
+= São Cristóvão e Névis
+San Marino
+= San Marino
+San Vicente y las Granadinas
+= São Vicente e Granadinas
+Santa Lucía
+= Santa Lúcia
+Santo Tomé y Príncipe
+= São Tomé e Príncipe
+Senegal
+= Senegal
+Serbia
+= Sérvia
+Seychelles
+= Seicheles
+Sierra Leona
+= Serra Leoa
+Singapur
+= Singapura
+Siria
+= Síria
+Somalia
+= Somália
+Sri Lanka
+= Sri Lanka
+Sudáfrica
+= África do Sul
+Sudán
+= Sudão
+Sudán del Sur
+= Sudão do Sul
+Suecia
+= Suécia
+Suiza
+= Suíça
+Surinam
+= Suriname
+Tailandia
+= Tailândia
+Taiwán
+= Taiwan
+Tanzania
+= Tanzânia
+Tayikistán
+= Tadjiquistão
+Territorios Palestinos
+= Territórios palestinos
+Timor-Leste
+= Timor-Leste
+Togo
+= Togo
+Tonga
+= Tonga
+Trinidad y Tobago
+= Trinidad e Tobago
+Túnez
+= Tunísia
+Turkmenistán
+= Turcomenistão
+Turquía
+= Turquia
+Tuvalu
+= Tuvalu
+Ucrania
+= Ucrânia
+Uganda
+= Uganda
+Uzbekistán
+= Uzbequistão
+Vanuatu
+= Vanuatu
+Vietnam
+= Vietnã
+Yemen
+= Iêmen
+Yibuti
+= Djibuti
+Zambia
+= Zâmbia
+Zimbabue
+= Zimbábue
+Argentina
+= Argentina
+Bolivia
+= Bolívia
+Brasil
+= Brasil
+Chile
+= Chile
+Colombia
+= Colômbia
+Costa Rica
+= Costa Rica
+Cuba
+= Cuba
+República Dominicana
+= República Dominicana
+Ecuador
+= Equador
+Guatemala
+= Guatemala
+Honduras
+= Honduras
+México
+= México
+Nicaragua
+= Nicarágua
+Panamá
+= Panamá
+Perú
+= Peru
+Paraguay
+= Paraguai
+El Salvador
+= El Salvador
+Uruguay
+= Uruguai
+Venezuela
+= Venezuela
+España
+= Espanha
+Estados Unidos
+= Estados Unidos
+Francia
+= França
+
+# The lines of business of a merchant
+Gastronomía
+= Gastronomia
+Indumentaria
+= Moda
+Belleza y bienestar
+= Beleza e bem-estar
+Librería y regalos
+= Livraria e presentes
+Deportes
+= Esportes
+Supermercado
+= Supermercado
+Electro y tecnología
+= Eletrônicos e tecnologia
+Turismo
+= Turismo
+Educación
+= Educação
+
+# What a contact is for
+Comercial
+= Comercial
+Reclamos
+= Reclamações
+Facturación
+= Faturamento
+
+# How each country calls its tax ID
+CIF / NIF
+= CIF / NIF
+CNPJ
+= CNPJ
+CUIT
+= CUIT
+Cédula jurídica
+= Cédula jurídica
+EIN
+= EIN
+NIT
+= NIT
+RFC o CURP
+= RFC ou CURP
+RIF
+= RIF
+RNC
+= RNC
+RTN
+= RTN
+RUC
+= RUC
+RUT
+= RUT
+SIREN
+= SIREN
+Número de registro de la empresa
+= Número de registro da empresa
+
+# The types of bank account
+Corriente
+= Corrente
+Vista
+= À vista
+Ahorro
+= Poupança
+Ahorros
+= Poupança
+Checking
+= Checking
+Savings
+= Savings
+
+# How a coupon of a shop is
+Creado
+= Criado
+Creándose
+= Sendo criado
+Con error
+= Com erro
+Borrado
+= Apagado

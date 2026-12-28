@@ -9,111 +9,113 @@ import qualified Data.String as S
 import Desk
 import Domain
 import Lif.Money
-import Look hiding (points)
+import Lif.Words
+import Look
+import Speech
 import Vef.Html hiding (start)
 import Vef.Url
 
 clientMark :: MerchantStatus -> Html msg
 clientMark = \case
-  Approved -> mark "good" "Aprobado"
-  Reviewing -> mark "warn" "En revisión"
-  Suspended -> mark "bad" "Suspendido"
-  Closed -> mark "" "De baja"
+  Approved -> mark "good" (tell "Aprobado")
+  Reviewing -> mark "warn" (tell "En revisión")
+  Suspended -> mark "bad" (tell "Suspendido")
+  Closed -> mark "" (tell "De baja")
 
 deeds :: Bool -> [Deed] -> Html msg
-deeds stores ds = grid (["Cuándo"] ++ ["Comercio" | stores] ++ ["Quién", "Qué hizo"])
-  [ (show i, [text (dated d.at)] ++ [maybe (text d.merchant) (\n -> goes ["plataforma", "comercios", show n] d.merchant) d.client | stores] ++ [text (if d.who == "" then d.signed else d.who), text d.what])
+deeds stores ds = grid ([tell "Cuándo"] ++ [(tell "Comercio") | stores] ++ [tell "Quién", tell "Qué hizo"])
+  [ (show i, [text (dated d.at)] ++ [maybe (text d.merchant) (\n -> goes ["plataforma", "comercios", show n] d.merchant) d.client | stores] ++ [text (if d.who == "" then d.signed else d.who), text (told d.what)])
   | (i, d) <- zip [0 :: Int ..] ds ]
 
 dossier :: Model -> Int -> String -> Html Msg
 dossier m n section' = case m.client of
   Got (Just c) -> screen c.client.name [clientMark c.client.status] (trouble m : tabs : page' c)
-  Got Nothing -> screen "Ese comercio no está" [] [goesAct ["plataforma", "comercios"] "Ver todos"]
-  other -> screen "Comercio" [] (once' other Again (const []))
+  Got Nothing -> screen (tell "Ese comercio no está") [] [goesAct ["plataforma", "comercios"] (tell "Ver todos")]
+  other -> screen (tell "Comercio") [] (once' other Again (const []))
   where
     f = m.form
     t = typed Wrote f
-    tabs = nav [class_ "tabs", aria "label" "Del comercio"] [link (at (["plataforma", "comercios", show n] ++ [to | to /= ""])) [aria "current" "page" | to == section'] [text what] | (to, what) <- [("", "Ficha"), ("productos", "Productos"), ("equipo", "Equipo y claves"), ("liquidaciones", "Liquidaciones"), ("correos", "Correos"), ("historial", "Historial")]]
+    tabs = nav [class_ "tabs", aria "label" (tell "Del comercio")] [link (at (["plataforma", "comercios", show n] ++ [to | to /= ""])) [aria "current" "page" | to == section'] [text what] | (to, what) <- [("", tell "Ficha"), ("productos", tell "Productos"), ("equipo", tell "Equipo y claves"), ("liquidaciones", tell "Liquidaciones"), ("correos", tell "Correos"), ("historial", tell "Historial")]]
     open' what kvs = Open (Just (n, what)) kvs
     page' c = case section' of
       "" -> card c
       "productos" -> selling c
       "equipo" -> people c
-      "liquidaciones" -> if null c.payouts then [empty' "Todavía no tiene ninguna." []] else map (payout m) c.payouts
-      "correos" -> p [class_ "hint"] [text "Los últimos 30 que le mandamos."] : (if null c.mails then [empty' "Ninguno todavía." []] else mails c.mails)
-      "historial" -> [p [class_ "hint"] [text "Lo último. El comercio lee que lo hizo la plataforma, y no quién."], deeds False c.deeds]
-      _ -> [empty' "Esta página no está." []]
+      "liquidaciones" -> if null c.payouts then [empty' (tell "Todavía no tiene ninguna.") []] else map (payout m) c.payouts
+      "correos" -> p [class_ "hint"] [text (tell "Los últimos 30 que le mandamos.")] : (if null c.mails then [empty' (tell "Ninguno todavía.") []] else mails c.mails)
+      "historial" -> [p [class_ "hint"] [text (tell "Lo último. El comercio lee que lo hizo la plataforma, y no quién.")], deeds False c.deeds]
+      _ -> [empty' (tell "Esta página no está.") []]
 
     card c =
       [ div [class_ "row"]
-          ([does' m (Do Approve) (if c.client.status == Suspended then "Levantar la suspensión" else "Aprobar") | c.client.status `elem` [Reviewing, Suspended]]
-            ++ [act (open' "ask" [("why", "")]) "Pedir cambios" | c.client.status == Reviewing] ++ [act (open' "suspend" [("why", "")]) "Suspender" | c.client.status == Approved]
-            ++ [does' m (Do Reopen) "Reabrir la cuenta" | c.client.status == Closed] ++ [small' (open' "close" [("why", "")]) "Dar de baja" | c.client.status /= Closed]) ]
-        ++ because m n "ask" "Qué tiene que cambiar" "Le llega por mail. Cuando lo cambie, vuelve a esperar que la miren" (Do (AskChanges (f # "why"))) "Pedírselo"
-        ++ because m n "suspend" "Motivo de la suspensión" "Lo lee el comercio. No se vende más; lo vendido se sigue canjeando y pagando" (Do (Suspend (f # "why"))) "Suspender la cuenta"
-        ++ because m n "close" "Motivo de la baja" ("Lo lee el comercio. Nadie de su equipo entra más, y sus claves dejan de andar." ++ (if null unpaid then "" else " Le quedan " ++ plural (length unpaid) "liquidación" "liquidaciones" ++ " sin pagar.")) (Do (Close (f # "why"))) "Dar de baja la cuenta"
-        ++ [notice "warn" [strong [] [text "Espera que alguien la mire. "], text (if c.statusNote == "" then "Otra cuenta tiene el mismo número fiscal, o se reabrió." else "Le habíamos pedido: " ++ c.statusNote)] | c.review]
-        ++ [notice (if c.client.status == Reviewing then "" else "bad") [text ((case c.client.status of { Reviewing -> "Le pedimos: "; Suspended -> "Suspendida por: "; _ -> "De baja por: " }) ++ c.statusNote)] | c.statusNote /= "", not c.review]
-        ++ [notice "" [text ("Al perfil le falta: " ++ S.intercalate ", " c.missing)] | not (null c.missing)]
-        ++ [notice "" [text "Todavía no confirmó su email."] | not c.confirmed]
-        ++ [ section [] [h2 [] [text "Perfil"], div [class_ "logo-row"] [maybe (div [class_ "logo none"] [text (S.take 1 pr.name)]) (\i -> div [class_ "logo"] [picture i "Su logo"]) pr.logo, p [] [text pr.description]]
-             , facts ([("Vende", span [] (map slip c.client.kinds)), ("País", text (landOf c.client.country))]
-                     ++ [(k, text v) | (k, v) <- [("Rubro", pr.category), ("Email", pr.email), ("Celular", pr.phone), ("Sitio web", pr.web), ("Instagram", pr.instagram), ("Facebook", pr.facebook)], v /= ""]
-                     ++ [("Ofrece en", text (S.intercalate ", " (map landOf pr.countries))), ("Desde", text (dated c.client.since)), ("Términos", if c.terms then text "Aceptados" else mark "warn" "Sin aceptar"), ("Zona horaria", span [] [text c.zone, text " ", small' (open' "zone" [("zone", c.zone)]) "Cambiar"])]) ]
+          ([does' m (Do Approve) (if c.client.status == Suspended then tell "Levantar la suspensión" else tell "Aprobar") | c.client.status `elem` [Reviewing, Suspended]]
+            ++ [act (open' "ask" [("why", "")]) (tell "Pedir cambios") | c.client.status == Reviewing] ++ [act (open' "suspend" [("why", "")]) (tell "Suspender") | c.client.status == Approved]
+            ++ [does' m (Do Reopen) (tell "Reabrir la cuenta") | c.client.status == Closed] ++ [small' (open' "close" [("why", "")]) (tell "Dar de baja") | c.client.status /= Closed]) ]
+        ++ because m n "ask" (tell "Qué tiene que cambiar") (tell "Le llega por mail. Cuando lo cambie, vuelve a esperar que la miren") (Do (AskChanges (f # "why"))) (tell "Pedírselo")
+        ++ because m n "suspend" (tell "Motivo de la suspensión") (tell "Lo lee el comercio. No se vende más; lo vendido se sigue canjeando y pagando") (Do (Suspend (f # "why"))) (tell "Suspender la cuenta")
+        ++ because m n "close" (tell "Motivo de la baja") (unwords (tell "Lo lee el comercio. Nadie de su equipo entra más, y sus claves dejan de andar." : [telling "Le {n:queda 1 liquidación|quedan {n} liquidaciones} sin pagar." [("n", Count (length unpaid))] | not (null unpaid)])) (Do (Close (f # "why"))) (tell "Dar de baja la cuenta")
+        ++ [notice "warn" [strong [] [text (tell "Espera que alguien la mire.")], text " ", text (if c.statusNote == "" then tell "Otra cuenta tiene el mismo número fiscal, o se reabrió." else telling "Le habíamos pedido: {what}" [("what", As c.statusNote)])] | c.review]
+        ++ [notice (if c.client.status == Reviewing then "" else "bad") [text (case c.client.status of { Reviewing -> telling "Le pedimos: {what}" asked'; Suspended -> telling "Suspendida por: {what}" asked'; _ -> telling "De baja por: {what}" asked' })] | c.statusNote /= "", not c.review, let asked' = [("what", As c.statusNote)]]
+        ++ [notice "" [text (telling "Al perfil le falta: {what}" [("what", Joined ", " c.missing)])] | not (null c.missing)]
+        ++ [notice "" [text (tell "Todavía no confirmó su email.")] | not c.confirmed]
+        ++ [ section [] [h2 [] [text (tell "Perfil")], div [class_ "logo-row"] [maybe (div [class_ "logo none"] [text (S.take 1 pr.name)]) (\i -> div [class_ "logo"] [picture i (tell "Su logo")]) pr.logo, p [] [text pr.description]]
+             , facts ([(tell "Vende", span [] (map slip c.client.kinds)), (tell "País", text (landOf c.client.country))]
+                     ++ [(k, text v) | (k, v) <- [(tell "Rubro", tell pr.category), (tell "Email", pr.email), (tell "Celular", pr.phone), (tell "Sitio web", pr.web), ("Instagram", pr.instagram), ("Facebook", pr.facebook)], v /= ""]
+                     ++ [(tell "Ofrece en", text (S.intercalate ", " (map landOf pr.countries))), (tell "Desde", text (dated c.client.since)), (tell "Términos", if c.terms then text (tell "Aceptados") else mark "warn" (tell "Sin aceptar")), (tell "Zona horaria", span [] [text c.zone, text " ", small' (open' "zone" [("zone", c.zone)]) (tell "Cambiar")])]) ]
            ]
-        ++ doing m n "zone" (Do (SetZone (f # "zone"))) "Cambiarla" [t "zone" "Zona horaria" "Como America/Montevideo. Cambia los días en que cierran sus períodos y vencen sus códigos nuevos" []]
-        ++ [ section [] [h2 [] [text "Datos fiscales"], facts ([("Razón social", text pr.legalName), (maybe "Número fiscal" (.tax) (country c.client.country), text pr.taxId), ("Domicilio", text (S.intercalate ", " [x | x <- [pr.address, pr.city], x /= ""]))] ++ [("IVA", text (vatName v)) | Just v <- [pr.vat]]
-                 ++ [("Estado", case pr.taxStatus of { Verified -> mark "good" "Verificados"; Checking -> mark "warn" "Por verificar"; ToCorrect -> mark "" ("Se pidió corregirlos: " ++ pr.taxNote) })])
-             , div [class_ "row"] ([does' m (Do TaxOk) "Están bien" | pr.taxStatus /= Verified] ++ [act (open' "tax" [("why", "")]) "Pedir que los corrija" | pr.taxStatus /= ToCorrect] ++ [quick m (Do TaxAgain) "Volver a revisarlos" | pr.taxStatus /= Checking]) ] ]
-        ++ because m n "tax" "Qué hay que corregir" "Le llega por mail" (Do (TaxWrong (f # "why"))) "Pedírselo"
-        ++ [ section [] [h2 [] [text "Acuerdo comercial"], case c.agreement of
-               Nothing -> p [class_ "hint"] [text "Se propone cuando elige su rubro."]
-               Just a -> facts [("Gift cards", text (percent' a.cardPoints ++ " %")), ("Vouchers", text (percent' a.voucherPoints ++ " %")), ("Se liquida", text (everyName a.every)), ("Se paga a los", text (plural a.days "día" "días")), ("Rige desde", if a.confirmed then text (dated a.since) else mark "warn" "Propuesto, falta confirmarlo")]
-             , div [class_ "row"] [act (open' "agree" (maybe [("cardPoints", "12"), ("voucherPoints", "12"), ("every", "Month"), ("days", "30")] (\a -> [("cardPoints", percent' a.cardPoints), ("voucherPoints", percent' a.voucherPoints), ("every", show a.every), ("days", show a.days)]) c.agreement)) (if maybe False (.confirmed) c.agreement then "Cambiarlo" else "Revisarlo y confirmarlo")] ] ]
-        ++ doing m n "agree" (Do (Agree (Agreement {cardPoints = points (f # "cardPoints"), voucherPoints = points (f # "voucherPoints"), every = fromMaybe Month (read (f # "every")), days = fromMaybe 0 (read (S.strip (f # "days"))), confirmed = True, since = ""}))) "Confirmar el acuerdo"
-             [ p [class_ "hint"] [text "Recalcula lo que no se liquidó y las facturas sin aprobar. Lo pagado y las órdenes de pago quedan como están."]
-             , div [class_ "pair"] [t "cardPoints" "Comisión de gift cards (%)" "" [attribute "inputmode" "decimal"], t "voucherPoints" "Comisión de vouchers (%)" "" [attribute "inputmode" "decimal"]]
-             , div [class_ "pair"] [chosen Wrote f "every" "Se liquida" "" [("Month", "Cada mes"), ("Fortnight", "Cada quincena"), ("Week", "Cada semana")], t "days" "Plazo de pago, en días" "" [attribute "inputmode" "numeric"]] ]
-        ++ [ section [] ([h2 [] [text "Cuentas bancarias"]] ++ (if null c.banks then [p [class_ "hint"] [text "No cargó ninguna."]] else concat
-               [ [div [class_ "row"] ([text (b.bank ++ ", " ++ b.currency ++ ", termina en " ++ b.ending ++ ", de " ++ b.holder)] ++ [mark "warn" "Otro titular" | b.otherHolder] ++ [bank b]
-                   ++ (if opened m b.id "whole" then [] else [small' (Whole b.id) "Ver los datos"]))]
-                   ++ (if not (opened m b.id "whole") then [] else [div [class_ "change"] (once' m.whole (Whole b.id) (either (\w -> [notice "bad" [text w.why]]) (\w -> [wholeOf w]))
-                        ++ [div [class_ "row"] ((if b.status == ToVerify then [does' m (Judge b.id) "Está bien: verificarla", act (Open (Just (b.id, "bank")) [("why", "")]) "Rechazarla"] else []) ++ [act (Open Nothing []) "Cerrar"])])])
-                   ++ because m b.id "bank" "Por qué no sirve" "Le llega por mail" (Judge b.id) "Rechazarla"
-               | b <- c.banks ]) ++ [act (open' "load" [("country", c.client.country), ("holder", pr.legalName)]) "Cargarle una cuenta" | not (isJust m.open)]) ]
-        ++ doing m n "load" Load' "Cargarla ya verificada"
-             (bankInputs Wrote f ("Se le paga en " ++ bankCurrency (f # "country")) bankCountries [] ++ [picking Pick f "proof" "Constancia bancaria" "Opcional, en PDF, JPG o PNG" m.proof, p [class_ "hint"] [text "Reemplaza a la que tenga en esa moneda, y se lo avisamos por mail."]])
-        ++ [section [] [h2 [] [text "Contactos"], if null pr.contacts then p [class_ "hint"] [text "No cargó ninguno."] else grid ["Nombre", "Email", "Celular", "Para qué"] [(show x.id, [text x.name, text x.email, text x.phone, text x.about]) | x <- pr.contacts]]]
-        ++ [section [] [h2 [] [text "Sucursales"], if null c.branches then p [class_ "hint"] [text "No cargó ninguna."] else grid ["Nombre", "Dirección", "Teléfono", "Estado"] [(show b.id, [text b.name, text (S.intercalate ", " [x | x <- [b.address, b.city], x /= ""]), text b.phone, if b.active then mark "good" "Activa" else mark "" "Inactiva"]) | b <- c.branches]]]
-        ++ [ section [] [h2 [] [text "Qué puede hacer"], div [class_ "row"] [span [] [text "Claves para la API: "], if c.keysOn then mark "good" "Habilitadas" else mark "" "Apagadas", quick m (Do (SetKeys (not c.keysOn))) (if c.keysOn then "Apagarlas" else "Habilitarlas")]
-             , div [class_ "row"] [span [] [text "Pedir los datos de quien usa el código: "], if c.asksOn then mark "good" "Habilitado" else mark "" "Apagado", quick m (Do (SetAsks (not c.asksOn))) (if c.asksOn then "Apagarlo" else "Habilitarlo")] ] ]
+        ++ doing m n "zone" (Do (SetZone (f # "zone"))) (tell "Cambiarla") [t "zone" (tell "Zona horaria") (tell "Como America/Montevideo. Cambia los días en que cierran sus períodos y vencen sus códigos nuevos") []]
+        ++ [ section [] [h2 [] [text (tell "Datos fiscales")], facts ([(tell "Razón social", text pr.legalName), (maybe (tell "Número fiscal") (.tax) (country c.client.country), text pr.taxId), (tell "Domicilio", text (S.intercalate ", " [x | x <- [pr.address, pr.city], x /= ""]))] ++ [("IVA", text (vatName v)) | Just v <- [pr.vat]]
+                 ++ [(tell "Estado", case pr.taxStatus of { Verified -> mark "good" (tell "Verificados"); Checking -> mark "warn" (tell "Por verificar"); ToCorrect -> mark "" (telling "Se pidió corregirlos: {what}" [("what", As pr.taxNote)]) })])
+             , div [class_ "row"] ([does' m (Do TaxOk) (tell "Están bien") | pr.taxStatus /= Verified] ++ [act (open' "tax" [("why", "")]) (tell "Pedir que los corrija") | pr.taxStatus /= ToCorrect] ++ [quick m (Do TaxAgain) (tell "Volver a revisarlos") | pr.taxStatus /= Checking]) ] ]
+        ++ because m n "tax" (tell "Qué hay que corregir") (tell "Le llega por mail") (Do (TaxWrong (f # "why"))) (tell "Pedírselo")
+        ++ [ section [] [h2 [] [text (tell "Acuerdo comercial")], case c.agreement of
+               Nothing -> p [class_ "hint"] [text (tell "Se propone cuando elige su rubro.")]
+               Just a -> facts [(tell "Gift cards", text (points a.cardPoints)), (tell "Vouchers", text (points a.voucherPoints)), (tell "Se liquida", text (everyName a.every)), (tell "Se paga a los", text (telling "{n:1 día|{n} días}" [("n", Count a.days)])), (tell "Rige desde", if a.confirmed then text (dated a.since) else mark "warn" (tell "Propuesto, falta confirmarlo"))]
+             , div [class_ "row"] [act (open' "agree" (maybe [("cardPoints", "12"), ("voucherPoints", "12"), ("every", "Month"), ("days", "30")] (\a -> [("cardPoints", percent' a.cardPoints), ("voucherPoints", percent' a.voucherPoints), ("every", show a.every), ("days", show a.days)]) c.agreement)) (if maybe False (.confirmed) c.agreement then tell "Cambiarlo" else tell "Revisarlo y confirmarlo")] ] ]
+        ++ doing m n "agree" (Do (Agree (Agreement {cardPoints = hundredths (f # "cardPoints"), voucherPoints = hundredths (f # "voucherPoints"), every = fromMaybe Month (read (f # "every")), days = fromMaybe 0 (read (S.strip (f # "days"))), confirmed = True, since = ""}))) (tell "Confirmar el acuerdo")
+             [ p [class_ "hint"] [text (tell "Recalcula lo que no se liquidó y las facturas sin aprobar. Lo pagado y las órdenes de pago quedan como están.")]
+             , div [class_ "pair"] [t "cardPoints" (tell "Comisión de gift cards (%)") "" [attribute "inputmode" "decimal"], t "voucherPoints" (tell "Comisión de vouchers (%)") "" [attribute "inputmode" "decimal"]]
+             , div [class_ "pair"] [chosen Wrote f "every" (tell "Se liquida") "" [("Month", tell "Cada mes"), ("Fortnight", tell "Cada quincena"), ("Week", tell "Cada semana")], t "days" (tell "Plazo de pago, en días") "" [attribute "inputmode" "numeric"]] ]
+        ++ [ section [] ([h2 [] [text (tell "Cuentas bancarias")]] ++ (if null c.banks then [p [class_ "hint"] [text (tell "No cargó ninguna.")]] else concat
+               [ [div [class_ "row"] ([text (telling "{bank}, {currency}, termina en {ending}, de {name}" [("bank", As b.bank), ("currency", As b.currency), ("ending", As b.ending), ("name", As b.holder)])] ++ [mark "warn" (tell "Otro titular") | b.otherHolder] ++ [bank b]
+                   ++ (if opened m b.id "whole" then [] else [small' (Whole b.id) (tell "Ver los datos")]))]
+                   ++ (if not (opened m b.id "whole") then [] else [div [class_ "change"] (once' m.whole (Whole b.id) (either (\w -> [notice "bad" [text (told w.why)]]) (\w -> [wholeOf w]))
+                        ++ [div [class_ "row"] ((if b.status == ToVerify then [does' m (Judge b.id) (tell "Está bien: verificarla"), act (Open (Just (b.id, "bank")) [("why", "")]) (tell "Rechazarla")] else []) ++ [act (Open Nothing []) (tell "Cerrar")])])])
+                   ++ because m b.id "bank" (tell "Por qué no sirve") (tell "Le llega por mail") (Judge b.id) (tell "Rechazarla")
+               | b <- c.banks ]) ++ [act (open' "load" [("country", c.client.country), ("holder", pr.legalName)]) (tell "Cargarle una cuenta") | not (isJust m.open)]) ]
+        ++ doing m n "load" Load' (tell "Cargarla ya verificada")
+             (bankInputs Wrote f (telling "Se le paga en {currency}" [("currency", As (bankCurrency (f # "country")))]) bankCountries [] ++ [picking Pick f "proof" (tell "Constancia bancaria") (tell "Opcional, en PDF, JPG o PNG") m.proof, p [class_ "hint"] [text (tell "Reemplaza a la que tenga en esa moneda, y se lo avisamos por mail.")]])
+        ++ [section [] [h2 [] [text (tell "Contactos")], if null pr.contacts then p [class_ "hint"] [text (tell "No cargó ninguno.")] else grid [tell "Nombre", tell "Email", tell "Celular", tell "Para qué"] [(show x.id, [text x.name, text x.email, text x.phone, text x.about]) | x <- pr.contacts]]]
+        ++ [section [] [h2 [] [text (tell "Sucursales")], if null c.branches then p [class_ "hint"] [text (tell "No cargó ninguna.")] else grid [tell "Nombre", tell "Dirección", tell "Teléfono", tell "Estado"] [(show b.id, [text b.name, text (S.intercalate ", " [x | x <- [b.address, b.city], x /= ""]), text b.phone, if b.active then mark "good" (tell "Activa") else mark "" (tell "Inactiva")]) | b <- c.branches]]]
+        ++ [ section [] [h2 [] [text (tell "Qué puede hacer")], div [class_ "row"] [span [] [text (tell "Claves para la API:")], if c.keysOn then mark "good" (tell "Habilitadas") else mark "" (tell "Apagadas"), quick m (Do (SetKeys (not c.keysOn))) (if c.keysOn then tell "Apagarlas" else tell "Habilitarlas")]
+             , div [class_ "row"] [span [] [text (tell "Pedir los datos de quien usa el código:")], if c.asksOn then mark "good" (tell "Habilitado") else mark "" (tell "Apagado"), quick m (Do (SetAsks (not c.asksOn))) (if c.asksOn then tell "Apagarlo" else tell "Habilitarlo")] ] ]
       where
         pr = c.profile
         unpaid = [x | x <- c.payouts, x.status `notElem` [Paid, Rejected]]
 
     bank b = case b.status of
-      ToVerify -> mark "warn" "Por verificar"
-      BankVerified -> mark "good" "Verificada"
-      BankRejected -> mark "bad" ("Rechazada: " ++ b.note)
-      BankReplaced -> mark "" "Reemplazada"
-      Withdrawn -> mark "" "Retirada"
+      ToVerify -> mark "warn" (tell "Por verificar")
+      BankVerified -> mark "good" (tell "Verificada")
+      BankRejected -> mark "bad" (telling "Rechazada: {why}" [("why", As b.note)])
+      BankReplaced -> mark "" (tell "Reemplazada")
+      Withdrawn -> mark "" (tell "Retirada")
 
     selling c =
-      [ section [] ([h2 [] [text "Productos"], p [class_ "hint"] [text "El nombre se cambia siempre; el valor, mientras no haya vendido ninguno."]]
-          ++ (if null c.products then [empty' "No cargó ninguno." []] else concat [
+      [ section [] ([h2 [] [text (tell "Productos")], p [class_ "hint"] [text (tell "El nombre se cambia siempre; el valor, mientras no haya vendido ninguno.")]]
+          ++ (if null c.products then [empty' (tell "No cargó ninguno.") []] else concat [
                [article [class_ "lot", keyed (show x.id)]
-                 ([ header [] [h3 [] [text x.name], slip (kindOf x.offer), text (offerText x.currency x.offer), productMark x.status]
-                  , facts [("Vendidos", text (show x.sold)), ("Usados", text (show x.used)), ("Quedan", text (maybe (maybe "Sin límite" show x.free) (price x.currency) x.budget)), ("Publicación", text (maybe "Ninguna" (.name) x.publication))]
-                  , div [class_ "row"] ([small' (Open (Just (x.id, "rename")) [("name", x.name)]) "Cambiar el nombre" | x.status /= Ended] ++ [small' (Open (Just (x.id, "correct")) (offerFields x.offer)) "Corregir el valor" | x.status /= Ended, x.sold == 0] ++ [quick m (Do (ToDraft x.id)) "Volver a borrador" | x.status `elem` [Active, Paused], x.sold == 0]
-                                     ++ [small' (Open (Just (u.lot, "annul")) [("why", "")]) ("Anular el lote " ++ show u.lot) | u <- mine c x]) ]
-                   ++ concat [doing m u.lot "annul" (Do (AnnulLot u.lot (f # "why"))) ("Anular el lote " ++ show u.lot) [p [] [text ("Cargado el " ++ dated u.created ++ ". No vendió nada: sus códigos se borran, y no se puede deshacer.")], area Wrote f "why" "Por qué se anula" "Lo ve el comercio, en el lote" 2] | u <- mine c x]
-                   ++ doing m x.id "rename" (Do (Rename x.id (f # "name"))) "Cambiarlo" [t "name" "Nombre nuevo" "Se ve también en lo que ya se vendió" []]
-                   ++ doing m x.id "correct" (Do (Correct x.id (offerFrom x.offer) (f # "why"))) "Corregirlo" (offerInputs x.offer ++ [area Wrote f "why" "Por qué se corrige" "Le llega al Administrador, con el valor de antes y el nuevo" 2] ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "offer"]))]
+                 ([ header [] [h3 [] [text x.name], slip (kindOf x.offer), text (told (offerText x.currency x.offer)), productMark x.status]
+                  , facts [(tell "Vendidos", text (show x.sold)), (tell "Usados", text (show x.used)), (tell "Quedan", text (maybe (maybe (tell "Sin límite") show x.free) (priced x.currency) x.budget)), (tell "Publicación", text (maybe (tell "Ninguna") (.name) x.publication))]
+                  , div [class_ "row"] ([small' (Open (Just (x.id, "rename")) [("name", x.name)]) (tell "Cambiar el nombre") | x.status /= Ended] ++ [small' (Open (Just (x.id, "correct")) (offerFields x.offer)) (tell "Corregir el valor") | x.status /= Ended, x.sold == 0] ++ [quick m (Do (ToDraft x.id)) (tell "Volver a borrador") | x.status `elem` [Active, Paused], x.sold == 0]
+                                     ++ [small' (Open (Just (u.lot, "annul")) [("why", "")]) (telling "Anular el lote {n}" [("n", As (show u.lot))]) | u <- mine c x]) ]
+                   ++ concat [doing m u.lot "annul" (Do (AnnulLot u.lot (f # "why"))) (telling "Anular el lote {n}" [("n", As (show u.lot))]) [p [] [text (telling "Cargado el {day}. No vendió nada: sus códigos se borran, y no se puede deshacer." [("day", Dated u.created)])], area Wrote f "why" (tell "Por qué se anula") (tell "Lo ve el comercio, en el lote") 2] | u <- mine c x]
+                   ++ doing m x.id "rename" (Do (Rename x.id (f # "name"))) (tell "Cambiarlo") [t "name" (tell "Nombre nuevo") (tell "Se ve también en lo que ya se vendió") []]
+                   ++ doing m x.id "correct" (Do (Correct x.id (offerFrom x.offer) (f # "why"))) (tell "Corregirlo") (offerInputs x.offer ++ [area Wrote f "why" (tell "Por qué se corrige") (tell "Le llega al Administrador, con el valor de antes y el nuevo") 2] ++ [p [class_ "wrong", role "alert"] [text (told w.why)] | Just w <- [f.wrong], w.field == "offer"]))]
              | x <- c.products ]))
-      , section [] [h2 [] [text "Publicaciones"], if null c.pubs then empty' "No armó ninguna." [] else grid ["Nombre", "Estado", "En el canal", ""]
-          [(show x.id, [text x.name, pubMark x, text x.seen, if x.status == PubActive then quick m (Do (PausePub x.id)) "Pausar" else if x.status == PubPaused then quick m (Do (ResumePub x.id)) "Reanudar" else if x.status == InReview then goes ["plataforma", "publicaciones"] "Revisarla" else nothing]) | x <- c.pubs]] ]
+      , section [] [h2 [] [text (tell "Publicaciones")], if null c.pubs then empty' (tell "No armó ninguna.") [] else grid [tell "Nombre", tell "Estado", tell "En el canal", ""]
+          [(show x.id, [text x.name, pubMark x, text (told x.seen), if x.status == PubActive then quick m (Do (PausePub x.id)) (tell "Pausar") else if x.status == PubPaused then quick m (Do (ResumePub x.id)) (tell "Reanudar") else if x.status == InReview then goes ["plataforma", "publicaciones"] (tell "Revisarla") else nothing]) | x <- c.pubs]] ]
     mine c x = filter (\u -> u.product == x.id) c.unsold
-    productMark = \case { Draft -> mark "" "Borrador"; Active -> mark "good" "Activo"; Paused -> mark "warn" "Pausado"; Ended -> mark "" "Vencido" }
+    productMark = \case { Draft -> mark "" (tell "Borrador"); Active -> mark "good" (tell "Activo"); Paused -> mark "warn" (tell "Pausado"); Ended -> mark "" (tell "Vencido") }
 
     -- the value alone, as what kind of value it is does not change
     offerFields = \case
@@ -124,14 +126,14 @@ dossier m n section' = case m.client of
       Off a c -> [("a", written a), ("c", c)]
       Gift g c -> [("a", g), ("c", c)]
     offerInputs = \case
-      Card (Fixed _) _ -> [amount' "a" "Valor correcto"]
-      Card (Between _ _) _ -> [div [class_ "pair"] [amount' "a" "Desde", amount' "b" "Hasta"]]
-      Good _ -> [amount' "a" "Valor correcto"]
-      Percent _ _ -> [amount' "a" "Porcentaje correcto", condition]
-      Off _ _ -> [amount' "a" "Monto correcto", condition]
-      Gift _ _ -> [t "a" "Qué se regala" "" [], condition]
+      Card (Fixed _) _ -> [amount' "a" (tell "Valor correcto")]
+      Card (Between _ _) _ -> [div [class_ "pair"] [amount' "a" (tell "Desde"), amount' "b" (tell "Hasta")]]
+      Good _ -> [amount' "a" (tell "Valor correcto")]
+      Percent _ _ -> [amount' "a" (tell "Porcentaje correcto"), condition]
+      Off _ _ -> [amount' "a" (tell "Monto correcto"), condition]
+      Gift _ _ -> [t "a" (tell "Qué se regala") "" [], condition]
     amount' k what = t k what "" [attribute "inputmode" "decimal"]
-    condition = t "c" "Condición" "" []
+    condition = t "c" (tell "Condición") "" []
     offerFrom = \case
       Card (Fixed _) u -> Card (Fixed (cash' "a")) u
       Card (Between _ _) u -> Card (Between (cash' "a") (cash' "b")) u
@@ -142,14 +144,14 @@ dossier m n section' = case m.client of
     cash' k = fromMaybe zero (money' (f # k))
 
     people c =
-      [ section [] ([h2 [] [text "Equipo"]] ++ [act (open' "admin" [("name", ""), ("email", "")]) "Invitar a un Administrador" | not (isJust m.open)]
-          ++ doing m n "admin" Invite' "Enviar la invitación" [div [class_ "pair"] [t "name" "Nombre" "" [], t "email" "Email" "" [type_ "email"]]]
-          ++ [grid ["Nombre", "Email", "Rol", ""] [(show x.id, [text x.name, text x.email, text (roleName' x.role), if opened m x.id "gone" then div [class_ "row"] [button [type_ "button", class_ "danger", disabled m.busy, onClick (Do (MemberGone x.id))] [text "Quitarle el acceso"], act (Open Nothing []) "Cancelar"] else div [class_ "row"] ([mark "warn" "Invitación pendiente" | x.waiting] ++ [small' (Open (Just (x.id, "gone")) []) "Quitarle el acceso"])]) | x <- c.team]])
-      , section [] ([h2 [] [text "Claves"]] ++ (if null c.keys then [p [class_ "hint"] [text "No tiene ninguna."]] else
-          [grid ["Nombre", "Empieza con", "Puede", "Vence", "Último uso", ""] [(show k.id, [text k.name, codeText (k.prefix ++ "…"), text (if k.writes then "Leer y cambiar" else "Sólo leer"), if k.ends == "" then text "Sin vencimiento" else if k.expired then mark "bad" ("Venció el " ++ dated k.ends) else text (dated k.ends), text (if k.used == "" then "Nunca" else dated k.used)
-            , div [class_ "row"] [quick m (Do (KeyWrites k.id (not k.writes))) (if k.writes then "Dejarla en sólo lectura" else "Dejar que cambie cosas"), small' (Open (Just (k.id, "ends")) [("day", k.ends)]) "Vencimiento", quick m (Do (KeyGone k.id)) "Eliminar"]]) | k <- c.keys]]
-          ++ concat [doing m k.id "ends" (Do (KeyEnds k.id (f # "day"))) "Guardarlo" [t "day" ("Hasta cuándo vale la clave " ++ k.name) "Vacío, no vence" [type_ "date"]] | k <- c.keys])) ]
+      [ section [] ([h2 [] [text (tell "Equipo")]] ++ [act (open' "admin" [("name", ""), ("email", "")]) (tell "Invitar a un Administrador") | not (isJust m.open)]
+          ++ doing m n "admin" Invite' (tell "Enviar la invitación") [div [class_ "pair"] [t "name" (tell "Nombre") "" [], t "email" (tell "Email") "" [type_ "email"]]]
+          ++ [grid [tell "Nombre", tell "Email", tell "Rol", ""] [(show x.id, [text x.name, text x.email, text (roleName' x.role), if opened m x.id "gone" then div [class_ "row"] [button [type_ "button", class_ "danger", disabled m.busy, onClick (Do (MemberGone x.id))] [text (tell "Quitarle el acceso")], act (Open Nothing []) (tell "Cancelar")] else div [class_ "row"] ([mark "warn" (tell "Invitación pendiente") | x.waiting] ++ [small' (Open (Just (x.id, "gone")) []) (tell "Quitarle el acceso")])]) | x <- c.team]])
+      , section [] ([h2 [] [text (tell "Claves")]] ++ (if null c.keys then [p [class_ "hint"] [text (tell "No tiene ninguna.")]] else
+          [grid [tell "Nombre", tell "Empieza con", tell "Puede", tell "Vence", tell "Último uso", ""] [(show k.id, [text k.name, codeText (k.prefix ++ "…"), text (if k.writes then tell "Leer y cambiar" else tell "Sólo leer"), if k.ends == "" then text (tell "Sin vencimiento") else if k.expired then mark "bad" (telling "Venció el {day}" [("day", Dated k.ends)]) else text (dated k.ends), text (if k.used == "" then tell "Nunca" else dated k.used)
+            , div [class_ "row"] [quick m (Do (KeyWrites k.id (not k.writes))) (if k.writes then tell "Dejarla en sólo lectura" else tell "Dejar que cambie cosas"), small' (Open (Just (k.id, "ends")) [("day", k.ends)]) (tell "Vencimiento"), quick m (Do (KeyGone k.id)) (tell "Eliminar")]]) | k <- c.keys]]
+          ++ concat [doing m k.id "ends" (Do (KeyEnds k.id (f # "day"))) (tell "Guardarlo") [t "day" (telling "Hasta cuándo vale la clave {name}" [("name", As k.name)]) (tell "Vacío, no vence") [type_ "date"]] | k <- c.keys])) ]
 
-    landOf c = maybe c (.name) (country c)
-    everyName = \case { Month -> "Cada mes"; Fortnight -> "Cada quincena"; Week -> "Cada semana" }
-    vatName = \case { Registered -> "Responsable inscripto"; Simplified -> "Monotributo"; Exempt -> "Exento"; NotReached -> "No alcanzado" }
+    landOf = told . landName
+    everyName = \case { Month -> tell "Cada mes"; Fortnight -> tell "Cada quincena"; Week -> tell "Cada semana" }
+    vatName = \case { Registered -> tell "Responsable inscripto"; Simplified -> tell "Monotributo"; Exempt -> tell "Exento"; NotReached -> tell "No alcanzado" }

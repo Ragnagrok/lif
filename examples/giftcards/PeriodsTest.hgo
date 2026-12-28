@@ -5,6 +5,7 @@ import Domain
 import Lif.Clock
 import Periods
 import Test.QuickCheck
+import Words
 
 every' :: Int -> Every
 every' n = case mod n 3 of
@@ -36,4 +37,4 @@ whatTheyAre =
     === [("2028-02-01", "2028-02-29"), ("2026-12-01", "2026-12-31"), ("2027-02-16", "2027-02-28"), ("2027-03-01", "2027-03-15"), ("2028-02-16", "2028-02-29"), ("2026-12-21", "2026-12-27"), ("2026-12-21", "2026-12-27")]
 
 theirNames :: Property
-theirNames = [periodName Month "2026-12-01", periodName Fortnight "2027-01-01", periodName Fortnight "2027-01-16"] === ["diciembre de 2026", "1.ª quincena de enero de 2027", "2.ª quincena de enero de 2027"]
+theirNames = map (inLang Es) [periodName Month "2026-12-01", periodName Fortnight "2027-01-01", periodName Fortnight "2027-01-16"] === ["diciembre de 2026", "1.ª quincena de enero de 2027", "2.ª quincena de enero de 2027"]

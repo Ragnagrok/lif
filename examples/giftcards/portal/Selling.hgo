@@ -8,8 +8,10 @@ import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Goods
+import Lif.Words
 import Look
 import qualified Lots
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
@@ -85,19 +87,19 @@ update env msg m = case msg of
     Left w -> let f' = f {wrong = Just w} in (m {form = f'}, toWrong f', Quiet)
     Right p -> (m {form = sent f}, [ask env.server portal.saveProduct (on' f "sure", p) Saved], Quiet)
   Saved r -> case answered r f of
-    Right n -> (m, [goTo (at ["catalogo", show n])], Say "Guardado")
+    Right n -> (m, [goTo (at ["catalogo", show n])], Toast (tell "Guardado"))
     Left f' -> (m {form = f'}, toWrong f', Quiet)
   Deleting b -> (m {deleting = b, problem = ""}, [], Quiet)
-  Set to' -> (m, [ask env.server portal.setProduct (n', to') (SetDone (if to' == Active then "El producto está activo" else "Quedó en pausa"))], Quiet)
-  Activate n -> (m, [ask env.server portal.setProduct (n, Active) (SetDone "El producto está activo")], Quiet)
-  Join -> (m, [ask env.server portal.joinPub n' (SetDone "Ya está en la publicación")], Quiet)
+  Set to' -> (m, [ask env.server portal.setProduct (n', to') (SetDone (if to' == Active then tell "El producto está activo" else tell "Quedó en pausa"))], Quiet)
+  Activate n -> (m, [ask env.server portal.setProduct (n, Active) (SetDone (tell "El producto está activo"))], Quiet)
+  Join -> (m, [ask env.server portal.joinPub n' (SetDone (tell "Ya está en la publicación"))], Quiet)
   Delete -> (m, [ask env.server portal.deleteProduct n' Deleted], Quiet)
   SetDone said r -> case answered r f of
-    Right () -> (m {problem = ""}, [if m.which == List then ask env.server portal.catalog m.asked Listed' else ask env.server portal.product n' Renewed], Say said)
-    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+    Right () -> (m {problem = ""}, [if m.which == List then ask env.server portal.catalog m.asked Listed' else ask env.server portal.product n' Renewed], Toast said)
+    Left f' -> (m {problem = maybe "" (told . (.why)) f'.wrong}, [], Quiet)
   Deleted r -> case answered r f of
-    Right () -> (m, [perform (Back' <$> remembered "catalogo")], Say "Borrador eliminado")
-    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+    Right () -> (m, [perform (Back' <$> remembered "catalogo")], Toast (tell "Borrador eliminado"))
+    Left f' -> (m {problem = maybe "" (told . (.why)) f'.wrong}, [], Quiet)
   InLots x -> case (m.this, m.lots) of
     (Got (Just page), Just l) ->
       let (l', cs, next) = Lots.update env page x l
@@ -105,9 +107,9 @@ update env msg m = case msg of
           cs' = map (fmap InLots) cs
        in case next of
          Lots.Stay -> (m', cs', Quiet)
-         Lots.Saying t -> (m', cs', Say t)
-         Lots.Renew t -> (m', cs' ++ [ask env.server portal.product n' Renewed], Say t)
-         Lots.Done' t -> (m', cs' ++ [goTo (at ["catalogo", show n'])], Say t)
+         Lots.Saying t -> (m', cs', Toast t)
+         Lots.Renew t -> (m', cs' ++ [ask env.server portal.product n' Renewed], Toast t)
+         Lots.Done' t -> (m', cs' ++ [goTo (at ["catalogo", show n'])], Toast t)
     _ -> (m, [], Quiet)
   Renew -> (m, [ask env.server portal.product n' Renewed], Quiet)
   Renewed l -> (case l of { Got _ -> m {this = l}; _ -> m }, [], Quiet)
@@ -140,49 +142,49 @@ under m = case (m.which, m.this) of
 
 view :: Env -> Model -> Html Msg
 view env m = case m.which of
-  List -> screen (maybe "Catálogo" (snd . kindNames) m.asked.kind) [goesMain (["catalogo", "nuevo"] ++ map kindWord (maybe [] pure m.asked.kind)) "Crear producto" | may env EditProducts] (once' m.list Again (\c -> viewList env m c))
-  Edit _ -> screen "Editar producto" [] (inPage (\x -> [form [onSubmit Save, novalidate True] (goodsFields env Wrote m.form (Just x) ++ [ending m.form "Guardar los cambios" [goesAct ["catalogo", show x.product.id] "Cancelar"]])]))
-  Load _ -> screen "Crear lote" [] (inPage (\x -> [p [class_ "lead"] [text (withOffer x.product.name (offerText x.product.currency x.product.offer))]] ++ [InLots <$> Lots.loadForm env x l "Cargar los códigos" [goesAct ["catalogo", show x.product.id] "Cancelar"] | Just l <- [m.lots]]))
+  List -> screen (maybe (tell "Catálogo") (snd . kindNames) m.asked.kind) [goesMain (["catalogo", "nuevo"] ++ map kindWord (maybe [] pure m.asked.kind)) (tell "Crear producto") | may env EditProducts] (once' m.list Again (\c -> viewList env m c))
+  Edit _ -> screen (tell "Editar producto") [] (inPage (\x -> [form [onSubmit Save, novalidate True] (goodsFields env Wrote m.form (Just x) ++ [ending m.form (tell "Guardar los cambios") [goesAct ["catalogo", show x.product.id] (tell "Cancelar")]])]))
+  Load _ -> screen (tell "Crear lote") [] (inPage (\x -> [p [class_ "lead"] [text (withOffer x.product.name (told (offerText x.product.currency x.product.offer)))]] ++ [InLots <$> Lots.loadForm env x l (tell "Cargar los códigos") [goesAct ["catalogo", show x.product.id] (tell "Cancelar")] | Just l <- [m.lots]]))
   One _ -> div [] (case m.this of
     Got (Just x) -> [onePage env m x]
-    _ -> [screen "Producto" [] (inPage (const []))])
-  where inPage go = once' m.this Again (maybe [empty' "Ese producto no está." [goesAct ["catalogo"] "Ver el catálogo"]] go)
+    _ -> [screen (tell "Producto") [] (inPage (const []))])
+  where inPage go = once' m.this Again (maybe [empty' (tell "Ese producto no está.") [goesAct ["catalogo"] (tell "Ver el catálogo")]] go)
 
 kindWord :: Kind -> String
 kindWord k = S.concat (drop 1 (kindPath (Just k)))
 
 viewList :: Env -> Model -> Catalog -> [Html Msg]
 viewList env m c
-  | sum (map snd c.kinds) == 0 = [empty' "Un producto es lo que alguien compra: una gift card de $ 1.000, una merienda para dos, un 20% off." [goesMain ["catalogo", "nuevo"] "Crear producto" | may env EditProducts]]
+  | sum (map snd c.kinds) == 0 = [empty' (tell "Un producto es lo que alguien compra: una gift card de $ 1.000, una merienda para dos, un 20% off.") [goesMain ["catalogo", "nuevo"] (tell "Crear producto") | may env EditProducts]]
   | otherwise =
-    [nav [class_ "tabs", aria "label" "Tipos"] [link (at (kindPath k)) [aria "current" "page" | k == m.asked.kind] [text t, span [class_ "count"] [text (show n)]] | (k, t, n) <- tabs, n > 0 || k == m.asked.kind] | length tabs > 2]
+    [nav [class_ "tabs", aria "label" (tell "Tipos")] [link (at (kindPath k)) [aria "current" "page" | k == m.asked.kind] [text t, span [class_ "count"] [text (show n)]] | (k, t, n) <- tabs, n > 0 || k == m.asked.kind] | length tabs > 2]
     ++ [ form [class_ "filters", onSubmit Filter]
-           ([ typed Wrote f "text" "Buscar por nombre" "" [type_ "search"]
-            , chosen Wrote f "stage" "Estado" "" (("", "Todos") : [(show x, stageName x) | x <- [minBound .. maxBound]])
-            , chosen Wrote f "publication" "Publicación" "" ([("", "Todas"), ("0", "Sin publicación")] ++ [(show p'.id, p'.name) | p' <- c.pubs]) ]
-              ++ [act NoFilter "Limpiar filtros" | m.asked.text /= "" || isJust m.asked.stage || isJust m.asked.publication])
+           ([ typed Wrote f "text" (tell "Buscar por nombre") "" [type_ "search"]
+            , chosen Wrote f "stage" (tell "Estado") "" (("", tell "Todos") : [(show x, told (stageName x)) | x <- [minBound .. maxBound]])
+            , chosen Wrote f "publication" (tell "Publicación") "" ([("", tell "Todas"), ("0", tell "Sin publicación")] ++ [(show p'.id, p'.name) | p' <- c.pubs]) ]
+              ++ [act NoFilter (tell "Limpiar filtros") | m.asked.text /= "" || isJust m.asked.stage || isJust m.asked.publication])
        , div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""] ]
-    ++ (if null c.rows then [empty' "Ningún producto es así." []] else
-         [div [class_ "goods"] [rack ["Ofrece", "Producto", "Disponibles", "Vendidos", "Canjeados", "Dónde está", "Publicaciones"] (map row c.rows)]] ++ [pager 25 m.asked.page c.count To | c.count > 25])
+    ++ (if null c.rows then [empty' (tell "Ningún producto es así.") []] else
+         [div [class_ "goods"] [rack [tell "Ofrece", tell "Producto", tell "Disponibles", tell "Vendidos", tell "Canjeados", tell "Dónde está", tell "Publicaciones"] (map row c.rows)]] ++ [pager 25 m.asked.page c.count To | c.count > 25])
   where
     f = m.form
-    tabs = (Nothing, "Todos", sum (map snd c.kinds)) : [(Just k, snd (kindNames k), n) | k <- [Discount, GiftCard, Voucher], Just n <- [lookup k c.kinds], n > 0 || k `elem` env.seat.kinds]
+    tabs = (Nothing, tell "Todos", sum (map snd c.kinds)) : [(Just k, snd (kindNames k), n) | k <- [Discount, GiftCard, Voucher], Just n <- [lookup k c.kinds], n > 0 || k `elem` env.seat.kinds]
     row p = (show p.id, kindClass (kindOf p.offer) ++ (if p.status == Ended then " over" else ""),
-      [ worth (offerText p.currency p.offer), div [] ([goes ["catalogo", show p.id] p.name] ++ [span [class_ "hint"] [text (fst (kindNames (kindOf p.offer)))] | isNothing m.asked.kind])
-      , text (leftOf p), text (grouped p.sold), text (grouped p.used)
-      , div [] ([stageMark p] ++ [small' (Activate p.id) "Activar" | p.stage == InDraft, may env EditProducts])
+      [ worth (told (offerText p.currency p.offer)), div [] ([goes ["catalogo", show p.id] p.name] ++ [span [class_ "hint"] [text (fst (kindNames (kindOf p.offer)))] | isNothing m.asked.kind])
+      , text (leftOf p), text (count p.sold), text (count p.used)
+      , div [] ([stageMark p] ++ [small' (Activate p.id) (tell "Activar") | p.stage == InDraft, may env EditProducts])
       , case p.publication of
           Just x | x.joined -> goes ["publicaciones", show x.id] x.name
-          _ -> span [class_ "hint"] [text (if p.status /= Ended then "Todavía no está en ningún canal" else "")] ])
+          _ -> span [class_ "hint"] [text (if p.status /= Ended then tell "Todavía no está en ningún canal" else "")] ])
 
 leftOf :: Product -> String
 leftOf p = case (p.free, p.budget) of
-  (_, Just b) -> price p.currency b
-  (Just n, _) -> grouped n
-  _ -> "Sin límite"
+  (_, Just b) -> priced p.currency b
+  (Just n, _) -> count n
+  _ -> tell "Sin límite"
 
 stageMark :: Product -> Html msg
-stageMark p = mark how (stageName p.stage ++ (case p.step of { Just x | p.stage == HalfMade -> " (" ++ creationName x ++ ")"; _ -> "" }))
+stageMark p = mark how (case p.step of { Just x | p.stage == HalfMade -> telling "{stage} ({step})" [("stage", stageName p.stage), ("step", creationName x)]; _ -> told (stageName p.stage) })
   where
     how = case p.stage of
       OnSale -> "good"
@@ -192,42 +194,42 @@ stageMark p = mark how (stageName p.stage ++ (case p.step of { Just x | p.stage 
 
 onePage :: Env -> Model -> ProductPage -> Html Msg
 onePage env m x = screen p'.name
-  ([act Back "Volver"] ++ [goesAct ["catalogo", show p'.id, "editar"] "Editar" | edits, p'.status /= Ended] ++ [goesMain ["catalogo", show p'.id, "cargar"] "Crear lote" | may env LoadCodes, p'.status /= Ended])
+  ([act Back (tell "Volver")] ++ [goesAct ["catalogo", show p'.id, "editar"] (tell "Editar") | edits, p'.status /= Ended] ++ [goesMain ["catalogo", show p'.id, "cargar"] (tell "Crear lote") | may env LoadCodes, p'.status /= Ended])
   ([div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]]
-   ++ told
+   ++ missing
    ++ [ div [class_ ("ticket flat " ++ kindClass (kindOf p'.offer))]
-       [ div [class_ "stub"] [span [class_ "stub-kind"] [text (fst (kindNames (kindOf p'.offer)))], worth (offerText p'.currency p'.offer)]
+       [ div [class_ "stub"] [span [class_ "stub-kind"] [text (fst (kindNames (kindOf p'.offer)))], worth (told (offerText p'.currency p'.offer))]
        , div [class_ "body"]
-           [ facts ([("Se usa en", text (if p'.everywhere then "Cualquier país" else S.intercalate ", " [maybe c (.name) (country c) | c <- p'.countries]))]
-               ++ [("Sucursales", text (if null p'.branches then "Todas" else case [b.name | b <- env.seat.branches, b.id `elem` p'.branches] of { [] -> "Ninguna: elegile otra, la que tenía se eliminó"; ns -> S.intercalate ", " ns }))]
-               ++ [("Saldo", text (case u of { Many -> "Se usa en varias compras"; Once -> "Se usa de una sola vez" })) | Card _ u <- [p'.offer]]
-               ++ [("Pide", text (documentsText a.documents a.country ++ (if a.fullName then ", y nombre y apellido" else ""))) | Just a <- [p'.asks]]
-               ++ [("Descripción", text p'.description) | p'.description /= ""]) ] ]
+           [ facts ([(tell "Se usa en", text (if p'.everywhere then tell "Cualquier país" else S.intercalate ", " [told (landName c) | c <- p'.countries]))]
+               ++ [(tell "Sucursales", text (if null p'.branches then tell "Todas" else case [b.name | b <- env.seat.branches, b.id `elem` p'.branches] of { [] -> tell "Ninguna: elegile otra, la que tenía se eliminó"; ns -> S.intercalate ", " ns }))]
+               ++ [(tell "Saldo", text (case u of { Many -> tell "Se usa en varias compras"; Once -> tell "Se usa de una sola vez" })) | Card _ u <- [p'.offer]]
+               ++ [(tell "Pide", text ((if a.fullName then telling "{document}, y nombre y apellido" else telling "{document}") [("document", As (documentsText a.documents a.country))])) | Just a <- [p'.asks]]
+               ++ [(tell "Descripción", text p'.description) | p'.description /= ""]) ] ]
    , section [class_ "where"]
-       [ h2 [] [text "Publicación"]
+       [ h2 [] [text (tell "Publicación")]
        , div [class_ "row"] ([stageMark p'] ++ [goes ["publicaciones", show n.id] n.name | Just n <- [p'.publication], n.joined])
-       , div [] (if null x.lacks then [] else [p [class_ "hint"] [text ("A la publicación le falta: " ++ S.intercalate ", " x.lacks ++ ".")]]) ] ]
+       , div [] (if null x.lacks then [] else [p [class_ "hint"] [text (telling "A la publicación le falta: {what}." [("what", Joined ", " x.lacks)])]]) ] ]
    ++ next
    ++ map (fmap InLots) (Lots.notDone x)
-   ++ [ h2 [] [text "Códigos"]
-      , if null x.lots then empty' "Todavía no tiene códigos para vender." [goesMain ["catalogo", show p'.id, "cargar"] "Crear lote" | may env LoadCodes, p'.status /= Ended] else maybe nothing (\l -> InLots <$> Lots.viewLots env x l) m.lots ])
+   ++ [ h2 [] [text (tell "Códigos")]
+      , if null x.lots then empty' (tell "Todavía no tiene códigos para vender.") [goesMain ["catalogo", show p'.id, "cargar"] (tell "Crear lote") | may env LoadCodes, p'.status /= Ended] else maybe nothing (\l -> InLots <$> Lots.viewLots env x l) m.lots ])
   where
     p' = x.product
     edits = may env EditProducts
-    told
+    missing
       | not edits = []
-      | p'.stage == HalfMade = [notice "warn" [p [] [strong [] [text "El alta de este producto quedó a medias. "], text ("Falta desde el paso " ++ maybe "" creationName p'.step ++ ".")], goesMain ["catalogo", show p'.id, "alta"] "Seguir el alta"]]
-      | p'.status == Active, Just n <- p'.publication, not n.joined = [notice "warn" [p [] [strong [] [text "Todavía no está en ningún canal. "], text ("Lo ibas a sumar a «" ++ n.name ++ "».")], main' Join "Sumarlo a la publicación"]]
-      | p'.status == Active, isNothing p'.publication = [notice "warn" [p [] [strong [] [text "Todavía no está en ningún canal. "], text "Para que se venda, tiene que estar en una publicación."], link (at ["publicaciones", "nueva"] |> withParam "producto" (show p'.id)) [class_ "button main"] [text "Crear publicación"]]]
+      | p'.stage == HalfMade = [notice "warn" [p [] [strong [] [text (tell "El alta de este producto quedó a medias.")], text " ", text (telling "Falta desde el paso {step}." [("step", maybe (As "") creationName p'.step)])], goesMain ["catalogo", show p'.id, "alta"] (tell "Seguir el alta")]]
+      | p'.status == Active, Just n <- p'.publication, not n.joined = [notice "warn" [p [] [strong [] [text (tell "Todavía no está en ningún canal.")], text " ", text (telling "Lo ibas a sumar a «{name}»." [("name", As n.name)])], main' Join (tell "Sumarlo a la publicación")]]
+      | p'.status == Active, isNothing p'.publication = [notice "warn" [p [] [strong [] [text (tell "Todavía no está en ningún canal.")], text " ", text (tell "Para que se venda, tiene que estar en una publicación.")], link (at ["publicaciones", "nueva"] |> withParam "producto" (show p'.id)) [class_ "button main"] [text (tell "Crear publicación")]]]
       | otherwise = []
     next
       | not edits = []
       | m.deleting = [notice "warn"
-          [ p [] [text (if null x.lots then "Se elimina el borrador. No se puede deshacer." else "Se elimina el borrador, y sus lotes se dan de baja con él. No se puede deshacer. Si descargaste esos códigos y los cargaste en tu sistema, sacalos de ahí.")]
-          , div [class_ "row"] [danger Delete "Eliminar", act (Deleting False) "Cancelar"] ]]
+          [ p [] [text (if null x.lots then tell "Se elimina el borrador. No se puede deshacer." else tell "Se elimina el borrador, y sus lotes se dan de baja con él. No se puede deshacer. Si descargaste esos códigos y los cargaste en tu sistema, sacalos de ahí.")]
+          , div [class_ "row"] [danger Delete (tell "Eliminar"), act (Deleting False) (tell "Cancelar")] ]]
       | otherwise = [div [class_ "row"] (case p'.status of
-        Draft -> [(if p'.stage == HalfMade then act else main') (Set Active) "Activar", act (Deleting True) "Eliminar"]
-        Active -> [act (Set Paused) "Pausar"]
-        Paused | env.seat.status == Approved -> [main' (Set Active) "Reanudar"]
-               | otherwise -> [notNow "Reanudar" "", span [class_ "hint"] [text "Para reanudarlo, tu cuenta tiene que estar aprobada."]]
+        Draft -> [(if p'.stage == HalfMade then act else main') (Set Active) (tell "Activar"), act (Deleting True) (tell "Eliminar")]
+        Active -> [act (Set Paused) (tell "Pausar")]
+        Paused | env.seat.status == Approved -> [main' (Set Active) (tell "Reanudar")]
+               | otherwise -> [notNow (tell "Reanudar") "", span [class_ "hint"] [text (tell "Para reanudarlo, tu cuenta tiene que estar aprobada.")]]
         Ended -> [])]

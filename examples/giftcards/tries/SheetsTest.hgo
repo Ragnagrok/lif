@@ -65,7 +65,7 @@ whatIsTakenMeanwhileIsLeftOut = onDatabase migrations $ \db -> do
   page' <- always db (productPage s i)
   mails <- always db (sql [T "select body from letters where subject like 'Tus c%'"])
   pure (why twice === "Esa planilla ya se cargó" .&&. [(l.done, l.total, l.skipped) | l <- ls] === [(True, 3, 1)] .&&. fmap (map (.units) . (.lots)) page' === Just [Just 2]
-    .&&. map (map (S.isPrefixOf "=Se cargaron 2 códigos en Un café, y 1 se saltearon")) mails === [[True]])
+    .&&. map (map (S.isPrefixOf "=Se cargaron 2 códigos en Un café, y uno se salteó porque ya está en uso.")) mails === [[True]])
 
 aPreviewLastsADay :: Property
 aPreviewLastsADay = onDatabase migrations $ \db -> do

@@ -12,7 +12,9 @@ import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Lif.Money
+import Lif.Words
 import Network.HTTP.Call (Call)
+import Speech
 import Vef
 import Vef.File (chooseOne, mimeType, size, toUrl)
 import qualified Vef.File as File
@@ -39,16 +41,16 @@ askIn ms server c x to = perform (threadDelay (1000 * ms) >> to . loaded <$> ask
 loaded :: Either Error a -> Loading a
 loaded = \case
   Right a -> Got a
-  Left (NoAnswer _) -> Lost "No hay conexión con el servidor"
-  Left (BadStatus 401 _) -> Lost "Tu sesión terminó: volvé a entrar"
-  Left (BadStatus 403 _) -> Lost "Tu rol no puede hacer eso"
-  Left (BadStatus n _) -> Lost ("El servidor no pudo responder (" ++ show n ++ ")")
-  Left (BadBody _) -> Lost "Esta página quedó vieja: volvé a cargarla"
+  Left (NoAnswer _) -> Lost (tell "No hay conexión con el servidor")
+  Left (BadStatus 401 _) -> Lost (tell "Tu sesión terminó: volvé a entrar")
+  Left (BadStatus 403 _) -> Lost (tell "Tu rol no puede hacer eso")
+  Left (BadStatus n _) -> Lost (telling "El servidor no pudo responder ({n})" [("n", As (show n))])
+  Left (BadBody _) -> Lost (tell "Esta página quedó vieja: volvé a cargarla")
 
 -- What a screen is given, and what it tells the shell besides its model.
 data Env = Env {server :: Server, person :: Me, seat :: Here'}
 
-data News = Quiet | Say String | Anew String
+data News = Quiet | Toast String | Anew String
 
 may :: Env -> May -> Bool
 may env = can env.seat.role
@@ -97,21 +99,22 @@ answered l f = case l of
   Got (Left w) | w.field == "sure" -> Left f {values = Map.insert "sure" "1" f.values, wrong = Just w, sending = False}
   Got (Right a) -> Right a
   Got (Left w) -> Left f {wrong = Just w, sending = False}
-  Lost why -> Left f {wrong = Just (wrong why), sending = False}
+  Lost why -> Left f {wrong = Just (wrong (As why)), sending = False}
   Waiting -> Left f
 
 toWrong :: Form -> [Cmd msg]
 toWrong f = [focus w.field | Just w <- [f.wrong], w.field `notElem` ["", "sure"]]
 
+-- An amount as it is written in the language of the page, where 1,250.50 is 1.250,50 in the others.
 money' :: String -> Maybe Money
-money' = moneyOf
+money' = moneyOf . (if spoken == "en" then S.map (\c -> if c == ',' then '.' else if c == '.' then ',' else c) else id)
 
 written :: Money -> String
-written = shown
+written = told . Price ""
 
 -- A file as it travels, or what is wrong with it.
 chooseFile :: [String] -> IO (Either String Upload)
-chooseFile = choosing 8000000 "El archivo es demasiado grande: hasta 8 MB"
+chooseFile = choosing 8000000 (tell "El archivo es demasiado grande: hasta 8 MB")
 
 choosing :: Int -> String -> [String] -> IO (Either String Upload)
 choosing most tooLarge types = do
@@ -133,7 +136,7 @@ labelled :: Form -> String -> String -> String -> Html msg -> Html msg
 labelled f name' title' hint control = div [class_ "field"]
   ([label [for_ name'] [text title'], control]
     ++ [p [class_ "hint", id_ (name' ++ "-hint")] [text hint] | hint /= ""]
-    ++ [p [class_ "wrong", id_ (name' ++ "-wrong"), role "alert"] [text w.why] | Just w <- [f.wrong], w.field == name'])
+    ++ [p [class_ "wrong", id_ (name' ++ "-wrong"), role "alert"] [text (told w.why)] | Just w <- [f.wrong], w.field == name'])
 
 wrongs :: Form -> String -> String -> [Attribute msg]
 wrongs f name' hint = case f.wrong of
@@ -146,6 +149,14 @@ typed w f name' title' hint more = labelled f name' title' hint (input ([id_ nam
 area :: Writer msg -> Form -> String -> String -> String -> Int -> Html msg
 area w f name' title' hint n = labelled f name' title' hint (textarea ([id_ name', rows n, value (f # name'), onInput (w name')] ++ wrongs f name' hint) [])
 
+-- Every country to choose from, those near first and each part in the order of the language.
+landNames :: [(String, String)]
+landNames = concatMap (\cs -> L.sortOn (plain' . snd) [(c.code, tell c.name) | c <- cs]) [latin, abroad]
+
+-- One of a list that is kept as its text is in the code.
+itself :: Say -> (String, String)
+itself s = (case s of { Say text' _ -> text'; _ -> told s }, told s)
+
 chosen :: Writer msg -> Form -> String -> String -> String -> [(String, String)] -> Html msg
 chosen w f name' title' hint os = labelled f name' title' hint
   (select ([id_ name', value (f # name'), onInput (w name')] ++ wrongs f name' hint) [option [value v] [text t] | (v, t) <- os])
@@ -153,7 +164,7 @@ chosen w f name' title' hint os = labelled f name' title' hint
 ticked :: Writer msg -> Form -> String -> String -> Html msg
 ticked w f name' title' = div [class_ "field"]
   ([label [class_ "tick"] [input [id_ name', type_ "checkbox", checked (on' f name'), onCheck (\b -> w name' (if b then "1" else ""))] [], span [] [text title']]]
-    ++ [p [class_ "wrong", role "alert"] [text x.why] | Just x <- [f.wrong], x.field == name'])
+    ++ [p [class_ "wrong", role "alert"] [text (told x.why)] | Just x <- [f.wrong], x.field == name'])
 
 -- One of a few, each with what it means.
 picks :: Writer msg -> Form -> String -> String -> [(String, String, String)] -> Html msg
@@ -161,14 +172,14 @@ picks w f name' title' os = fieldset [class_ "field picks", id_ name', tabindex 
   ([legend [] [text title']]
     ++ [label [class_ (if f # name' == v then "pick on" else "pick")]
           [input [type_ "radio", name name', value v, checked (f # name' == v), onInput (\_ -> w name' v)] [], span [] ([strong [] [text t]] ++ [small [] [text about] | about /= ""])] | (v, t, about) <- os]
-    ++ [p [class_ "wrong", role "alert"] [text x.why] | Just x <- [f.wrong], x.field == name'])
+    ++ [p [class_ "wrong", role "alert"] [text (told x.why)] | Just x <- [f.wrong], x.field == name'])
 
 -- Some of a list, by their numbers.
 ticks :: Writer msg -> Form -> String -> String -> String -> [(Int, String)] -> Html msg
 ticks w f name' title' hint os = fieldset [class_ "field ticks", id_ name', tabindex (-1)]
   ([legend [] [text title']] ++ [p [class_ "hint"] [text hint] | hint /= ""]
     ++ [label [class_ "tick"] [input [type_ "checkbox", checked (n `elem` now), onCheck (\b -> w name' (fromSeveral (if b then now ++ [n] else filter (/= n) now)))] [], span [] [text t]] | (n, t) <- os]
-    ++ [p [class_ "wrong", role "alert"] [text x.why] | Just x <- [f.wrong], x.field == name'])
+    ++ [p [class_ "wrong", role "alert"] [text (told x.why)] | Just x <- [f.wrong], x.field == name'])
   where now = several f name'
 
 -- The same by their names, some of which cannot be chosen, and why.
@@ -176,15 +187,15 @@ choices :: Writer msg -> Form -> String -> String -> String -> [(String, String,
 choices w f name' title' hint os = fieldset [class_ "field ticks", id_ name', tabindex (-1)]
   ([legend [] [text title']] ++ [p [class_ "hint"] [text hint] | hint /= ""]
     ++ [label [class_ (if whyNot == "" then "tick" else "tick off")] [input [type_ "checkbox", checked (k `elem` now), disabled (whyNot /= ""), onCheck (\b -> w name' (S.intercalate "," (if b then now ++ [k] else filter (/= k) now)))] [], span [] (text t : [small [] [text whyNot] | whyNot /= ""])] | (k, t, whyNot) <- os]
-    ++ [p [class_ "wrong", role "alert"] [text x.why] | Just x <- [f.wrong], x.field == name'])
+    ++ [p [class_ "wrong", role "alert"] [text (told x.why)] | Just x <- [f.wrong], x.field == name'])
   where now = [x | x <- S.splitOn "," (f # name'), x /= ""]
 
 -- What is wrong that is of no field, by the button.
 ending :: Form -> String -> [Html msg] -> Html msg
 ending f what others = div [class_ "ending"]
-  ([p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == ""]
-    ++ [div [class_ "notice warn", role "alert"] [p [] [text (w.why ++ ".")], p [] [text ("Si está bien así, volvé a tocar «" ++ what ++ "».")]] | Just w <- [f.wrong], w.field == "sure"]
-    ++ [div [class_ "row"] (button [type_ "submit", class_ "main", disabled f.sending] [text (if f.sending then "Un momento…" else what)] : others)])
+  ([p [class_ "wrong", role "alert"] [text (told w.why)] | Just w <- [f.wrong], w.field == ""]
+    ++ [div [class_ "notice warn", role "alert"] [p [] [text (told w.why ++ ".")], p [] [text (telling "Si está bien así, volvé a tocar «{button}»." [("button", As what)])]] | Just w <- [f.wrong], w.field == "sure"]
+    ++ [div [class_ "row"] (button [type_ "submit", class_ "main", disabled f.sending] [text (if f.sending then tell "Un momento…" else what)] : others)])
 
 -- Others ----------------------------------------------------------------
 
@@ -219,8 +230,8 @@ screen title' actions body = div [class_ "screen"] (header [class_ "top"] [h1 []
 -- While it comes, and if it does not.
 once' :: Loading a -> msg -> (a -> [Html msg]) -> [Html msg]
 once' l again go = case l of
-  Waiting -> [p [role "status", class_ "waiting"] [text "Cargando…"]]
-  Lost why -> [div [class_ "notice bad", role "alert"] [p [] [text why], act again "Probar de nuevo"]]
+  Waiting -> [p [role "status", class_ "waiting"] [text (tell "Cargando…")]]
+  Lost why -> [div [class_ "notice bad", role "alert"] [p [] [text why], act again (tell "Probar de nuevo")]]
   Got a -> go a
 
 notice :: String -> [Html msg] -> Html msg
@@ -249,9 +260,9 @@ empty' t more = div [class_ "empty"] (p [] [text t] : more)
 
 pager :: Int -> Int -> Int -> (Int -> msg) -> Html msg
 pager size' page' count' to = div [class_ "row pager"]
-  [ button [type_ "button", disabled (page' == 0), onClick (to (page' - 1))] [text "Anteriores"]
-  , span [] [text (show (min count' (size' * page' + 1)) ++ " a " ++ show (min count' (size' * (page' + 1))) ++ " de " ++ show count')]
-  , button [type_ "button", disabled (size' * (page' + 1) >= count'), onClick (to (page' + 1))] [text "Siguientes"] ]
+  [ button [type_ "button", disabled (page' == 0), onClick (to (page' - 1))] [text (tell "Anteriores")]
+  , span [] [text (telling "{first} a {last} de {n}" [("first", Count (min count' (size' * page' + 1))), ("last", Count (min count' (size' * (page' + 1)))), ("n", Count count')])]
+  , button [type_ "button", disabled (size' * (page' + 1) >= count'), onClick (to (page' + 1))] [text (tell "Siguientes")] ]
 
 facts :: [(String, Html msg)] -> Html msg
 facts xs = dl [class_ "facts"] (concat [[dt [] [text k], dd [] [v]] | (k, v) <- xs])
@@ -272,9 +283,9 @@ kindClass = \case
 
 kindNames :: Kind -> (String, String)
 kindNames = \case
-  GiftCard -> ("Gift card", "Gift cards")
-  Voucher -> ("Voucher", "Vouchers")
-  Discount -> ("Descuento", "Descuentos")
+  GiftCard -> (tell "Gift card", tell "Gift cards")
+  Voucher -> (tell "Voucher", tell "Vouchers")
+  Discount -> (tell "Descuento", tell "Descuentos")
 
 slip :: Kind -> Html msg
 slip k = span [class_ ("slip " ++ kindClass k)] [text (fst (kindNames k))]
@@ -283,12 +294,12 @@ mark :: String -> String -> Html msg
 mark how t = span [class_ ("mark " ++ how)] [text t]
 
 cash :: String -> Maybe Money -> String
-cash currency = maybe "" (price currency)
+cash currency = maybe "" (priced currency)
 
 sums :: [(String, Money)] -> String
 sums = \case
-  [] -> "$ 0"
-  xs -> S.intercalate " + " [price c m | (c, m) <- xs]
+  [] -> priced "" zero
+  xs -> S.intercalate " + " [priced c m | (c, m) <- xs]
 
 -- What a product is and what it is worth, once if its name says it.
 withOffer :: String -> String -> String
@@ -311,25 +322,24 @@ termsOf t = div [class_ "terms"] (go (filter (/= "") (map S.strip (S.splitOn "\n
 
 -- What a product asks of who uses its codes: "Cédula o pasaporte, de Uruguay".
 documentsText :: [String] -> String -> String
-documentsText documents land = capital (S.intercalate " o " [t | (d, t) <- [("CI", "cédula"), ("DNI", "DNI"), ("PASSPORT", "pasaporte")], d `elem` documents]) ++ ", de " ++ maybe land (.name) (country land)
+documentsText documents land = capital (telling "{documents}, de {country}" [("documents", these), ("country", maybe (As land) (say . (.name)) (country land))])
+  where
+    these = case [t | (d, t) <- [("CI", say "cédula"), ("DNI", As "DNI"), ("PASSPORT", say "pasaporte")], d `elem` documents] of
+      [a, b] -> saying "{a} o {b}" [("a", a), ("b", b)]
+      [a, b, c] -> saying "{a}, {b} o {c}" [("a", a), ("b", b), ("c", c)]
+      ds -> Joined ", " ds
 
 roleName' :: Role -> String
 roleName' = \case
-  Admin -> "Administrador"
-  Manager -> "Encargado"
-  Counter -> "Atención al público"
-  Accounting -> "Administración"
-  Viewer -> "Solo lectura"
-
-plural :: Int -> String -> String -> String
-plural n one many = grouped n ++ " " ++ (if n == 1 then one else many)
-
-grouped :: Int -> String
-grouped n = shown (units n)
+  Admin -> tell "Administrador"
+  Manager -> tell "Encargado"
+  Counter -> tell "Atención al público"
+  Accounting -> tell "Administración"
+  Viewer -> tell "Solo lectura"
 
 -- 1250 is 12,5 %.
 points :: Int -> String
-points n = S.dropWhileEnd (== ',') (S.dropWhileEnd (== '0') (show (quot n 100) ++ "," ++ S.takeEnd 2 ("0" ++ show (mod n 100)))) ++ " %"
+points = told . Points
 
 picture :: Int -> String -> Html msg
 picture n about = img [src ("/archivos/" ++ show n), alt about, attribute "loading" "lazy"] []

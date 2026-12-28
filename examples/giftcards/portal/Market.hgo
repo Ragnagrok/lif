@@ -10,8 +10,10 @@ import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Lif.Money
+import Lif.Words
 import Look
 import Near
+import Speech
 import Storefront
 import Vef
 import Vef.Html hiding (start)
@@ -71,13 +73,13 @@ update server msg m = case msg of
   Open o -> (m {open = o, just = [], reference = "", form = formOf [("name", f # "name"), ("units", "1")]}, [focus "name" | isJust o], Quiet)
   Add b -> case m.open of
     Just o -> case entry b o f of
-      Right e -> let basket = joined m.basket e in (m {basket, open = Nothing}, [keeps basket], Say "Quedó en tu compra")
+      Right e -> let basket = joined m.basket e in (m {basket, open = Nothing}, [keeps basket], Toast (tell "Quedó en tu compra"))
       Left w -> let f' = f {wrong = Just w} in (m {form = f'}, toWrong f', Quiet)
     Nothing -> (m, [], Quiet)
   Units' i by -> let basket = filter ((> 0) . (.units)) [if k == i then e {units = e.units + by} else e | (k, e) <- zip [0 ..] m.basket] in (m {basket, reference = ""}, [keeps basket], Quiet)
   Near on -> (m {near = if on then Just Waiting else Nothing}, [perform (Here <$> whereabouts) | on], Quiet)
   -- if they still want to know
-  Here at' -> (m {near = (\_ -> either Lost (maybe (Lost "No pudimos saber dónde estás.") Got . pointOf) at') <$> m.near}, [], Quiet)
+  Here at' -> (m {near = (\_ -> either Lost (maybe (Lost (tell "No pudimos saber dónde estás.")) Got . pointOf) at') <$> m.near}, [], Quiet)
   -- first who they are, and then the purchase, each with its own reference
   Buy' es -> (m {form = sent f}, [perform (Named es <$> postJson "/comprador" (f # "name"))], Quiet)
   Named es r -> case answered (loaded r) f of
@@ -91,7 +93,7 @@ update server msg m = case msg of
   Fill n -> (m {filling = n, form = blank}, [focus "document" | isJust n], Quiet)
   SendPerson -> (m {form = sent f}, [ask server channel.fillPerson (fromMaybe 0 m.filling, person f) Filled], Quiet)
   Filled r -> case answered r f of
-    Right () -> (m {filling = Nothing, form = blank}, load server m, Say "Datos guardados")
+    Right () -> (m {filling = Nothing, form = blank}, load server m, Toast (tell "Datos guardados"))
     Left f' -> (m {form = f'}, toWrong f', Quiet)
   where
     f = m.form
@@ -104,10 +106,10 @@ update server msg m = case msg of
 -- What is wanted of an offer, as it was written.
 entry :: Benefit -> BenefitOffer -> Form -> Either Wrong Entry
 entry b o f = case (o.worth, money' (f # "amount"), read (f # "units")) of
-  (_, _, k) | maybe True (\n -> n < 1 || n > 20) (k :: Maybe Int) -> Left (Wrong {field = "units", why = "De 1 a 20"})
+  (_, _, k) | maybe True (\n -> n < 1 || n > 20) (k :: Maybe Int) -> Left (Wrong {field = "units", why = say "De 1 a 20"})
   (Card (Between low high) _, a, Just units)
     | Just m <- a, m >= low, m <= high -> Right (Entry {offer = o, merchant = b.merchant, currency = b.currency, amount = a, units})
-    | otherwise -> Left (Wrong {field = "amount", why = "El monto va de " ++ price b.currency low ++ " a " ++ price b.currency high})
+    | otherwise -> Left (Wrong {field = "amount", why = saying "El monto va de {low} a {high}" [("low", price b.currency low), ("high", price b.currency high)]})
   (_, _, k) -> Right (Entry {offer = o, merchant = b.merchant, currency = b.currency, amount = Nothing, units = fromMaybe 1 k})
 
 -- What one of them costs.
@@ -123,68 +125,68 @@ totals es = [(c, foldl plus zero [times e.units (costs e) | e <- es, e.currency 
 
 view :: String -> Model -> Html Msg
 view brand m = div [class_ "market"]
-  [ header [class_ "market-top"] [p [class_ "brand"] [text (brand ++ " para todos")], nav [aria "label" "Canal"]
-      ([tab ["canal"] "Beneficios" (case m.page' of { Looking -> True; Inside _ -> True; _ -> False })] ++ [tab ["canal", "compra"] ("Tu compra (" ++ show count ++ ")") (m.page' == Basket) | count > 0 || m.page' == Basket] ++ [tab ["canal", "compras"] "Mis compras" (m.page' == Mine)])]
+  [ header [class_ "market-top"] [p [class_ "brand"] [text (telling "{brand} para todos" [("brand", As brand)])], nav [aria "label" (tell "Canal")]
+      ([tab ["canal"] (tell "Beneficios") (case m.page' of { Looking -> True; Inside _ -> True; _ -> False })] ++ [tab ["canal", "compra"] (telling "Tu compra ({n})" [("n", Count count)]) (m.page' == Basket) | count > 0 || m.page' == Basket] ++ [tab ["canal", "compras"] (tell "Mis compras") (m.page' == Mine)])]
   , main_ [] (case m.page' of
-      Mine -> h1 [] [text "Mis compras"] : once' m.bought Again bought'
-      Basket -> h1 [] [text "Tu compra"] : basket'
+      Mine -> h1 [] [text (tell "Mis compras")] : once' m.bought Again bought'
+      Basket -> h1 [] [text (tell "Tu compra")] : basket'
       Inside n -> once' m.benefits Again (\bs -> case [b | b <- bs, b.id == n] of
-        b : _ -> [p [] [goes ["canal"] "Todos los beneficios"], inside (\h -> h1 [] [h]) b (offered b)]
-        [] -> [h1 [] [text "Ese beneficio ya no está"], goesAct ["canal"] "Ver los beneficios"])
-      Looking -> [h1 [] [text "Para regalar, o para vos"]] ++ once' m.benefits Again listed) ]
+        b : _ -> [p [] [goes ["canal"] (tell "Todos los beneficios")], inside (\h -> h1 [] [h]) b (offered b)]
+        [] -> [h1 [] [text (tell "Ese beneficio ya no está")], goesAct ["canal"] (tell "Ver los beneficios")])
+      Looking -> [h1 [] [text (tell "Para regalar, o para vos")]] ++ once' m.benefits Again listed) ]
   where
     f = m.form
     t = typed Wrote f
     count = sum (map (.units) m.basket)
     tab to t' now = link (at to) [aria "current" "page" | now] [text t']
-    listed bs = if null bs then [empty' "Todavía no hay nada publicado." []] else
+    listed bs = if null bs then [empty' (tell "Todavía no hay nada publicado.") []] else
       let wanted = words (S.toLower (f # "search"))
           found = [b | b <- bs, all (`S.isInfixOf` S.toLower (unwords ([b.merchant, b.short, b.long] ++ map (.name) b.offers))) wanted]
        in [ div [class_ "search"]
-              [ typed Wrote f "search" "Buscar" "" [type_ "search", placeholder "Un comercio, un café, un masaje"]
-              , button [type_ "button", class_ (if isJust m.near then "tab on" else "tab"), aria "pressed" (if isJust m.near then "true" else "false"), onClick (Near (isNothing m.near))] [text "Cerca de mí"] ]
+              [ typed Wrote f "search" (tell "Buscar") "" [type_ "search", placeholder (tell "Un comercio, un café, un masaje")]
+              , button [type_ "button", class_ (if isJust m.near then "tab on" else "tab"), aria "pressed" (if isJust m.near then "true" else "false"), onClick (Near (isNothing m.near))] [text (tell "Cerca de mí")] ]
           , case m.near of
-              Nothing -> div [] [says (if null found then "No encontramos nada con eso." else ""), covers [(b, []) | b <- found]]
-              Just Waiting -> says "Buscando dónde estás…"
+              Nothing -> div [] [says (if null found then tell "No encontramos nada con eso." else ""), covers [(b, []) | b <- found]]
+              Just Waiting -> says (tell "Buscando dónde estás…")
               Just (Lost why) -> div [role "alert"] [notice "warn" [text why]]
               Just (Got here) -> case nearest 50 here (\b -> [(p', s.name) | s <- b.sites, Just p' <- [pointOf s.spot]]) found of
-                [] -> says "No hay nada a menos de 50 km."
+                [] -> says (tell "No hay nada a menos de 50 km.")
                 those -> covers [(b, [span [class_ "hint"] [text (name' ++ ", " ++ away k)]]) | (k, name', b) <- those] ]
     says t' = div [role "status"] [text t' | t' /= ""]
     covers bs = ul [class_ "covers"] [li [keyed (show b.id)] [link (at ["canal", show b.id]) [class_ "cover"] (cover b ++ more')] | (b, more') <- bs]
-    bought' bs = if null bs then [empty' "Lo que compres queda acá, con su código." [goesAct ["canal"] "Ver los beneficios"]] else [div [class_ "tickets"] (map ticket bs)]
+    bought' bs = if null bs then [empty' (tell "Lo que compres queda acá, con su código.") [goesAct ["canal"] (tell "Ver los beneficios")]] else [div [class_ "tickets"] (map ticket bs)]
     ticket b = div [class_ "ticket blue", keyed (show b.sale)]
       [ div [class_ "stub"] [span [class_ "stub-kind"] [text b.merchant], span [class_ "stub-code"] [text b.code]]
-      , div [class_ "body"] ([h2 [] [text b.product], p [class_ "offer"] [text b.offer], p [class_ "hint"] [text (b.whereTo ++ ". " ++ (if b.expires == "No vence" then b.expires else "Vence el " ++ dated b.expires))], mark (if b.status == "Para usar" then "good" else "") b.status]
-          ++ (if isNothing b.needs then [] else if m.filling == Just b.sale then [form [onSubmit SendPerson, novalidate True] (personFields b.needs ++ [ending f "Guardar mis datos" [act (Fill Nothing) "Cancelar"]])]
-              else [notice "warn" [p [] [text "Para ver el código faltan los datos de quien lo va a usar."], act (Fill (Just b.sale)) "Completarlos"]])
-          ++ [details [] [summary [] [text "Condiciones de uso"], termsOf b.terms] | b.terms /= ""]) ]
-    personFields asks = [t "document" "Número de documento" (maybe "" (\a -> documentsText a.documents a.country) asks ++ ". Es el que te van a pedir en el local") []] ++ [t "fullName" "Nombre y apellido" "Como está en el documento" [] | maybe False (.fullName) asks]
-    who = t "name" "Tu nombre" "Es una tienda de prueba: no se cobra nada" [attribute "autocomplete" "name"]
-    asked' asks = if isNothing asks then [] else [p [class_ "hint"] [text "Quien lo use va a mostrar su documento en el local. Podés completarlo ahora, o antes de ver el código."]] ++ personFields asks
+      , div [class_ "body"] ([h2 [] [text b.product], p [class_ "offer"] [text (told b.offer)], p [class_ "hint"] [text (told b.whereTo ++ ". " ++ told b.expires)], mark (if b.status == say "Para usar" then "good" else "") (told b.status)]
+          ++ (if isNothing b.needs then [] else if m.filling == Just b.sale then [form [onSubmit SendPerson, novalidate True] (personFields b.needs ++ [ending f (tell "Guardar mis datos") [act (Fill Nothing) (tell "Cancelar")]])]
+              else [notice "warn" [p [] [text (tell "Para ver el código faltan los datos de quien lo va a usar.")], act (Fill (Just b.sale)) (tell "Completarlos")]])
+          ++ [details [] [summary [] [text (tell "Condiciones de uso")], termsOf b.terms] | b.terms /= ""]) ]
+    personFields asks = [t "document" (tell "Número de documento") (maybe "" (\a -> telling "{document}. Es el que te van a pedir en el local" [("document", As (documentsText a.documents a.country))]) asks) []] ++ [t "fullName" (tell "Nombre y apellido") (tell "Como está en el documento") [] | maybe False (.fullName) asks]
+    who = t "name" (tell "Tu nombre") (tell "Es una tienda de prueba: no se cobra nada") [attribute "autocomplete" "name"]
+    asked' asks = if isNothing asks then [] else [p [class_ "hint"] [text (tell "Quien lo use va a mostrar su documento en el local. Podés completarlo ahora, o antes de ver el código.")]] ++ personFields asks
     done = case m.just of
-      [b] | b.code == "" -> "Listo, es tuyo. Para ver el código faltan los datos de quien lo va a usar."
-          | otherwise -> "Listo, es tuyo. El código es "
-      bs -> "Listo, es tuyo. Son " ++ show (length bs) ++ " códigos, y están en tus compras."
-    thanks more = [p [role "status"] ([text done] ++ [codeText b.code | [b] <- [m.just], b.code /= ""]), div [class_ "row"] (goesMain ["canal", "compras"] "Ver mis compras" : more)]
+      [b] | b.code == "" -> tell "Listo, es tuyo. Para ver el código faltan los datos de quien lo va a usar."
+          | otherwise -> tell "Listo, es tuyo. El código es" ++ " "
+      bs -> telling "Listo, es tuyo. Son {n} códigos, y están en tus compras." [("n", Count (length bs))]
+    thanks more = [p [role "status"] ([text done] ++ [codeText b.code | [b] <- [m.just], b.code /= ""]), div [class_ "row"] (goesMain ["canal", "compras"] (tell "Ver mis compras") : more)]
     offered b o
-      | fmap (.id) m.open /= Just o.id = [act (Open (Just o)) (case kindOf o.worth of { Discount -> "Pedir el código"; _ -> "Comprar" })]
-      | m.just /= [] = [div [class_ "buying"] (thanks [act (Open Nothing) "Seguir mirando"])]
+      | fmap (.id) m.open /= Just o.id = [act (Open (Just o)) (case kindOf o.worth of { Discount -> tell "Pedir el código"; _ -> tell "Comprar" })]
+      | m.just /= [] = [div [class_ "buying"] (thanks [act (Open Nothing) (tell "Seguir mirando")])]
       | otherwise =
           let free' = kindOf o.worth == Discount
               what = either (const []) (\e -> [e]) (entry b o f)
               label' = case totals what of
-                [(c, x)] -> "Comprar por " ++ price c x
-                _ -> if free' then "Pedir el código" else "Comprar"
+                [(c, x)] -> telling "Comprar por {sum}" [("sum", price c x)]
+                _ -> if free' then tell "Pedir el código" else tell "Comprar"
            in [div [class_ "buying"] [form [onSubmit (if null what then Add b else Buy' what), novalidate True]
-                ([who] ++ [div [class_ "pair"] ([t "amount" "De cuánto" o.offer [attribute "inputmode" "decimal"] | Card (Between _ _) _ <- [o.worth]] ++ [t "units" "Cuántos" "" [type_ "number", min_ "1", max_ "20"]])] ++ asked' o.asks
-                  ++ [ending f label' [act (Add b) "Sumar a tu compra", small' (Open Nothing) "Cancelar"]])]]
+                ([who] ++ [div [class_ "pair"] ([t "amount" (tell "De cuánto") (told o.offer) [attribute "inputmode" "decimal"] | Card (Between _ _) _ <- [o.worth]] ++ [t "units" (tell "Cuántos") "" [type_ "number", min_ "1", max_ "20"]])] ++ asked' o.asks
+                  ++ [ending f label' [act (Add b) (tell "Sumar a tu compra"), small' (Open Nothing) (tell "Cancelar")]])]]
     basket'
-      | m.just /= [] = thanks [goesAct ["canal"] "Seguir mirando"]
-      | null m.basket = [empty' "Todavía no sumaste nada." [goesAct ["canal"] "Ver los beneficios"]]
+      | m.just /= [] = thanks [goesAct ["canal"] (tell "Seguir mirando")]
+      | null m.basket = [empty' (tell "Todavía no sumaste nada.") [goesAct ["canal"] (tell "Ver los beneficios")]]
       | otherwise =
           [ ul [class_ "offers"] [li [keyed (show e.offer.id ++ cash e.currency e.amount), class_ (kindClass (kindOf e.offer.worth))]
-              [ span [class_ "price"] [worth (maybe e.offer.offer (price e.currency) e.amount)], div [class_ "saying"] [strong [] [text e.offer.name], span [class_ "hint"] [text e.merchant]]
-              , div [class_ "row units"] [more i (-1) "−" ("Uno menos de " ++ e.offer.name), span [] [text (show e.units)], more i 1 "+" ("Uno más de " ++ e.offer.name)] ] | (i, e) <- zip [0 ..] m.basket]
-          , form [onSubmit (Buy' m.basket), novalidate True] ([who] ++ asked' (case [a | e <- m.basket, Just a <- [e.offer.asks]] of { a : _ -> Just a; [] -> Nothing }) ++ [ending f (if null (totals m.basket) then "Pedir los códigos" else "Comprar por " ++ sums (totals m.basket)) []]) ]
+              [ span [class_ "price"] [worth (maybe (told e.offer.offer) (priced e.currency) e.amount)], div [class_ "saying"] [strong [] [text e.offer.name], span [class_ "hint"] [text e.merchant]]
+              , div [class_ "row units"] [more i (-1) "−" (telling "Uno menos de {name}" [("name", As e.offer.name)]), span [] [text (show e.units)], more i 1 "+" (telling "Uno más de {name}" [("name", As e.offer.name)])] ] | (i, e) <- zip [0 ..] m.basket]
+          , form [onSubmit (Buy' m.basket), novalidate True] ([who] ++ asked' (case [a | e <- m.basket, Just a <- [e.offer.asks]] of { a : _ -> Just a; [] -> Nothing }) ++ [ending f (if null (totals m.basket) then tell "Pedir los códigos" else telling "Comprar por {sum}" [("sum", As (sums (totals m.basket)))]) []]) ]
     more i by sign what = button [type_ "button", aria "label" what, onClick (Units' i by)] [text sign]

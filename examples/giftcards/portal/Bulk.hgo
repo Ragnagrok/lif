@@ -13,10 +13,11 @@ import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Lif.Money
+import Lif.Words
 import Look
+import Speech
 import Vef
 import Vef.Html hiding (start)
-import Words (refusalText)
 
 data Model = Model {form :: Form, seen :: [BulkLine], run :: Maybe Run}
   deriving (ToJson, FromJson)
@@ -55,7 +56,7 @@ place :: Env -> String
 place env = "tanda/" ++ show env.seat.id
 
 codesOf :: String -> [String]
-codesOf t = [c | c <- words (S.map (\x -> if x `S.elem` ",;\t\"" then ' ' else x) t), S.toLower c `notElem` ["código", "codigo", "códigos", "codigos"]]
+codesOf t = [c | c <- words (S.map (\x -> if x `S.elem` ",;\t\"" then ' ' else x) t), S.toLower c `notElem` [tell "código", "codigo", tell "códigos", "codigos"]]
 
 passes :: BulkLine -> Bool
 passes l = l.result `elem` [WillRedeem, WillReport]
@@ -63,12 +64,12 @@ passes l = l.result `elem` [WillRedeem, WillReport]
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = case msg of
   Kept' t -> case decode t of
-    Right old | Just r <- old.run -> (old {run = Just r {pace = Stopped "La tanda quedó a medias"}}, [], Quiet)
+    Right old | Just r <- old.run -> (old {run = Just r {pace = Stopped (tell "La tanda quedó a medias")}}, [], Quiet)
     _ -> (m, [], Quiet)
   Wrote k v -> (m {form = wrote k v f}, [], Quiet)
-  Pick -> (m, [perform (Picked <$> choosing 1000000 "La planilla pesa más de 1 MB: dividila en varias" [".csv", ".txt", ".xlsx"])], Quiet)
+  Pick -> (m, [perform (Picked <$> choosing 1000000 (tell "La planilla pesa más de 1 MB: dividila en varias") [".csv", ".txt", ".xlsx"])], Quiet)
   Picked (Right u) -> (m {form = sent f}, [ask env.server portal.readCodes u Read], Quiet)
-  Picked (Left why) -> (m {form = f {wrong = Just (Wrong {field = "codes", why})}}, [], Quiet)
+  Picked (Left why) -> (m {form = f {wrong = Just (Wrong {field = "codes", why = As why})}}, [], Quiet)
   Read r -> case answered r f of
     Right codes -> (m {form = (wrote "codes" (unlines codes) f) {sending = False}}, [], Quiet)
     Left f' -> (m {form = f'}, toWrong f', Quiet)
@@ -83,7 +84,7 @@ update env msg m = case msg of
   WithKey key | isNothing m.run -> send 0 (Run {key, waiting = [l.code | l <- m.seen, passes l], results = [], pace = Going 0})
   Some' n answer | Just r <- m.run -> case answer of
     Got (Right ls) -> send 0 r {waiting = drop n r.waiting, results = r.results ++ ls}
-    Got (Left w) -> stop r w.why
+    Got (Left w) -> stop r (told w.why)
     Lost why | Going tries <- r.pace, tries < 3 -> send (tries + 1) r
              | otherwise -> stop r why
     Waiting -> (m, [], Quiet)
@@ -96,7 +97,7 @@ update env msg m = case msg of
     -- the pending ones are kept before they are sent: if the page goes away there, they
     -- are sent again with the same key
     send tries r = case take 100 r.waiting of
-      [] -> (m {run = Just r}, [perform_ (remember (place env) "")], Say "Listo")
+      [] -> (m {run = Just r}, [perform_ (remember (place env) "")], Toast (tell "Listo"))
       these ->
         let m' = m {run = Just r {pace = Going tries}}
          in (m', [ perform_ (remember (place env) (encode m'))
@@ -118,62 +119,62 @@ lines' m = [(i, if passes l then maybe l (after l) (Map.lookup l.code done) else
     done = Map.fromList [(l.code, l) | r <- maybe [] (.results) m.run, l <- [r]]
 
 view :: Env -> Model -> Html Msg
-view env m = screen "Canjear varios" [goesAct ["canjear"] "Validar un código"] (case (m.run, m.seen) of
+view env m = screen (tell "Canjear varios") [goesAct ["canjear"] (tell "Validar un código")] (case (m.run, m.seen) of
   (Nothing, []) ->
     [ form [onSubmit Look', novalidate True]
-        ([area Wrote f "codes" "Códigos" "Uno por línea, o separados por coma o espacio. Hasta 500 por tanda." 10
-         , p [role "status"] ([text (plural (length codes) "código" "códigos") | not (null codes)] ++ [span [class_ "wrong"] [text (" «" ++ S.take 24 c ++ "…» tiene más de 64 caracteres: casi siempre son dos códigos pegados sin separar.")] | c : _ <- [filter ((> 64) . S.length) codes]])
-         , div [] [act Pick "Subir una planilla", p [class_ "hint"] [text "CSV, TXT o Excel (.xlsx) con los códigos en una sola columna, con o sin el título «código». Hasta 1 MB."]] ]
-          ++ [chosen Wrote f "branch" "Se canjean en" "" (("", if null env.seat.mine then "Sin elegir" else "Elegí la sucursal") : [(show b.id, b.name) | b <- bs]) | bs@(_ : _ : _) <- [branchesOf env]]
-          ++ [ending f "Revisar los códigos" []]) ]
-  (Nothing, ls) -> preview ls [] (act Change "Cambiar la lista")
+        ([area Wrote f "codes" (tell "Códigos") (tell "Uno por línea, o separados por coma o espacio. Hasta 500 por tanda.") 10
+         , p [role "status"] ([text (telling "{n:1 código|{n} códigos}" [("n", Count (length codes))]) | not (null codes)] ++ [span [class_ "wrong"] [text (" " ++ telling "«{code}…» tiene más de 64 caracteres: casi siempre son dos códigos pegados sin separar." [("code", As (S.take 24 c))])] | c : _ <- [filter ((> 64) . S.length) codes]])
+         , div [] [act Pick (tell "Subir una planilla"), p [class_ "hint"] [text (tell "CSV, TXT o Excel (.xlsx) con los códigos en una sola columna, con o sin el título «código». Hasta 1 MB.")]] ]
+          ++ [chosen Wrote f "branch" (tell "Se canjean en") "" (("", if null env.seat.mine then tell "Sin elegir" else tell "Elegí la sucursal") : [(show b.id, b.name) | b <- bs]) | bs@(_ : _ : _) <- [branchesOf env]]
+          ++ [ending f (tell "Revisar los códigos") []]) ]
+  (Nothing, ls) -> preview ls [] (act Change (tell "Cambiar la lista"))
   (Just r, ls)
     | Stopped why <- r.pace, null r.results ->
-        preview ls [div [class_ "notice bad", role "alert"] [p [] [text (why ++ ". Puede que algunos códigos ya se hayan canjeado: probá de nuevo, que ninguno se canjea dos veces.")]]] nothing
+        preview ls [div [class_ "notice bad", role "alert"] [p [] [text (telling "{why}. Puede que algunos códigos ya se hayan canjeado: probá de nuevo, que ninguno se canjea dos veces." [("why", As why)])]]] nothing
     | otherwise ->
         [ div [role "status"]
-            ([ p [class_ "lead"] [text (if null r.waiting then "Terminó: así quedó cada código." else "Van " ++ show (length r.results) ++ " de " ++ show (length r.results + length r.waiting) ++ ". No cierres esta pantalla hasta que termine.")]
-             , node "progress" [max_ (show (length r.results + length r.waiting)), attribute "value" (show (length r.results)), aria "label" "Avance"] [] ]
-              ++ [p [] [text "Se cortó la conexión. Probando de nuevo…"] | Going n <- [r.pace], n > 0, not (null r.waiting)])
-        , div [role "alert"] ([div [class_ "notice bad"] [p [] [text (why ++ ". Lo que ya se procesó quedó hecho. Puede que algunos de los pendientes ya se hayan canjeado: ninguno se canjea dos veces.")], main' Go ("Reintentar " ++ plural (length r.waiting) "pendiente" "pendientes")] | Stopped why <- [r.pace]]) ]
+            ([ p [class_ "lead"] [text (if null r.waiting then tell "Terminó: así quedó cada código." else telling "Van {n} de {total}. No cierres esta pantalla hasta que termine." [("n", Count (length r.results)), ("total", Count (length r.results + length r.waiting))])]
+             , node "progress" [max_ (show (length r.results + length r.waiting)), attribute "value" (show (length r.results)), aria "label" (tell "Avance")] [] ]
+              ++ [p [] [text (tell "Se cortó la conexión. Probando de nuevo…")] | Going n <- [r.pace], n > 0, not (null r.waiting)])
+        , div [role "alert"] ([div [class_ "notice bad"] [p [] [text (telling "{why}. Lo que ya se procesó quedó hecho. Puede que algunos de los pendientes ya se hayan canjeado: ninguno se canjea dos veces." [("why", As why)])], main' Go (telling "Reintentar {n:1 pendiente|{n} pendientes}" [("n", Count (length r.waiting))])] | Stopped why <- [r.pace]]) ]
           ++ groups
-          ++ [div [class_ "row ending"] [a [class_ "button", href sheet, attribute "download" "canjes.csv"] [text "Descargar el resultado"], main' Again "Canjear otros"] | null r.waiting])
+          ++ [div [class_ "row ending"] [a [class_ "button", href sheet, attribute "download" "canjes.csv"] [text (tell "Descargar el resultado")], main' Again (tell "Canjear otros")] | null r.waiting])
   where
     f = m.form
     codes = codesOf (f # "codes")
     preview ls above other =
       let good = length (filter passes ls)
-       in [p [class_ "lead"] [text ("Todavía no canjeaste nada: esto es lo que va a pasar con " ++ plural (length ls) "código" "códigos" ++ ".") | isNothing m.run]]
+       in [p [class_ "lead"] [text (telling "Todavía no canjeaste nada: esto es lo que va a pasar con {n:1 código|{n} códigos}." [("n", Count (length ls))]) | isNothing m.run]]
             ++ above
-            ++ [div [class_ "ending"] ([p [class_ "hint"] [text "Los que se canjean quedan usados para siempre: no se puede deshacer."] | good > 0]
-                 ++ [div [class_ "row"] ([main' Go (if isJust m.run then "Probar de nuevo" else goText ls) | good > 0] ++ [other])])]
+            ++ [div [class_ "ending"] ([p [class_ "hint"] [text (tell "Los que se canjean quedan usados para siempre: no se puede deshacer.")] | good > 0]
+                 ++ [div [class_ "row"] ([main' Go (if isJust m.run then tell "Probar de nuevo" else goText ls) | good > 0] ++ [other])])]
             ++ groups
     -- those that will be redeemed or were, those that are reported, and one group for each reason
     groups =
       let is r = [x | x@(_, l) <- lines' m, l.result == r]
           no = [(w, x) | x@(_, l) <- lines' m, CannotBe w <- [l.result]]
-       in [ part "Se canjearon" "" True [x | x@(_, l) <- lines' m, Redeemed _ _ <- [l.result]]
-          , part "Se informaron como usados" "" False (is Reported)
-          , part "No pudimos procesarlos" "Algo falló con estos códigos. Los demás se procesaron bien. Probalos de a uno en Validar código." False (is Broke)
-          , part (if isJust m.run then "Pendientes" else "Se canjean") "" True (is WillRedeem)
-          , part (if isJust m.run then "Pendientes de informar" else "Se informan como usados") "Son de lotes que se canjean en tu sistema. No cambia nada de lo que cobrás." False (is WillReport) ]
+       in [ part (tell "Se canjearon") "" True [x | x@(_, l) <- lines' m, Redeemed _ _ <- [l.result]]
+          , part (tell "Se informaron como usados") "" False (is Reported)
+          , part (tell "No pudimos procesarlos") (tell "Algo falló con estos códigos. Los demás se procesaron bien. Probalos de a uno en Validar código.") False (is Broke)
+          , part (if isJust m.run then tell "Pendientes" else tell "Se canjean") "" True (is WillRedeem)
+          , part (if isJust m.run then tell "Pendientes de informar" else tell "Se informan como usados") (tell "Son de lotes que se canjean en tu sistema. No cambia nada de lo que cobrás.") False (is WillReport) ]
             ++ [part t about False [x | (w, x) <- no, fst (reason w) == t] | (t, about) <- nub (map (reason . fst) no)]
     part t about adds ls
       | null ls = nothing
       | otherwise = section []
-          ([h2 [] [text (t ++ ": " ++ grouped (length ls))]] ++ [p [class_ "hint"] [text about] | about /= ""]
-            ++ [p [] [strong [] [text ("Total: " ++ sums totals)]] | adds, let { totals = [(c, total [x | (_, l) <- ls, l.currency == c, Just x <- [l.amount]]) | c <- nub [l.currency | (_, l) <- ls, isJust l.amount]] }, totals /= []]
-            ++ [grid (["N.º", "Código"] ++ (if known then ["Producto", "Monto"] else []) ++ ["Canje" | done])
+          ([h2 [] [text (t ++ ": " ++ count (length ls))]] ++ [p [class_ "hint"] [text about] | about /= ""]
+            ++ [p [] [strong [] [text (telling "Total: {sum}" [("sum", As (sums totals))])]] | adds, let { totals = [(c, total [x | (_, l) <- ls, l.currency == c, Just x <- [l.amount]]) | c <- nub [l.currency | (_, l) <- ls, isJust l.amount]] }, totals /= []]
+            ++ [grid (["N.º", tell "Código"] ++ (if known then [tell "Producto", tell "Monto"] else []) ++ [(tell "Canje") | done])
                  [(show i, [text (show i), codeText l.code] ++ (if known then [text l.product, text (worthOf l)] else []) ++ [a [href ("/canjes/" ++ show id'), target "_blank"] [text (rdm n)] | Just (id', n) <- [numberOf l]]) | (i, l) <- ls]])
       where
         known = any ((/= "") . (.product) . snd) ls
         done = any (isJust . numberOf . snd) ls
     sheet = "data:text/csv;charset=utf-8," ++ percentEncode ("\xFEFF" ++ Csv.encodeWith Csv.Semicolon
-      (["Código", "Resultado", "Producto", "Monto", "Moneda", "Canje"] : [[l.code, said l.result, l.product, maybe l.offer shown l.amount, l.currency, maybe "" (rdm . snd) (numberOf l)] | (_, l) <- lines' m]))
+      ([tell "Código", tell "Resultado", tell "Producto", tell "Monto", tell "Moneda", tell "Canje"] : [[l.code, said l.result, l.product, maybe (told l.offer) written l.amount, l.currency, maybe "" (rdm . snd) (numberOf l)] | (_, l) <- lines' m]))
 
 -- A card is worth what is left of it, and a discount is what it says.
 worthOf :: BulkLine -> String
-worthOf l = maybe l.offer (price l.currency) l.amount
+worthOf l = maybe (told l.offer) (priced l.currency) l.amount
 
 numberOf :: BulkLine -> Maybe (Int, Int)
 numberOf l = case l.result of { Redeemed i n -> Just (i, n); _ -> Nothing }
@@ -181,29 +182,29 @@ numberOf l = case l.result of { Redeemed i n -> Just (i, n); _ -> Nothing }
 -- What the button does, with how many.
 goText :: [BulkLine] -> String
 goText ls = case (length [() | l <- ls, l.result == WillRedeem], length [() | l <- ls, l.result == WillReport]) of
-  (n, 0) -> "Canjear " ++ plural n "código" "códigos"
-  (0, n) -> "Informar " ++ plural n "código" "códigos"
-  (n, k) -> "Canjear " ++ grouped n ++ " e informar " ++ grouped k
+  (n, 0) -> telling "Canjear {n:1 código|{n} códigos}" [("n", Count n)]
+  (0, n) -> telling "Informar {n:1 código|{n} códigos}" [("n", Count n)]
+  (n, k) -> telling "Canjear {n} e informar {k}" [("n", Count n), ("k", Count k)]
 
 said :: BulkResult -> String
 said = \case
-  WillRedeem -> "Pendiente"
-  WillReport -> "Pendiente"
-  Redeemed _ _ -> "Canjeado"
-  Reported -> "Informado como usado"
-  Broke -> "No pudimos procesarlo"
-  CannotBe why -> refusalText why
+  WillRedeem -> tell "Pendiente"
+  WillReport -> tell "Pendiente"
+  Redeemed _ _ -> tell "Canjeado"
+  Reported -> tell "Informado como usado"
+  Broke -> tell "No pudimos procesarlo"
+  CannotBe why -> told (refusalText why)
 
 -- Why some do not pass, as it is said of many, and what to do.
 reason :: Refusal -> (String, String)
 reason = \case
-  NotFound -> ("No existen", "No los encontramos. Revisá que estén bien escritos. Un código de otro comercio también aparece acá.")
-  AlreadyUsed _ -> ("Ya se canjearon", "")
-  AlreadyReported -> ("Ya se informaron como usados", "")
-  Expired _ -> ("Están vencidos", "")
-  NotSold -> ("Todavía no se vendieron", "Nadie los compró, así que no se canjean.")
-  WrongBranch -> ("No valen en esta sucursal", "El producto no se canjea en la sucursal elegida.")
-  ForAll' -> ("Son códigos para todos", "No se canjean acá: se usan en tu caja o tu tienda online.")
-  Twice -> ("Repetidos en la lista", "El mismo código está más arriba. Cuenta una sola vez.")
-  AskedElsewhere -> ("Piden verificar el documento", "Se canjean sólo de a uno, en Validar código, verificando el documento.")
-  other -> ("No se pueden canjear", refusalText other)
+  NotFound -> (tell "No existen", tell "No los encontramos. Revisá que estén bien escritos. Un código de otro comercio también aparece acá.")
+  AlreadyUsed _ -> (tell "Ya se canjearon", "")
+  AlreadyReported -> (tell "Ya se informaron como usados", "")
+  Expired _ -> (tell "Están vencidos", "")
+  NotSold -> (tell "Todavía no se vendieron", tell "Nadie los compró, así que no se canjean.")
+  WrongBranch -> (tell "No valen en esta sucursal", tell "El producto no se canjea en la sucursal elegida.")
+  ForAll' -> (tell "Son códigos para todos", tell "No se canjean acá: se usan en tu caja o tu tienda online.")
+  Twice -> (tell "Repetidos en la lista", tell "El mismo código está más arriba. Cuenta una sola vez.")
+  AskedElsewhere -> (tell "Piden verificar el documento", tell "Se canjean sólo de a uno, en Validar código, verificando el documento.")
+  other -> (tell "No se pueden canjear", told (refusalText other))

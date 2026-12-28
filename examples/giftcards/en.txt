@@ -1,0 +1,5394 @@
+# English, as plain as it can be. Each text is in Spanish as it is in the code, and below it, after =, in English.
+# What is between braces is not translated: it is a value, and {n:one|several} is one of two by the number n.
+#
+# One word for each thing, in every screen, mail and sheet:
+#   canje, canjear       redemption, redeem           liquidación          payout
+#   sucursal             branch (and local, shop)     publicación          listing
+#   comercio             merchant; "your business"    lote                 batch
+#     to who runs it                                  planilla             spreadsheet
+#   validar un código    check a code                 orden de pago        payment order
+#   vencer, vencimiento  expire, expiry               factura              invoice
+#   dar de baja          close                        anular               cancel
+#   rubro                line of business             clave                key (contraseña, password)
+#   Administrador, Encargado, Atención al público, Administración, Solo lectura:
+#                        Administrator, Manager, Front desk, Accounting, View only
+
+# Access
+¿Dudas? Escribinos a {support}.
+= Questions? Write to us at {support}.
+El archivo es demasiado grande: hasta 8 MB
+= The file is too large: up to 8 MB
+El archivo no es lo que dice su nombre: abrilo, guardalo de nuevo y probá otra vez
+= The file is not what its name says: open it, save it again and try once more
+Hora de {country} (UTC{offset})
+= {country} time (UTC{offset})
+
+# Account
+Mínimo 8 caracteres
+= At least 8 characters
+Tiene que tener al menos un número
+= It needs at least one number
+Elegí al menos uno
+= Choose at least one
+Falta el nombre de tu comercio
+= The name of your business is missing
+Elegí tu país
+= Choose your country
+Elegí tu condición frente al IVA
+= Choose your VAT status
+Falta tu nombre
+= Your name is missing
+Ese email no es válido
+= That email is not valid
+Para crear la cuenta hay que aceptar los Términos y Condiciones
+= To create the account you have to accept the Terms and Conditions
+Ya hay una cuenta con ese email: iniciá sesión
+= There is already an account with that email: sign in
+Creó la cuenta
+= Created the account
+Confirmá tu email
+= Confirm your email
+Este es tu código para confirmar tu email en {brand}:\n\n{code}\n\nVale por 30 minutos. Si no fuiste vos, no hagas nada.
+= This is your code to confirm your email in {brand}:\n\n{code}\n\nIt is good for 30 minutes. If it was not you, do nothing.
+Pedí un código nuevo
+= Ask for a new code
+El código venció: pedí otro
+= The code expired: ask for another
+El código no coincide
+= The code does not match
+Identificación fiscal
+= Tax ID
+Razón social
+= Legal name
+Domicilio fiscal
+= Tax address
+Descripción
+= Description
+Logo
+= Logo
+Mail de contacto
+= Contact email
+Celular de contacto
+= Contact mobile
+Aprobó la cuenta
+= Approved the account
+{name} espera que revisen su cuenta
+= {name} is waiting for its account to be reviewed
+Tiene el mismo número fiscal que {twin}.\n\nVer el comercio: {url}
+= It has the same tax ID as {twin}.\n\nSee the merchant: {url}
+Le habíamos pedido: {asked}\n\nVer el comercio: {url}
+= We had asked for: {asked}\n\nSee the merchant: {url}
+Tu cuenta está aprobada
+= Your account is approved
+La cuenta de {name} ya está aprobada: podés avisar que tus publicaciones están listas.\n\nIr al portal: {url}
+= The account of {name} is now approved: you can tell us that your listings are ready.\n\nGo to the portal: {url}
+Falta el nombre comercial
+= The trade name is missing
+Hasta 500 caracteres
+= Up to 500 characters
+Lo podés cambiar, pero no dejar vacío
+= You can change it, but not leave it empty
+La podés cambiar, pero no dejar vacía
+= You can change it, but not leave it empty
+Elegí al menos un país
+= Choose at least one country
+{what}: con la cuenta activa no se puede dejar vacío
+= {what}: with the account active it cannot be left empty
+Tenés vouchers sin liquidar: lo podés cambiar, pero no dejar vacío
+= You have vouchers that were not paid out: you can change it, but not leave it empty
+Ya hay una cuenta con este {tax}. Revisá que esté bien escrito y, si esa cuenta es tuya, escribinos
+= There is already an account with this {tax}. Check how it is written and, if that account is yours, write to us
+Cambió el perfil del comercio
+= Changed the merchant's profile
+número
+= number
+Ese es el link de una publicación: poné el de tu perfil, o tu usuario
+= That is the link of a post: put that of your profile, or your user name
+Poné tu usuario, como @tucomercio, o el link a tu perfil
+= Put your user name, as @yourbusiness, or the link to your profile
+Ese es el link de una publicación, un video o un evento: poné el de la página de tu comercio
+= That is the link of a post, a video or an event: put that of your business's page
+Poné el link a tu página, como facebook.com/tucomercio
+= Put the link to your page, as facebook.com/yourbusiness
+Subí un JPG, PNG o WebP
+= Upload a JPG, PNG or WebP
+Cambió el logo
+= Changed the logo
+Falta el nombre
+= The name is missing
+Ese contacto no está
+= That contact is not there
+Descuentos
+= Discounts
+Gift cards
+= Gift cards
+Vouchers
+= Vouchers
+descuentos
+= discounts
+gift cards
+= gift cards
+vouchers
+= vouchers
+Falta la dirección
+= The address is missing
+Elegí el país
+= Choose the country
+La ubicación es latitud, longitud: -34.6037,-58.3816
+= The location is latitude, longitude: -34.6037,-58.3816
+Esa sucursal no está
+= That branch is not there
+Cargó la sucursal {name}
+= Added the branch {name}
+Cambió la sucursal {name}
+= Changed the branch {name}
+Activó la sucursal {name}
+= Activated the branch {name}
+Desactivó la sucursal {name}
+= Deactivated the branch {name}
+Eliminó la sucursal {name}
+= Deleted the branch {name}
+Administrador
+= Administrator
+Encargado
+= Manager
+Atención al público
+= Front desk
+Administración
+= Accounting
+Solo lectura
+= View only
+Ya está en tu equipo
+= They are already in your team
+Invitó a {name} como {role}
+= Invited {name} as {role}
+{store} te invitó a {brand}
+= {store} invited you to {brand}
+{name} te sumó al equipo de {store}. Si ya usás {brand}, entrás con la contraseña que tenés; si no, la creás ahí.\n\nSumarme al equipo: {url}
+= {name} added you to the team of {store}. If you already use {brand}, you sign in with the password that you have; if not, you create it there.\n\nJoin the team: {url}
+Esa invitación ya no está pendiente
+= That invitation is no longer pending
+Ese email ya tiene cuenta: sacá a la persona e invitala de nuevo
+= That email already has an account: remove the person and invite them again
+La invitación ya no vale: pedí que te la manden de nuevo
+= The invitation is no longer good: ask them to send it again
+Es la contraseña que ya usás, y no coincide
+= It is the password that you already use, and it does not match
+Para seguir hay que aceptar los Términos y Condiciones
+= To go on you have to accept the Terms and Conditions
+No podés cambiarte a vos: pedíselo a otro Administrador
+= You cannot change your own role: ask another Administrator
+Esa persona no está en tu equipo
+= That person is not in your team
+Le dio a {name} el rol {role}
+= Gave {name} the role {role}
+Puso a {name} en todas las sucursales
+= Put {name} in every branch
+Puso a {name} en {branches}
+= Put {name} in {branches}
+Sacó a {name} del equipo
+= Removed {name} from the team
+Tu comercio no tiene habilitadas las claves: escribinos
+= Your business does not have keys enabled: write to us
+Ponele un nombre que diga qué sistema la usa
+= Give it a name that says which system uses it
+Creó la clave {name}
+= Created the key {name}
+Una clave vencida no se renueva: eliminala y creá otra
+= An expired key is not renewed: delete it and create another
+Esa clave no está
+= That key is not there
+Renovó la clave {name}
+= Renewed the key {name}
+Eliminó la clave {name}
+= Deleted the key {name}
+Elegí el país del banco
+= Choose the bank's country
+Falta el titular
+= The account holder is missing
+Falta el banco
+= The bank is missing
+Subí un PDF, JPG o PNG
+= Upload a PDF, JPG or PNG
+Cargó una cuenta de {bank}
+= Added an account at {bank}
+Se cargó una cuenta bancaria
+= A bank account was added
+{name} cargó una cuenta de {bank} en {currency}. Si no fue alguien de tu equipo, escribinos enseguida.
+= {name} added an account at {bank} in {currency}. If it was nobody in your team, write to us right away.
+Sólo se retira una cuenta que está en revisión
+= Only an account in review can be withdrawn
+
+# Answers
+Subiste muchas planillas en la última hora. Probá de nuevo en {n:un minuto|{n} minutos}
+= You uploaded many spreadsheets in the last hour. Try again in {n:one minute|{n} minutes}
+Hasta 100 por vez
+= Up to 100 at a time
+Ya te mandamos varios códigos. Probá de nuevo en {n:un minuto|{n} minutos}
+= We already sent you several codes. Try again in {n:one minute|{n} minutes}
+Tu email ya está confirmado
+= Your email is already confirmed
+Ese email ya tiene cuenta
+= That email already has an account
+Aprobó la factura de la {number}
+= Approved the invoice of {number}
+Pagó la {number}
+= Paid {number}
+Subió el comprobante de la {number}
+= Uploaded the receipt of {number}
+Anuló la {number}
+= Cancelled {number}
+Resolvió el aviso de la {number}
+= Settled the notice on {number}
+
+# Api
+No encontramos ese código. Revisá que esté bien escrito.
+= We could not find that code. Check how it is written.
+Este código es de otro comercio y no se puede canjear acá.
+= This code belongs to another merchant and cannot be redeemed here.
+Este código es de {store}, otro comercio en el que tenés acceso. Cambiá de comercio para canjearlo.
+= This code is from {store}, another merchant that you have access to. Switch merchants to redeem it.
+Este código ya se canjeó.
+= This code was already redeemed.
+Este código ya se informó como usado.
+= This code was already reported as used.
+Este código está vencido.
+= This code has expired.
+Este código todavía no se vendió, así que no se puede canjear.
+= This code has not been sold yet, so it cannot be redeemed.
+Este código se canjea en tu sistema (tu caja o tu tienda online). Canjealo ahí.
+= This code is redeemed in your own system (your till or your online shop). Redeem it there.
+Es un código para todos: no se canjea acá. Se usa en tu caja o tu tienda online.
+= It is a code for everyone: it is not redeemed here. It is used at your till or in your online shop.
+Este producto no se canjea en la sucursal elegida.
+= This product is not redeemed at the branch that you chose.
+Elegí en qué sucursal estás para poder canjear.
+= Choose which branch you are in to be able to redeem.
+No podés canjear en esta sucursal. Hablá con un encargado.
+= You cannot redeem at this branch. Talk to a manager.
+El monto supera el saldo que le queda a la gift card. Validá el código de nuevo para ver el saldo actual.
+= The amount is more than the balance left on the gift card. Check the code again to see its balance now.
+Se usa de una sola vez: no se puede canjear una parte. Si el cliente lo usa, se cobra todo el saldo.
+= It is used all at once: a part of it cannot be redeemed. If the customer uses it, the whole balance is charged.
+Faltan los datos de quien usa el código. La persona tiene que completarlos donde lo recibió. Hasta entonces no se puede canjear.
+= The details of who uses the code are missing. The person has to fill them in where they received it. Until then it cannot be redeemed.
+Los datos de este código ya se borraron. La persona tiene que volver a completarlos donde lo recibió. Hasta entonces no se puede canjear.
+= The details for this code were already deleted. The person has to fill them in again where they received it. Until then it cannot be redeemed.
+La verificación del documento venció o ya se usó en otro canje. Verificá el documento de nuevo.
+= The check of the document expired or was already used in another redemption. Check the document again.
+Este código no pide documento: canjealo sin verificar.
+= This code does not ask for a document: redeem it without checking.
+El documento no coincidió varias veces seguidas. La verificación de este código queda bloqueada. Podés volver a intentar a las {at}.
+= The document did not match several times in a row. Checking this code is blocked. You can try again at {at}.
+Tu rol no puede canjear. Hablá con el Administrador de tu comercio.
+= Your role cannot redeem. Talk to the Administrator of your business.
+Ese pedido ya se usó para otra cosa.
+= That request was already used for something else.
+El mismo código está más arriba en la lista. Cuenta una sola vez.
+= The same code is higher up in the list. It counts once.
+Pide verificar el documento: canjealo de a uno.
+= It asks to check the document: redeem it on its own.
+
+# Banks
+Otro país
+= Another country
+CBU o CVU
+= CBU or CVU
+22 números
+= 22 digits
+Opcional
+= Optional
+CUIT o CUIL del titular
+= CUIT or CUIL of the holder
+18 números
+= 18 digits
+RFC del titular
+= RFC of the holder
+La CURP no sirve para cobrar
+= The CURP is no good to be paid
+Número de cuenta
+= Account number
+NIT o cédula del titular
+= NIT or ID card of the holder
+RUT del titular
+= RUT of the holder
+20 números
+= 20 digits
+RUC o DNI del titular
+= RUC or DNI of the holder
+Agencia
+= Bank branch
+CPF o CNPJ del titular
+= CPF or CNPJ of the holder
+Clave PIX
+= PIX key
+9 números
+= 9 digits
+IBAN o número de cuenta
+= IBAN or account number
+RUC o CI del titular
+= RUC or CI of the holder
+Cédula jurídica del titular
+= Cédula jurídica of the holder
+NIT del titular
+= NIT of the holder
+RUC del titular
+= RUC of the holder
+Dirección del banco
+= Address of the bank
+Si tu banco la pide para una transferencia internacional
+= If your bank asks for it in an international transfer
+Banco intermediario
+= Intermediary bank
+Si tu banco lo pide para una transferencia internacional
+= If your bank asks for it in an international transfer
+Tipo de cuenta
+= Type of account
+8 u 11 letras y números
+= 8 or 11 letters and digits
+Falta este dato
+= This is missing
+Elegí uno
+= Choose one
+Es demasiado largo
+= It is too long
+El routing number no es válido: revisá los 9 números
+= The routing number is not valid: check its 9 digits
+Un SWIFT/BIC tiene 8 u 11 letras y números
+= A SWIFT/BIC has 8 or 11 letters and digits
+El CBU no es válido: revisá los 22 números
+= The CBU is not valid: check its 22 digits
+La CLABE no es válida: revisá los 18 números
+= The CLABE is not valid: check its 18 digits
+El CCI tiene 20 números
+= The CCI has 20 digits
+El IBAN no es válido: revisalo
+= The IBAN is not valid: check it
+Revisá el número de cuenta
+= Check the account number
+El CUIT o CUIL no es válido
+= The CUIT or CUIL is not valid
+Va el RFC del titular: la CURP no sirve para cobrar
+= It is the RFC of the holder: the CURP is no good to be paid
+El RUT tiene 12 números
+= The RUT has 12 digits
+Falta el número
+= The number is missing
+
+# Catalog
+No vence
+= It does not expire
+A {n:un día|los {n} días} de la compra
+= {n:One day|{n} days} after the purchase
+El {day}
+= On {day}
+Ese producto no está
+= That product is not there
+Los días van de 1 a 3650
+= The days go from 1 to 3650
+Elegí una fecha a futuro
+= Choose a date in the future
+Elegí una fecha
+= Choose a date
+No puede venderse después de que venzan sus códigos
+= It cannot be sold after its codes expire
+Ese producto venció
+= That product has ended
+Un producto que pide datos se canjea siempre en el portal
+= A product that asks for details is always redeemed in the portal
+Mientras tenga un código para todos a la venta, el producto no suma otros lotes
+= While it has a code for everyone on sale, the product takes no other batches
+Este producto tiene códigos en juego que se canjean en tu sistema: usá otro producto
+= This product has codes in play that are redeemed in your system: use another product
+Este producto tiene códigos en juego que se canjean en el portal: usá otro producto
+= This product has codes in play that are redeemed in the portal: use another product
+De 1 a 10.000 códigos por lote
+= From 1 to 10,000 codes per batch
+El monto total es sólo para gift cards
+= The total amount is only for gift cards
+El monto tiene que alcanzar para una al menos
+= The amount has to be enough for one at least
+«{code}» no sirve: de 4 a 64 letras sin tilde, números, guiones y guiones bajos, y empieza con una letra o un número
+= «{code}» is no good: 4 to 64 letters without accents, digits, hyphens and underscores, and it begins with a letter or a digit
+Ya están en uso: {codes}
+= Already in use: {codes}
+Un código para todos es sólo para descuentos
+= A code for everyone is only for discounts
+El producto tiene lotes de un código por persona a la venta: usá otro
+= The product has batches of one code per person on sale: use another
+De 4 a 32 letras sin tilde y números, sin espacios
+= 4 to 32 letters without accents and digits, with no spaces
+Un código para todos vence siempre, en una fecha
+= A code for everyone always expires, on a date
+El tope va de 1 a 1.000.000
+= The limit goes from 1 to 1,000,000
+Ya usás {code} en otro lote, y todavía no venció: elegí otro código, o esperá a que venza
+= You already use {code} in another batch, and it has not expired yet: choose another code, or wait until it expires
+Este código no está disponible: probá con otro
+= This code is not available: try another
+Cargó un lote de {n:un código|{n} códigos}
+= Added a batch of {n:one code|{n} codes}
+Cargó un lote de {amount} en total
+= Added a batch of {amount} in total
+Cargó un lote de un código para todos, {code}
+= Added a batch of one code for everyone, {code}
+Cargó un lote de {n:un código propio|{n} códigos propios}
+= Added a batch of {n:one code of their own|{n} codes of their own}
+Ese lote no está
+= That batch is not there
+sin fecha
+= no date
+{n:un código|{n} códigos} sin vender
+= {n:one code|{n} codes} not sold
+{amount} sin vender
+= {amount} not sold
+lo que queda por vender
+= what is left to sell
+Sus códigos todavía se están cargando
+= Its codes are still being loaded
+Ese lote ya no se cambia
+= That batch cannot be changed any more
+Sus códigos no vencen: no hay nada que extender
+= Its codes do not expire: there is nothing to extend
+Tienen que ser más de {n:un día|{n} días}
+= It has to be more than {n:one day|{n} days}
+Tiene que ser después del {day}
+= It has to be after {day}
+La forma de vencer no cambia: para eso, reemplazá lo que no se vendió
+= The way it expires does not change: for that, replace what was not sold
+Se vende sin fecha límite: no hay nada que extender
+= It is sold with no end date: there is nothing to extend
+No cambia nada
+= It changes nothing
+Extendió la vigencia del lote {n}
+= Extended the validity of batch {n}
+Vencen: {before} → {after}
+= They expire: {before} → {after}
+Se vende hasta: {before} → {after}
+= Sold until: {before} → {after}
+Toman la vigencia nueva: {what}
+= These take the new date: {what}
+{n:Un vendido sin usar toma|{n} vendidos sin usar toman} la vigencia nueva
+= {n:One sold and not used takes|{n} sold and not used take} the new date
+{n:Un vendido sin usar queda como está|{n} vendidos sin usar quedan como están}
+= {n:One sold and not used stays as it is|{n} sold and not used stay as they are}
+Este lote se va a volver a vender: vuelven {what}
+= This batch will be on sale again: {what} come back
+Extendé la fecha también en tu sistema: ahí es donde se validan
+= Extend the date in your system too: that is where they are checked
+Sus códigos ya vencen: extendé la vigencia
+= Its codes already expire: extend their date
+Elegí cómo vencen
+= Choose how they expire
+No puede ser antes de que termine su venta
+= It cannot be before its sale ends
+Le puso vencimiento al lote {n}
+= Set batch {n} to expire
+Van a vencer {what}: {when}
+= These will expire: {what}: {when}
+{n:Un vendido sin usar queda|{n} vendidos sin usar quedan} sin vencimiento
+= {n:One sold and not used stays|{n} sold and not used stay} with no expiry
+Ese lote ya no se vende
+= That batch is no longer on sale
+Puede ser hoy o cualquier día a futuro
+= It can be today or any day in the future
+Tiene que ser antes de la fecha que ya tiene: para darle más tiempo, extendé la vigencia
+= It has to be before the date that it has: to give it more time, extend it
+No cambia nada: ya se vende hasta ese día
+= It changes nothing: it is already sold until that day
+Acortó la venta del lote {n}
+= Shortened the sale of batch {n}
+Dejan de venderse ese día {what}
+= These stop being sold that day: {what}
+{n:El vendido sin usar sigue|Los {n} vendidos sin usar siguen} valiendo: {when}
+= {n:The one sold and not used is|The {n} sold and not used are} still good: {when}
+Actualizá antes la vigencia en tu sistema, y marcalo acá
+= First update the date in your system, and tick it here
+Un código para todos no se reemplaza: acortá su venta, o cargá otro
+= A code for everyone is not replaced: shorten its sale, or add another
+No queda nada para pasar a otro lote
+= There is nothing left to move to another batch
+Todavía no vendió nada: anulalo y cargá uno nuevo
+= It has sold nothing yet: cancel it and add a new one
+Reemplazó lo no vendido del lote {n}
+= Replaced what was not sold of batch {n}
+Pasan a un lote nuevo {what}. Vencen: {when}
+= These move to a new batch: {what}. They expire: {when}
+{n:Un vendido se queda en éste, como se vendió|{n} vendidos se quedan en éste, como se vendieron}
+= {n:One sold stays in this one, as it was sold|{n} sold stay in this one, as they were sold}
+Los códigos son los mismos: actualizá la vigencia en tu sistema antes de confirmar
+= The codes are the same: update the date in your system before you confirm
+Ya vendió: lo vendido es de tus clientes. Podés reemplazar lo que no se vendió
+= It has sold: what was sold belongs to your customers. You can replace what was not sold
+Tiene los códigos de un lote anterior: reemplazalo otra vez
+= It has the codes of an earlier batch: replace it again
+Anuló el lote {n}
+= Cancelled batch {n}
+Salen de la venta {what}
+= These go off sale: {what}
+Sus códigos se borran
+= Its codes are deleted
+Es el único lote a la venta: el producto queda sin códigos hasta que cargues otro
+= It is the only batch on sale: the product has no codes until you add another
+Alguien descargó la planilla el {day}: sacalos de tu sistema
+= Somebody downloaded the spreadsheet on {day}: take them out of your system
+Lo anuló {name} el {day}
+= {name} cancelled it on {day}
+Elegí la moneda
+= Choose the currency
+Elegí en qué países se usa, o que es internacional
+= Choose in which countries it is used, or that it is international
+La sucursal que tenía ya no está: elegile otra
+= The branch that it had is gone: choose another
+{name} está en {country}, donde no se usa
+= {name} is in {country}, where it is not used
+Tu comercio no tiene habilitado pedir datos: escribinos
+= Your business does not have asking for details enabled: write to us
+Elegí qué documento acepta
+= Choose which document it takes
+El nombre es igual al de tu comercio, que ya se ve al lado. Que diga qué ofrecés
+= The name is the same as that of your business, which is already next to it. Let it say what you offer
+El nombre es igual al de {brand}. Que diga qué ofrecés
+= The name is the same as that of {brand}. Let it say what you offer
+El nombre parece un código interno. Que diga qué ofrecés
+= The name looks like an internal code. Let it say what you offer
+Activá antes {kind} en tu perfil
+= First activate {kind} in your profile
+Creó el producto {name}
+= Created the product {name}
+Un producto vencido no se cambia
+= A product that has ended is not changed
+La moneda queda fija desde el primer lote
+= The currency is fixed from the first batch
+Con el producto activo, la moneda no se cambia
+= With the product active, the currency does not change
+El tipo de valor no cambia mientras tenga códigos en juego
+= The type of value does not change while it has codes in play
+Con el producto activo, el nombre lo cambiamos nosotros: escribinos
+= With the product active, we change the name: write to us
+Con el producto activo, el valor no cambia
+= With the product active, the value does not change
+Sus códigos ya están en tu sistema con el valor de antes
+= Its codes are already in your system with the value from before
+Ya vendió: pasar a una sola vez le quitaría saldo a quien la compró
+= It has sold: making it for one use would take balance from who bought it
+Tiene códigos que se canjean en tu sistema: ahí nadie verifica a la persona
+= It has codes that are redeemed in your system: nobody checks the person there
+Su publicación se quedaría sin ningún país donde mostrarse: sacalo antes de ella, o armá una aparte
+= Its listing would have no country to be shown in: take it out of it first, or set up another one
+Su publicación se va a mostrar en menos países. Ahora: {before}. Después: {after}
+= Its listing will be shown in fewer countries. Now: {before}. Then: {after}
+Su publicación tiene otros productos en la moneda de antes: sacalo antes de ella
+= Its listing has other products in the currency from before: take it out of it first
+Ya tenés una publicación de {kinds} en {currency}: sacá antes el producto de la suya
+= You already have a listing of {kinds} in {currency}: first take the product out of its own
+Los productos de una publicación piden todos lo mismo
+= The products of a listing all ask for the same
+Cambió el producto {name}
+= Changed the product {name}
+Para reanudarlo, tu cuenta tiene que estar aprobada
+= To resume it, your account has to be approved
+Ese producto no puede pasar a ese estado
+= That product cannot go to that status
+Activó un producto
+= Activated a product
+Pausó un producto
+= Paused a product
+Sólo se elimina un borrador: a uno activo lo podés pausar
+= Only a draft is deleted: an active one you can pause
+Ya vendió
+= It has sold
+Eliminó un borrador
+= Deleted a draft
+Según tu tienda, sí o no
+= As your shop says, yes or no
+Sólo los lotes que se canjean en tu sistema crean cupones
+= Only batches that are redeemed in your system create coupons
+
+# Counter
+Pegá al menos un código
+= Paste at least one code
+Hasta 500 códigos por vez
+= Up to 500 codes at a time
+La planilla pesa más de 1 MB: dividila en varias
+= The spreadsheet is over 1 MB: split it into several
+No pudimos leer la planilla. Guardala como .xlsx o como CSV y probá de nuevo
+= We could not read the spreadsheet. Save it as .xlsx or CSV and try again
+La planilla no tiene códigos en la primera columna
+= The spreadsheet has no codes in its first column
+La planilla tiene {n} códigos. Se canjean hasta 500 por vez: dividila en varias
+= The spreadsheet has {n} codes. Up to 500 are redeemed at a time: split it into several
+
+# Creation
+Escribí la dirección de tu tienda, con https://
+= Write the address of your shop, with https://
+Para usarlo en tu local, necesitás al menos una sucursal activa
+= To use it in your shop, you need at least one active branch
+El alta de ese producto ya terminó
+= The setup of that product is already over
+Esa publicación está dada de baja
+= That listing is closed
+Esa publicación es de {kinds} en {currency}
+= That listing is of {kinds} in {currency}
+Activá antes el producto
+= First activate the product
+
+# Domain
+El monto tiene que ser mayor que cero
+= The amount has to be more than zero
+El máximo tiene que ser mayor que el mínimo, y el mínimo mayor que cero
+= The maximum has to be more than the minimum, and the minimum more than zero
+El precio de referencia tiene que ser mayor que cero
+= The reference price has to be more than zero
+El porcentaje es un número entero de 1 a 100
+= The percentage is a whole number from 1 to 100
+El monto a descontar tiene que ser mayor que cero
+= The amount to take off has to be more than zero
+Falta decir qué se regala
+= Say what is given away
+Entre {low} y {high}
+= From {low} to {high}
+{n}% off
+= {n}% off
+{amount} off
+= {amount} off
+Se usa de una sola vez: se cobra todo el saldo
+= It is used all at once: the whole balance is charged
+Se descuenta del total. Si la compra es menor, no se devuelve la diferencia
+= It is taken off the total. If the purchase is smaller, the difference is not given back
+Códigos
+= Codes
+Publicación
+= Listing
+Condiciones
+= Terms
+Imágenes
+= Images
+Resumen
+= Summary
+Alta a medias
+= Half set up
+Borrador
+= Draft
+Sin publicación
+= No listing
+Publicación sin enviar
+= Listing not sent
+En revisión
+= In review
+A la venta
+= On sale
+Pausado
+= Paused
+Sin códigos
+= No codes
+Vencido
+= Expired
+{some} y {last}
+= {some} and {last}
+Todos los países
+= Every country
+El CUIT no es válido: revisá los números
+= The CUIT is not valid: check its digits
+El RUT no es válido: revisá los números
+= The RUT is not valid: check its digits
+El RUT no es válido: revisá los números y lo que va después del guion
+= The RUT is not valid: check its digits and what goes after the hyphen
+El CNPJ tiene 14 números
+= The CNPJ has 14 digits
+El CNPJ no es válido: revisá los números
+= The CNPJ is not valid: check its digits
+El RUC tiene 11 números
+= The RUC has 11 digits
+El RUC no es válido: revisá los números
+= The RUC is not valid: check its digits
+El RUC tiene 13 números
+= The RUC has 13 digits
+Un RFC tiene 12 o 13 caracteres, y una CURP 18
+= An RFC has 12 or 13 characters, and a CURP 18
+No parece un RFC ni una CURP: revisá las letras y los números
+= It does not look like an RFC or a CURP: check its letters and digits
+El EIN tiene 9 números
+= The EIN has 9 digits
+
+# Endpoint
+Es obligatorio.
+= It is required.
+Hasta {n} caracteres.
+= Up to {n} characters.
+Tiene que ser un texto.
+= It has to be text.
+Un número entero de {low} a {high}.
+= A whole number from {low} to {high}.
+Tiene que ser true o false.
+= It has to be true or false.
+Mayor que 0 y con hasta 2 decimales.
+= More than 0, with up to 2 decimals.
+No es un id: empieza con {prefix}_.
+= It is not an id: they begin with {prefix}_.
+Tiene que ser uno de: {names}.
+= It has to be one of: {names}.
+Una lista, de hasta {n}.
+= A list, of up to {n}.
+Un día, como 2026-11-05.
+= A day, as 2026-11-05.
+Un día, como 2026-11-05, o un instante ISO 8601.
+= A day, as 2026-11-05, or an ISO 8601 instant.
+Un objeto, de hasta {n} KB.
+= An object, of up to {n} KB.
+Tiene que ser un objeto.
+= It has to be an object.
+Tiene que ser un objeto JSON.
+= It has to be a JSON object.
+
+# Exports
+Canjes
+= Redemptions
+Usos informados
+= Reported uses
+Ventas
+= Sales
+Códigos de un lote
+= Codes of a batch
+Códigos disponibles
+= Available codes
+Liquidaciones
+= Payouts
+Esa planilla no existe
+= That spreadsheet does not exist
+Tu rol no puede descargar esa planilla
+= Your role cannot download that spreadsheet
+El desde va antes que el hasta
+= The from date goes before the to date
+Elegí el lote
+= Choose the batch
+Sólo se descargan los códigos de un lote por cantidad
+= Only the codes of a batch by quantity are downloaded
+Ese lote ya no tiene códigos
+= That batch has no codes left
+Lo que no vendió pasó al lote nuevo: descargalos desde ahí
+= What it did not sell moved to the new batch: download them from there
+Los códigos de ese lote todavía no se crearon: pedíselos a un Administrador o un Encargado
+= The codes of that batch have not been made yet: ask an Administrator or a Manager for them
+{name}, lote del {day}
+= {name}, batch of {day}
+codigos_{name}_lote-{day}
+= codes_{name}_batch-{day}
+Pidió la planilla {title}
+= Asked for the spreadsheet {title}
+Tu planilla está lista
+= Your spreadsheet is ready
+Ya podés descargar la planilla que pediste: {what}. Tiene {n:una fila|{n} filas} y queda guardada 7 días.
+= You can now download the spreadsheet that you asked for: {what}. It has {n:one row|{n} rows} and is kept for 7 days.
+Ir a Exportaciones: {url}
+= Go to Exports: {url}
+Número
+= Number
+Fecha
+= Date
+Código
+= Code
+Producto
+= Product
+Valor
+= Value
+Sucursal
+= Branch
+Quién
+= Who
+Medio
+= Through
+Moneda
+= Currency
+Monto
+= Amount
+Saldo
+= Balance
+Origen
+= Source
+En el portal
+= In the portal
+En tu sistema
+= In your system
+Canal
+= Channel
+Tipo
+= Type
+Se canjea
+= Redeemed
+Comisión
+= Commission
+Estado
+= Status
+Vence
+= Expires
+Lote
+= Batch
+Se vende hasta
+= Sold until
+Total
+= Total
+Disponibles
+= Available
+Vendidos
+= Sold
+Canjeados
+= Redeemed
+Sin límite
+= No limit
+Período
+= Period
+Bruto
+= Gross
+Neto
+= Net
+Pagada
+= Paid
+Referencia
+= Reference
+Orden de pago
+= Payment order
+Con factura
+= With invoice
+Cargándose
+= Loading
+Agotado
+= Sold out
+Anulado
+= Cancelled
+Reemplazado
+= Replaced
+Descuento
+= Discount
+Gift card
+= Gift card
+Voucher
+= Voucher
+Pendiente
+= Pending
+Con factura en revisión
+= Invoice in review
+Aprobada
+= Approved
+Pago en camino
+= Payment on its way
+Rechazada
+= Rejected
+Usado
+= Used
+Vendido
+= Sold
+Disponible
+= Available
+Canal de beneficios
+= Benefits channel
+
+# Kinds
+{what}: poné la calle y la ciudad
+= {what}: put the street and the city
+Antes completá en tu perfil: {what}
+= First fill in your profile: {what}
+Activó {kind}
+= Activated {kind}
+Es lo único que vendés: activá antes otro tipo
+= It is all that you sell: first activate another type
+{n:Tenés un borrador: borralo primero|Tenés {n} borradores: borralos primero}
+= {n:You have a draft: delete it first|You have {n} drafts: delete them first}
+Marcalo para seguir
+= Tick it to go on
+Desactivó {kind}
+= Deactivated {kind}
+
+# Letters
+Abrir el portal
+= Open the portal
+
+# Loads
+La planilla pesa más de 5 MB: dividila en varias, o borrá las columnas que no son la de los códigos
+= The spreadsheet is over 5 MB: split it into several, or delete the columns that are not that of the codes
+Es un libro de un Excel anterior a 2007: guardalo como .xlsx o como CSV
+= It is a workbook of an Excel from before 2007: save it as .xlsx or CSV
+La planilla tiene más de 50.000 códigos: dividila en varias y subilas por separado
+= The spreadsheet has more than 50,000 codes: split it into several and upload each one
+La planilla está vacía
+= The spreadsheet is empty
+No pudimos procesar la planilla. Probá de nuevo; si sigue pasando, escribinos a {support}
+= We could not process the spreadsheet. Try again; if it keeps happening, write to us at {support}
+Esa planilla no está
+= That spreadsheet is not there
+Esa planilla ya se cargó
+= That spreadsheet was already loaded
+La vista previa venció: elegí la planilla de nuevo
+= The preview expired: choose the spreadsheet again
+Ningún código de la planilla se puede cargar
+= No code of the spreadsheet can be loaded
+Tu tienda sólo acepta letras y números, y la planilla tiene códigos con guiones: elegí «Según tu tienda» o «No», o subí otra planilla
+= Your shop only takes letters and digits, and the spreadsheet has codes with hyphens: choose «As your shop says» or «No», or upload another spreadsheet
+Tus códigos ya están cargados
+= Your codes are loaded
+Se {n:cargó un código|cargaron {n} códigos} en {name}, y {left:uno se salteó porque ya está|{left} se saltearon porque ya están} en uso.
+= {n:One code was loaded|{n} codes were loaded} in {name}, and {left:one was skipped because it is already|{left} were skipped because they are already} in use.
+Se {n:cargó un código|cargaron {n} códigos} en {name}.
+= {n:One code was loaded|{n} codes were loaded} in {name}.
+Ver el producto: {url}
+= See the product: {url}
+
+# Numbers
+Sin sucursal
+= No branch
+Menos de un día
+= Less than a day
+De 1 a 7 días
+= 1 to 7 days
+De 7 a 30 días
+= 7 to 30 days
+De 30 a 90 días
+= 30 to 90 days
+90 días o más
+= 90 days or more
+
+# Papers
+Orden de pago {number}
+= Payment order {number}
+Se paga antes del
+= To be paid before
+Comercio
+= Merchant
+Nombre
+= Name
+Domicilio
+= Address
+Cuenta
+= Account
+Detalle
+= Detail
+Pagada el
+= Paid on
+Monto transferido
+= Amount transferred
+Tipo de cambio
+= Exchange rate
+El motivo de la anulación: {why}
+= Why it was cancelled: {why}
+Es lo que se canjeó o se vendió de tus gift cards en el período, menos la comisión. No lleva factura. Emitida por {brand}.
+= It is what was redeemed or sold of your gift cards in the period, less the commission. It needs no invoice. Issued by {brand}.
+Anulada
+= Cancelled
+
+# Payouts
+Tenés un pago de {net} en camino
+= You have a payment of {net} on its way
+Es la {number}, de tus gift cards. No tenés que hacer nada.
+= It is {number}, for your gift cards. You have nothing to do.
+Te pagamos antes del
+= We pay you before
+Tu liquidación está lista
+= Your payout is ready
+Es la {number}, de tus vouchers. Hacé tu factura por el neto y subila: te pagamos {n:al día siguiente|dentro de los {n} días}.
+= It is {number}, for your vouchers. Make your invoice for the net amount and upload it: we pay you {n:the next day|within {n} days}.
+Los datos para facturarnos llegan pronto: te los mostramos en la liquidación.
+= The details to invoice us are coming soon: we will show them in the payout.
+Hacela a nombre de:
+= Make it out to:
+Ver la liquidación: {url}
+= See the payout: {url}
+Lo dimos por recibido el {day}
+= We took it as received on {day}
+La confirmó {name} el {day}
+= {name} confirmed it on {day}
+Para facturar en México hace falta tu RFC: con la CURP no se puede
+= To invoice in Mexico you need your RFC: it cannot be done with the CURP
+Para facturar, tus datos fiscales tienen que estar verificados
+= To invoice, your tax details have to be verified
+{bank} terminada en {ending}, en {currency}
+= {bank} ending in {ending}, in {currency}
+Esa liquidación no está
+= That payout is not there
+Sólo se sube la factura de una liquidación pendiente
+= Only the invoice of a pending payout is uploaded
+Subí un PDF, JPG, PNG o WebP
+= Upload a PDF, JPG, PNG or WebP
+Es la misma factura de la {number}: cada liquidación lleva la suya
+= It is the same invoice as that of {number}: each payout takes its own
+Subió la factura de la {number}
+= Uploaded the invoice of {number}
+Todavía no está pagada
+= It is not paid yet
+Ya figura como recibida
+= It is already down as received
+Confirmó que recibió la {number}
+= Confirmed that {number} arrived
+Contanos qué pasó, entre 10 y 2.000 caracteres
+= Tell us what happened, in 10 to 2,000 characters
+Ese pago ya figura como recibido
+= That payment is already down as received
+Ya nos avisaste: lo estamos revisando
+= You already told us: we are looking into it
+Avisó que algo no cuadra en la {number}
+= Said that something does not add up in {number}
+{store} avisó que algo no cuadra en la {number}
+= {store} says that something does not add up in {number}
+Mientras no se resuelva, el pago no se da por recibido.
+= Until it is settled, the payment is not taken as received.
+No tiene una factura por aprobar
+= It has no invoice to approve
+Aprobamos tu factura
+= We approved your invoice
+Te vamos a pagar {net} por la {number}.
+= We are going to pay you {net} for {number}.
+No está lista para pagar
+= It is not ready to be paid
+Falta la referencia de la transferencia
+= The reference of the transfer is missing
+El comercio no tiene una cuenta verificada para esa moneda
+= The merchant has no verified account for that currency
+Falta el tipo de cambio: cuántos {currency} son un {other}
+= The exchange rate is missing: how many {currency} one {other} is
+Te pagamos {net}
+= We paid you {net}
+Es la {number}. Según tu banco, puede tardar unos días hábiles en acreditarse.
+= It is {number}. Depending on your bank, it may take a few working days to arrive.
+¿Te llegó?
+= Did it arrive?
+Confirmar que lo recibí: {url}
+= Confirm that I received it: {url}
+¿Algo no cuadra?: {url}
+= Something does not add up?: {url}
+Ver comprobante de pago: {url}
+= See the receipt: {url}
+El comprobante de la {number}
+= The receipt of {number}
+Es de la transferencia de {net}.
+= It is of the transfer of {net}.
+Ese país no está
+= That country is not there
+Una liquidación pagada no se rechaza
+= A paid payout is not rejected
+Falta el motivo
+= The reason is missing
+Anulamos la {number}
+= We cancelled {number}
+El motivo: {why}. Lo que tenía entra en tu próxima liquidación.
+= The reason: {why}. What it had goes into your next payout.
+No tiene ningún aviso abierto
+= It has no open notice
+Resolvimos tu aviso de la {number}
+= We settled your notice on {number}
+Si te llegó, confirmalo. Si sigue sin cuadrar, volvé a avisarnos.
+= If it arrived, confirm it. If it still does not add up, tell us again.
+La comisión va de 0 a 100 %
+= The commission goes from 0 to 100%
+El plazo va de 1 a 120 días
+= The term goes from 1 to 120 days
+Cambió el neto de la {number}
+= The net amount of {number} changed
+Cambió tu acuerdo comercial: hacé una factura nueva por el neto, {net}.
+= Your commercial agreement changed: make a new invoice for the net amount, {net}.
+¿Te llegó el pago de la {number}?
+= Did the payment of {number} arrive?
+Si no nos decís nada, el {day} lo damos por recibido.
+= If you tell us nothing, on {day} we take it as received.
+
+# Periods
+1.ª quincena de {month}
+= First half of {month}
+2.ª quincena de {month}
+= Second half of {month}
+Semana {week}
+= Week {week}
+{month} de {year}
+= {month} {year}
+enero
+= January
+febrero
+= February
+marzo
+= March
+abril
+= April
+mayo
+= May
+junio
+= June
+julio
+= July
+agosto
+= August
+septiembre
+= September
+octubre
+= October
+noviembre
+= November
+diciembre
+= December
+
+# Phones
+Escribí sólo números
+= Write only digits
+Revisá el número: le faltan o le sobran números
+= Check the number: it has too few or too many digits
+Elegí el país del número, o escribilo con + y el código del país
+= Choose the country of the number, or write it with + and the country code
+Tiene que ser un celular, con la característica: por ejemplo, {like}
+= It has to be a mobile, with its area code: for example, {like}
+
+# Publications
+Las condiciones de uso, sin revisar
+= The terms of use, not checked yet
+La descripción corta
+= The short description
+Al menos una foto
+= At least one photo
+No tiene ningún producto
+= It has no products
+Tiene un producto en borrador: {name}
+= It has a draft product: {name}
+Tu cuenta todavía está en revisión
+= Your account is still in review
+Oculta: está pausada
+= Hidden: it is paused
+Oculta: está pausada desde el {day}
+= Hidden: paused since {day}
+Oculta: {why}
+= Hidden: {why}
+Oculta: le falta {what}
+= Hidden: it lacks {what}
+la descripción corta
+= the short description
+al menos una foto
+= at least one photo
+las condiciones de uso, sin revisar
+= the terms of use, not checked yet
+Oculta: no tiene stock
+= Hidden: out of stock
+Visible desde el {day}
+= Visible since {day}
+En preparación en el canal
+= Being prepared in the channel
+Esa publicación no está
+= That listing is not there
+Hasta 200 caracteres
+= Up to 200 characters
+Hasta 5.000 caracteres
+= Up to 5,000 characters
+Elegí al menos un producto
+= Choose at least one product
+Los productos de una publicación son del mismo tipo y la misma moneda
+= The products of a listing are of the same type and the same currency
+Los productos de una publicación piden todos los mismos datos
+= The products of a listing all ask for the same details
+No comparten ningún país: armá una publicación para cada uno
+= They share no country: set up a listing for each one
+Uno de los productos ya está en otra publicación
+= One of the products is already in another listing
+Ya tenés una publicación de {kinds} en {currency}: sumá el producto ahí
+= You already have a listing of {kinds} in {currency}: add the product there
+Ya tenés una publicación de {kinds} en {currency}, «{name}»: sumá el producto ahí
+= You already have a listing of {kinds} in {currency}, «{name}»: add the product there
+Creó una publicación
+= Created a listing
+Una publicación dada de baja no se cambia
+= A closed listing is not changed
+Una publicación no cambia de tipo una vez que salió de borrador: para los de otro tipo, armá una nueva
+= A listing does not change its type once it is no longer a draft: for those of another type, set up a new one
+Una publicación que está en el canal no cambia de moneda: para productos en otra moneda, armá una nueva
+= A listing that is in the channel does not change its currency: for products in another currency, set up a new one
+Activá antes los productos en borrador
+= First activate the draft products
+Uno de los productos no tiene ninguna sucursal activa
+= One of the products has no active branch
+Cambió una publicación
+= Changed a listing
+Guardó las condiciones de uso de una publicación
+= Saved the terms of use of a listing
+Hasta 10 fotos
+= Up to 10 photos
+Esa foto no está
+= That photo is not there
+Avisó que está lista la publicación {name}
+= Said that the listing {name} is ready
+Volvió a borrador la publicación {name}
+= Turned the listing {name} back into a draft
+Pausó la publicación {name}
+= Paused the listing {name}
+Para reanudarla, tu cuenta tiene que estar aprobada
+= To resume it, your account has to be approved
+Reanudó la publicación {name}
+= Resumed the listing {name}
+Dio de baja la publicación {name}
+= Closed the listing {name}
+Esa publicación no puede pasar a ese estado
+= That listing cannot go to that status
+
+# Sales
+Esa referencia ya se usó para otra compra
+= That reference was already used for another purchase
+Falta la referencia de la compra
+= The reference of the purchase is missing
+Una compra lleva de 1 a 20 códigos
+= A purchase takes from 1 to 20 codes
+Ese producto no está a la venta
+= That product is not on sale
+El monto va de {low} a {high}
+= The amount goes from {low} to {high}
+Se agotó: {name}
+= Sold out: {name}
+Quedan pocos: {name}
+= Few left: {name}
+A un lote de {name} le queda menos del 15 %. Cargá otro para no cortar la venta.
+= A batch of {name} has less than 15% left. Add another so that the sale does not stop.
+Vence el {day}
+= Expires on {day}
+En el local
+= At the shop
+En la caja o la tienda del comercio
+= At the merchant's till or online shop
+Para usar
+= To be used
+Esa compra no pide datos
+= That purchase asks for no details
+Falta el número del documento
+= The number of the document is missing
+Falta el nombre y apellido
+= The full name is missing
+
+# Server
+Los cierres de período están atrasados
+= The closing of the periods is late
+Los cierres de período ya no están atrasados
+= The closing of the periods is no longer late
+Las cargas de códigos están atrasadas
+= The loading of codes is late
+Las cargas de códigos ya no están atrasadas
+= The loading of codes is no longer late
+Los correos están atrasados
+= The emails are late
+Los correos ya no están atrasados
+= The emails are no longer late
+Ver el trabajo: {url}
+= See the work: {url}
+Se puso al día.
+= It has caught up.
+El email o la contraseña no coinciden
+= The email or the password do not match
+Escribí tu nombre
+= Write your name
+Probaste muchas veces. Esperá {n:un minuto|{n} minutos}
+= You tried many times. Wait {n:one minute|{n} minutes}
+
+# Shop
+Va la dirección entera, con https://
+= It takes the whole address, with https://
+Esa tienda no responde
+= That shop does not answer
+La tienda no aceptó ese permiso
+= The shop did not accept that permission
+Ahí no hay una tienda
+= There is no shop there
+La tienda vende en {currency} y tu cuenta es en {other}
+= The shop sells in {currency} and your account is in {other}
+Conectó la tienda {name}
+= Connected the shop {name}
+Se canjea en el portal
+= It is redeemed in the portal
+Lo dejaste afuera
+= You left it out
+Tu tienda sólo toma los lotes que marques
+= Your shop only takes the batches that you tick
+El producto está en otra moneda que tu tienda
+= The product is in another currency than your shop
+Un regalo no se puede crear como cupón
+= A gift cannot be made into a coupon
+Falta elegir el producto de tu tienda
+= Choose the product of your shop
+Un voucher con un código para todos no se crea como cupón
+= A voucher with a code for everyone is not made into a coupon
+El código tiene guiones u otros signos: la tienda sólo toma letras y números
+= The code has hyphens or other signs: the shop only takes letters and digits
+La tienda no responde: seguimos probando
+= The shop does not answer: we keep trying
+Tienda, orden {order}
+= Shop, order {order}
+En la orden {order}
+= In order {order}
+No tenés ninguna tienda conectada
+= You have no shop connected
+Desconectó la tienda
+= Disconnected the shop
+Ese cupón no se puede reintentar
+= That coupon cannot be tried again
+
+# Shown
+{since} a {until}
+= {since} to {until}
+
+# Staff
+Ese comercio no está
+= That merchant is not there
+Datos fiscales
+= Tax details
+Cuenta bancaria
+= Bank account
+Factura
+= Invoice
+Reclamo
+= Complaint
+- {name}, {number}: {net}, vencía el {day}
+= - {name}, {number}: {net}, was due on {day}
+Cuentas para revisar
+= Accounts to review
+Datos fiscales para verificar
+= Tax details to verify
+Cuentas bancarias para verificar
+= Bank accounts to verify
+Publicaciones para revisar
+= Listings to review
+Facturas para aprobar
+= Invoices to approve
+Liquidaciones para pagar
+= Payouts to pay
+Reclamos abiertos
+= Open complaints
+Lo que espera hoy
+= What is waiting today
+Hay pagos vencidos
+= There are overdue payments
+Vencidos:
+= Overdue:
+Lo que espera:
+= What is waiting:
+Ir a la plataforma: {url}
+= Go to the platform: {url}
+Falta el nombre del comercio
+= The name of the merchant is missing
+Ya hay un comercio con ese nombre y ese email
+= There is already a merchant with that name and that email
+Esa cuenta ya está aprobada
+= That account is already approved
+Esa cuenta está de baja: reabrila antes
+= That account is closed: reopen it first
+Levantó la suspensión de la cuenta
+= Lifted the suspension of the account
+Tu cuenta vuelve a estar activa
+= Your account is active again
+La cuenta de {name} ya no está suspendida: tus productos se vuelven a vender.
+= The account of {name} is no longer suspended: your products are on sale again.
+Sólo se piden cambios a una cuenta en revisión
+= Changes are only asked of an account in review
+Revisó la cuenta y pidió: {why}
+= Reviewed the account and asked for: {why}
+Revisamos tu cuenta
+= We reviewed your account
+Para aprobarla falta esto: {why}
+= This is missing to approve it: {why}
+Cuando lo cambies, la volvemos a mirar.
+= When you change it, we will look at it again.
+Sólo se suspende una cuenta aprobada
+= Only an approved account is suspended
+Suspendió la cuenta: {why}
+= Suspended the account: {why}
+Suspendimos tu cuenta
+= We suspended your account
+El motivo: {why}
+= The reason: {why}
+Mientras tanto no se vende nada tuyo. Lo que ya vendiste se sigue canjeando, y te lo pagamos.
+= Meanwhile nothing of yours is sold. What you already sold can still be redeemed, and we pay you for it.
+Esa cuenta ya está de baja
+= That account is already closed
+Dimos de baja tu cuenta
+= We closed your account
+La cuenta de {name} ya no está activa. El motivo: {why}
+= The account of {name} is no longer active. The reason: {why}
+Lo que tengas para cobrar te lo pagamos igual.
+= What we owe you is paid all the same.
+Dio de baja la cuenta: {why}
+= Closed the account: {why}
+Esa cuenta no está de baja
+= That account is not closed
+Reabrió la cuenta
+= Reopened the account
+Todavía no cargó sus datos fiscales
+= It has not added its tax details yet
+Falta el RFC: con la CURP no se verifican sus datos fiscales
+= The RFC is missing: with the CURP its tax details are not verified
+Verificó los datos fiscales
+= Verified the tax details
+Pidió corregir los datos fiscales: {why}
+= Asked to correct the tax details: {why}
+Revisá tus datos fiscales
+= Check your tax details
+Cuando los corrijas, los volvemos a verificar.
+= When you correct them, we will verify them again.
+Volvió a revisar los datos fiscales
+= Reviewed the tax details again
+Habilitó las claves de acceso
+= Enabled the access keys
+Deshabilitó crear claves de acceso
+= Disabled the creation of access keys
+Habilitó pedir los datos de quien usa el código
+= Enabled asking for the details of who uses the code
+Deshabilitó pedir los datos de quien usa el código
+= Disabled asking for the details of who uses the code
+Esa zona horaria no existe
+= That time zone does not exist
+Cambió la zona horaria: {before} → {after}
+= Changed the time zone: {before} → {after}
+Confirmó el acuerdo comercial: gift cards {cards}, vouchers {vouchers}, {every} y a {n:un día|{n} días}
+= Confirmed the commercial agreement: gift cards {cards}, vouchers {vouchers}, {every} and in {n:one day|{n} days}
+Dejó que la clave {name} también cambie cosas
+= Let the key {name} change things too
+Dejó la clave {name} en sólo lectura
+= Made the key {name} read only
+Le sacó el vencimiento a la clave {name}
+= Removed the expiry of the key {name}
+La clave {name} vence el {day}
+= The key {name} expires on {day}
+el equipo de {brand}
+= the {brand} team
+Ir al portal: {url}
+= Go to the portal: {url}
+Ir a mi perfil: {url}
+= Go to my profile: {url}
+Al perfil le falta: {what}
+= The profile lacks: {what}
+cada mes
+= every month
+cada quincena
+= every half month
+cada semana
+= every week
+Ya se llama así
+= It already has that name
+Cambió el nombre de un producto: {before} → {after}
+= Changed the name of a product: {before} → {after}
+Es otro tipo de valor: para eso, que cree un producto nuevo
+= It is another type of value: for that, they have to create a new product
+Es el valor que ya tiene
+= It is the value that it already has
+Ya vendió: lo vendido se vendió con ese valor. Para otro, que cree un producto nuevo
+= It has sold: what was sold was sold with that value. For another, they have to create a new product
+Corrigió el valor de {name}: {before} → {after}. {why}
+= Corrected the value of {name}: {before} → {after}. {why}
+Corregimos el valor de {name}
+= We corrected the value of {name}
+Antes
+= Before
+Ahora
+= Now
+Motivo
+= Reason
+Tiene códigos que se canjean en tu sistema: revisá ahí que den el valor nuevo, porque nosotros no los podemos cambiar.
+= It has codes that are redeemed in your system: check there that they give the new value, because we cannot change them.
+Los códigos sin vender ya toman el valor nuevo.
+= The codes not sold yet already take the new value.
+Sólo vuelve a borrador un producto activo o pausado
+= Only an active or paused product goes back to draft
+Ya vendió: no puede volver a borrador
+= It has sold: it cannot go back to draft
+Está en una publicación activa o en revisión: pausala o devolvela antes
+= It is in a listing that is active or in review: pause it or send it back first
+Volvió a borrador {name}
+= Turned {name} back into a draft
+Esa cuenta no está por verificar
+= That account is not waiting to be verified
+Verificó la cuenta de {bank} en {currency}
+= Verified the account at {bank} in {currency}
+Verificamos tu cuenta bancaria
+= We verified your bank account
+Desde ahora te pagamos en {currency} a tu cuenta de {bank}.
+= From now on we pay you in {currency} to your account at {bank}.
+Rechazó la cuenta de {bank} en {currency}: {why}
+= Rejected the account at {bank} in {currency}: {why}
+No pudimos verificar tu cuenta bancaria
+= We could not verify your bank account
+Cargar de nuevo: {url}
+= Add it again: {url}
+Esa cuenta no está
+= That account is not there
+Esos datos no se pueden leer: se guardaron con otro secreto
+= Those details cannot be read: they were saved with another secret
+Abrió los datos de la cuenta de {bank} terminada en {ending}
+= Opened the details of the account at {bank} ending in {ending}
+Cargamos tu cuenta bancaria
+= We added your bank account
+Desde ahora te pagamos ahí. Si no reconocés estos datos, respondé este correo enseguida.
+= From now on we pay you there. If you do not recognise these details, reply to this email right away.
+Banco
+= Bank
+Terminada en
+= Ending in
+Ver tus datos bancarios: {url}
+= See your bank details: {url}
+Esa publicación no está en revisión
+= That listing is not in review
+No se puede aprobar: {what}
+= It cannot be approved: {what}
+Aprobó la publicación {name}
+= Approved the listing {name}
+Devolvió la publicación {name}
+= Sent back the listing {name}
+Esa publicación no está activa
+= That listing is not active
+Tu publicación ya está visible
+= Your listing is now visible
+{name} ya se ve en el canal.
+= {name} can now be seen in the channel.
+Ver la publicación: {url}
+= See the listing: {url}
+Llevaba un código o un link, que ya no se guarda.
+= It had a code or a link, which is no longer kept.
+Ya es del equipo
+= They are already in the team
+Te sumaron al equipo de {brand}
+= You were added to the {brand} team
+{name} te sumó a quienes llevan la plataforma. Entrás con la contraseña que ya usás.\n\nEntrar: {url}
+= {name} added you to those who run the platform. You sign in with the password that you already use.\n\nSign in: {url}
+{name} te sumó a quienes llevan la plataforma. Elegí una contraseña y entrá.\n\nEntrar: {url}/invitacion?t={token}
+= {name} added you to those who run the platform. Choose a password and sign in.\n\nSign in: {url}/invitacion?t={token}
+No podés sacarte a vos: pedíselo a otra persona del equipo
+= You cannot remove yourself: ask somebody else in the team
+Esa persona no es del equipo
+= That person is not in the team
+
+# Terms
+Para usarlo en el local, cada producto tiene que tener al menos una sucursal activa: a {name} le falta
+= To use it at the shop, each product needs at least one active branch: {name} has none
+Para usarlo online, cargá la dirección de tu tienda o un sitio web con https en tu perfil
+= To use it online, add the address of your shop or a website with https in your profile
+Va sin links ni los signos < y >
+= It goes without links or the signs < and >
+Va sin los signos < y >, y sin otro link que el de tu tienda
+= It goes without the signs < and >, and with no other link than that of your shop
+Hasta 1.000 caracteres
+= Up to 1,000 characters
+Tiene que empezar con https://
+= It has to begin with https://
+Hasta tres franjas
+= Up to three time slots
+A cada franja le van sus días, y desde y hasta qué hora
+= Each time slot takes its days, and from and until what time
+Escribí el celular con la característica
+= Write the mobile with its area code
+Tiene que ser 1 o más
+= It has to be 1 or more
+El vencimiento sale de tus lotes: no hace falta que lo aclares
+= The expiry comes from your batches: you do not need to say it
+Los días y horarios van en «Cuándo»
+= The days and times go in «When»
+Si se combina con otras promociones va en «Reglas»
+= Whether it combines with other promotions goes in «Rules»
+La reserva va en «Cuándo»
+= Booking goes in «When»
+Vencimiento
+= Expiry
+Cuando tengas un lote a la venta
+= When you have a batch on sale
+Hasta cuándo se vende
+= Sold until when
+Sucursales
+= Branches
+Países
+= Countries
+Un código para todos
+= One code for everyone
+Se puede usar en varias compras, hasta agotar el saldo.
+= It can be used in several purchases, until the balance runs out.
+Se usa en una sola compra: si queda saldo, se pierde.
+= It is used in a single purchase: if there is balance left, it is lost.
+Es un mismo código para todos: puede agotarse.
+= It is the same code for everyone: it can run out.
+No vence.
+= It does not expire.
+Vence {n:al día|a los {n} días} de la compra.
+= It expires {n:one day|{n} days} after the purchase.
+Vence el {day}.
+= It expires on {day}.
+La fecha de vencimiento figura junto al código.
+= The expiry date is shown next to the code.
+Se vende hasta el {day} o hasta agotar stock.
+= It is sold until {day} or until it sells out.
+Hasta agotar stock.
+= Until it sells out.
+Sucursales: {branches}.
+= Branches: {branches}.
+En todas las sucursales.
+= At every branch.
+{name}: todas las sucursales.
+= {name}: every branch.
+{name}: {branches}.
+= {name}: {branches}.
+
+# Words
+Falta la clave o no es válida.
+= The key is missing or is not valid.
+Quien creó la clave ya no tiene acceso a tu comercio. Renovala desde el portal, o creá otra.
+= Whoever created the key no longer has access to your business. Renew it from the portal, or create another.
+Hay algo para revisar antes de hacerlo.
+= There is something to check before doing it.
+La cuenta del comercio está dada de baja.
+= The merchant's account is closed.
+El rol de quien creó la clave no puede hacer eso.
+= The role of whoever created the key cannot do that.
+La clave no tiene el permiso que hace falta.
+= The key does not have the permission that it needs.
+Eso se hace sólo desde el portal.
+= That is done only from the portal.
+No existe lo que pediste.
+= What you asked for does not exist.
+Hay datos que faltan o no son válidos. Revisá los campos marcados.
+= Some details are missing or not valid. Check the fields that are marked.
+Hiciste demasiados pedidos seguidos. Esperá un rato y probá de nuevo.
+= You made too many requests in a row. Wait a while and try again.
+
+# portal/Accounts
+Cuenta guardada: la verificamos y te avisamos
+= Account saved: we will verify it and tell you
+Cuenta retirada
+= Account withdrawn
+Datos bancarios
+= Bank details
+Cargar otra cuenta
+= Add another account
+Cargar datos bancarios
+= Add bank details
+La cuenta donde te pagamos las liquidaciones. La verificamos antes de usarla.
+= The account where we pay your payouts. We verify it before we use it.
+Todavía no cargaste ninguna cuenta. Sin una cuenta verificada no podemos pagarte.
+= You have not added an account yet. Without a verified account we cannot pay you.
+Se te paga en {currency}, la moneda de ese país
+= You are paid in {currency}, the currency of that country
+Vas a recibir una transferencia internacional desde Estados Unidos, en dólares
+= You will get an international transfer from the United States, in dollars
+El titular no coincide con tu razón social: se puede, y la revisamos con más cuidado. Si podés, adjuntá la constancia.
+= The holder does not match your legal name: that is fine, and we will review it with more care. If you can, attach the bank's proof.
+Constancia bancaria
+= Proof of the account
+Opcional, en PDF, JPG o PNG: ayuda a que la verifiquemos más rápido
+= Optional, in PDF, JPG or PNG: it helps us to verify it sooner
+Revisá bien los números: después de guardar sólo se ve el final.
+= Check the numbers well: once saved, only the last ones are shown.
+Guardar
+= Save
+Cancelar
+= Cancel
+{currency}, de {name}
+= {currency}, of {name}
+La cargamos nosotros, con los datos que nos mandaste.
+= We added it ourselves, with the details that you sent us.
+El titular no coincide con tu razón social.
+= The holder does not match your legal name.
+Mientras la revisamos, te seguimos pagando en la anterior.
+= While we review it, we keep paying you to the previous one.
+Retirar
+= Withdraw
+Cargar de nuevo
+= Add it again
+Cambiar cuenta
+= Change account
+Verificada
+= Verified
+Reemplazada
+= Replaced
+Retirada
+= Withdrawn
+País del banco
+= Country of the bank
+Titular
+= Holder
+Como figura en el banco
+= As the bank has it
+Cambiar el archivo
+= Change the file
+Elegir un archivo
+= Choose a file
+
+# portal/Books
+Todos
+= All
+Sin acuerdo
+= No agreement
+Desde
+= From
+Hasta
+= To
+Limpiar filtros
+= Clear filters
+No hay ventas para mostrar.
+= There are no sales to show.
+Cuándo
+= When
+Quién compró
+= Who bought
+Se canjea en tu sistema
+= Redeemed in your system
+Sin cargo
+= Free of charge
+Recalculada el {day}
+= Worked out again on {day}
+Sin usar
+= Not used
+Usado en parte
+= Partly used
+
+# portal/Browser
+Tu navegador no nos deja saber dónde estás. Permitilo en sus ajustes, al lado de la dirección de la página, y probá de nuevo.
+= Your browser does not let us know where you are. Allow it in its settings, next to the address of the page, and try again.
+Tu navegador no sabe decir dónde estás.
+= Your browser cannot tell where you are.
+No pudimos saber dónde estás. Probá de nuevo.
+= We could not find out where you are. Try again.
+
+# portal/Bulk
+código
+= code
+códigos
+= codes
+La tanda quedó a medias
+= The run was left halfway
+Listo
+= Done
+Canjear varios
+= Redeem several
+Validar un código
+= Check one code
+Uno por línea, o separados por coma o espacio. Hasta 500 por tanda.
+= One per line, or separated by commas or spaces. Up to 500 at a time.
+{n:1 código|{n} códigos}
+= {n:1 code|{n} codes}
+«{code}…» tiene más de 64 caracteres: casi siempre son dos códigos pegados sin separar.
+= «{code}…» has more than 64 characters: it is nearly always two codes stuck together.
+Subir una planilla
+= Upload a spreadsheet
+CSV, TXT o Excel (.xlsx) con los códigos en una sola columna, con o sin el título «código». Hasta 1 MB.
+= CSV, TXT or Excel (.xlsx) with the codes in a single column, with or without the heading «code». Up to 1 MB.
+Se canjean en
+= Redeemed at
+Sin elegir
+= Not chosen
+Elegí la sucursal
+= Choose the branch
+Revisar los códigos
+= Check the codes
+Cambiar la lista
+= Change the list
+{why}. Puede que algunos códigos ya se hayan canjeado: probá de nuevo, que ninguno se canjea dos veces.
+= {why}. Some codes may already have been redeemed: try again, as none is redeemed twice.
+Terminó: así quedó cada código.
+= It is over: this is how each code ended.
+Van {n} de {total}. No cierres esta pantalla hasta que termine.
+= {n} of {total} so far. Do not close this screen until it ends.
+Avance
+= Progress
+Se cortó la conexión. Probando de nuevo…
+= The connection was lost. Trying again…
+{why}. Lo que ya se procesó quedó hecho. Puede que algunos de los pendientes ya se hayan canjeado: ninguno se canjea dos veces.
+= {why}. What was processed is done. Some of those pending may already have been redeemed: none is redeemed twice.
+Reintentar {n:1 pendiente|{n} pendientes}
+= Try {n:1 pending|{n} pending} again
+Descargar el resultado
+= Download the result
+Canjear otros
+= Redeem others
+Todavía no canjeaste nada: esto es lo que va a pasar con {n:1 código|{n} códigos}.
+= You have not redeemed anything yet: this is what will happen with {n:1 code|{n} codes}.
+Los que se canjean quedan usados para siempre: no se puede deshacer.
+= Those that are redeemed are used for good: it cannot be undone.
+Probar de nuevo
+= Try again
+Se canjearon
+= Redeemed
+Se informaron como usados
+= Reported as used
+No pudimos procesarlos
+= We could not process them
+Algo falló con estos códigos. Los demás se procesaron bien. Probalos de a uno en Validar código.
+= Something failed with these codes. The others were processed. Try them one by one in Check one code.
+Pendientes
+= Pending
+Se canjean
+= To be redeemed
+Pendientes de informar
+= Pending to report
+Se informan como usados
+= To be reported as used
+Son de lotes que se canjean en tu sistema. No cambia nada de lo que cobrás.
+= They are of batches that are redeemed in your system. It changes nothing of what you are paid.
+Total: {sum}
+= Total: {sum}
+Canje
+= Redemption
+Resultado
+= Result
+Canjear {n:1 código|{n} códigos}
+= Redeem {n:1 code|{n} codes}
+Informar {n:1 código|{n} códigos}
+= Report {n:1 code|{n} codes}
+Canjear {n} e informar {k}
+= Redeem {n} and report {k}
+Canjeado
+= Redeemed
+Informado como usado
+= Reported as used
+No pudimos procesarlo
+= We could not process it
+No existen
+= They do not exist
+No los encontramos. Revisá que estén bien escritos. Un código de otro comercio también aparece acá.
+= We did not find them. Check how they are written. A code of another merchant also shows up here.
+Ya se canjearon
+= Already redeemed
+Ya se informaron como usados
+= Already reported as used
+Están vencidos
+= Expired
+Todavía no se vendieron
+= Not sold yet
+Nadie los compró, así que no se canjean.
+= Nobody bought them, so they are not redeemed.
+No valen en esta sucursal
+= No good at this branch
+El producto no se canjea en la sucursal elegida.
+= The product is not redeemed at the branch that you chose.
+Son códigos para todos
+= Codes for everyone
+No se canjean acá: se usan en tu caja o tu tienda online.
+= They are not redeemed here: they are used at your till or in your online shop.
+Repetidos en la lista
+= Repeated in the list
+El mismo código está más arriba. Cuenta una sola vez.
+= The same code is higher up. It counts once.
+Piden verificar el documento
+= They ask to check the document
+Se canjean sólo de a uno, en Validar código, verificando el documento.
+= They are only redeemed one by one, in Check one code, checking the document.
+No se pueden canjear
+= They cannot be redeemed
+
+# portal/Confirm
+Te mandamos otro código
+= We sent you another code
+Te mandamos un código de 6 números a {email}. Si no te llegó, revisá la carpeta de spam.
+= We sent a code of 6 digits to {email}. If it did not arrive, look in the spam folder.
+Reenviar código
+= Send the code again
+¿Email equivocado? Cambiá tu dirección
+= Wrong email? Change your address
+Tu email
+= Your email
+Cambiarlo y mandar el código
+= Change it and send the code
+
+# portal/Creating
+Elegí dónde se ofrece
+= Choose where it is offered
+Guardado
+= Saved
+Sucursal guardada
+= Branch saved
+Esperá a que terminen de subir las fotos, o sacá las que faltan
+= Wait until the photos finish uploading, or remove those that are missing
+Listo: estamos revisando tu publicación
+= Done: we are reviewing your listing
+Listo: el producto está activo y en su publicación
+= Done: the product is active and in its listing
+El producto está activo
+= The product is active
+Crear producto
+= Create product
+Ese producto no está.
+= That product is not there.
+Ver el catálogo
+= See the catalogue
+El alta de este producto ya terminó.
+= The setup of this product is already over.
+Ver «{name}»
+= See «{name}»
+Guardar y seguir
+= Save and go on
+Lo hago después
+= I will do it later
+Guardar y salir
+= Save and leave
+Pasos
+= Steps
+Estamos cargando tus códigos.
+= We are loading your codes.
+Ya tiene {n:1 lote|{n} lotes} de códigos. Los ves y los cambiás en la página del producto.
+= It already has {n:1 batch|{n} batches} of codes. You see and change them in the page of the product.
+Seguir
+= Go on
+Cargar los códigos
+= Add the codes
+Tu sucursal
+= Your branch
+Para usarlo en tu local, necesitás al menos una sucursal activa. Cargala acá, y seguís con los códigos.
+= To use it in your shop, you need at least one active branch. Add it here, and go on with the codes.
+Por ejemplo, Centro
+= For example, Centro
+Dirección
+= Address
+Ciudad
+= City
+Guardar la sucursal
+= Save the branch
+¿Dónde se ofrece?
+= Where is it offered?
+En «{name}»
+= In «{name}»
+Es un borrador: lo mandás a revisar al final
+= It is a draft: you send it to review at the end
+Ya la tenés: el producto se suma al final
+= You already have it: the product is added at the end
+En una publicación nueva
+= In a new listing
+Escribís la ficha
+= You write its details
+Por ahora no lo publico
+= I will not list it for now
+Lo sumás después, desde su página
+= You add it later, from its page
+Nombre interno
+= Internal name
+Opcional. Para reconocerla en tus listados: en el canal no se ve
+= Optional. To know it in your lists: it is not seen in the channel
+Descripción corta
+= Short description
+Una o dos líneas, hasta 200 caracteres. El canal la usa para buscar
+= One or two lines, up to 200 characters. The channel uses it to search
+Descripción larga
+= Long description
+El detalle. Con **negrita** y listas con -
+= The detail. With **bold** and lists with -
+Los textos los podés completar después.
+= You can finish the texts later.
+Tu logo
+= Your logo
+Subilo para seguir: sin él no podemos aprobar tu cuenta. Un cuadrado, sin bordes vacíos.
+= Upload it to go on: without it we cannot approve your account. A square, with no empty borders.
+Apaisadas (151:64), de al menos 1.200 píxeles de ancho. Te recomendamos cuatro, y sin texto, logos ni porcentajes encima. La primera es la portada.
+= Landscape (151:64), at least 1,200 pixels wide. We suggest four, with no text, logos or percentages on them. The first is the cover.
+Las imágenes no tienen texto, logos ni porcentajes
+= The images have no text, logos or percentages
+Subí al menos una imagen
+= Upload at least one image
+Subí antes tu logo
+= First upload your logo
+Falta
+= Missing
+Completar
+= Complete
+El producto no tiene ninguna sucursal activa
+= The product has no active branch
+{n:1 lote|{n} lotes}
+= {n:1 batch|{n} batches}
+Podés seguir sin códigos, pero así no se vende
+= You can go on without codes, but like that it is not sold
+Por ahora no lo publicás
+= You are not listing it for now
+Tu cuenta está en revisión.
+= Your account is in review.
+Lo guardamos como borrador, y cuando esté aprobada volvés acá y la mandás.
+= We save it as a draft, and when the account is approved you come back here and send it.
+Completar el perfil
+= Complete the profile
+Activamos el producto, lo sumamos a la publicación y la mandamos a revisar, todo junto. Con el producto activo ya no se cambian su nombre, su valor ni su moneda.
+= We activate the product, add it to the listing and send it to review, all together. With the product active its name, its value and its currency do not change any more.
+Enviar
+= Send
+Guardar borrador
+= Save draft
+Falta completar algo de arriba
+= Something above is still missing
+Activar el producto
+= Activate the product
+Activar y sumar
+= Activate and add
+Enviar a revisión
+= Send to review
+
+# portal/Desk
+No había nada para cerrar
+= There was nothing to close
+Se armaron {n:una liquidación|{n} liquidaciones}: {numbers}
+= {n:One payout was|{n} payouts were} put together: {numbers}
+Creado: le mandamos la invitación
+= Created: we sent them the invitation
+Hecho
+= Done
+Para revisar
+= To review
+Activa
+= Active
+Pausada
+= Paused
+De baja
+= Closed
+orden de pago
+= payment order
+con factura
+= with invoice
+Cuando llegue la factura
+= When the invoice arrives
+Se transfirió
+= Transferred
+{sum}, a {rate} cada {currency}
+= {sum}, at {rate} per {currency}
+Recibida
+= Received
+Avisó que algo no cuadra:
+= They say that something does not add up:
+Ya está resuelto
+= It is settled
+Ver la factura
+= See the invoice
+Ver el comprobante
+= See the receipt
+Cambiar el comprobante
+= Change the receipt
+Adjuntar el comprobante
+= Attach the receipt
+Aprobar la factura
+= Approve the invoice
+Marcar como pagada
+= Mark as paid
+Anularla
+= Cancel it
+Confirmar el pago
+= Confirm the payment
+Hay que transferir
+= To be transferred
+Cuántos {currency} son un {other}
+= How many {currency} one {other} is
+Falta el tipo de cambio
+= The exchange rate is missing
+Referencia de la transferencia
+= Reference of the transfer
+Comprobante
+= Receipt
+Opcional, en PDF, JPG, PNG o WebP: también se puede adjuntar después
+= Optional, in PDF, JPG, PNG or WebP: it can also be attached later
+Ir a los comercios
+= Go to the merchants
+Cerrar
+= Close
+Lo lee el comercio. Lo que tenía entra en su próxima liquidación
+= The merchant reads it. What it had goes into its next payout
+Espera la factura
+= Waiting for the invoice
+Factura para aprobar
+= Invoice to approve
+Vencida
+= Overdue
+Para pagar
+= To pay
+otro país
+= another country
+No es la razón social
+= It is not the legal name
+Constancia
+= Proof
+No la adjuntó
+= They did not attach it
+Ver la constancia
+= See the proof
+Lleva un código o un link que es sólo de quien lo recibe.
+= It has a code or a link that is only for who gets it.
+Ver
+= See
+Buscar
+= Search
+
+# portal/Dossier
+Aprobado
+= Approved
+Suspendido
+= Suspended
+Qué hizo
+= What they did
+Ver todos
+= See all
+Del comercio
+= Of the merchant
+Ficha
+= Details
+Productos
+= Products
+Equipo y claves
+= Team and keys
+Correos
+= Emails
+Historial
+= History
+Todavía no tiene ninguna.
+= It has none yet.
+Los últimos 30 que le mandamos.
+= The last 30 that we sent.
+Ninguno todavía.
+= None yet.
+Lo último. El comercio lee que lo hizo la plataforma, y no quién.
+= The latest. The merchant reads that the platform did it, and not who.
+Esta página no está.
+= This page is not there.
+Levantar la suspensión
+= Lift the suspension
+Aprobar
+= Approve
+Pedir cambios
+= Ask for changes
+Suspender
+= Suspend
+Reabrir la cuenta
+= Reopen the account
+Dar de baja
+= Close
+Qué tiene que cambiar
+= What they have to change
+Le llega por mail. Cuando lo cambie, vuelve a esperar que la miren
+= They get it by email. When they change it, it waits for review again
+Pedírselo
+= Ask for it
+Motivo de la suspensión
+= Reason for the suspension
+Lo lee el comercio. No se vende más; lo vendido se sigue canjeando y pagando
+= The merchant reads it. Nothing more is sold; what was sold is still redeemed and paid
+Suspender la cuenta
+= Suspend the account
+Motivo de la baja
+= Reason for closing it
+Lo lee el comercio. Nadie de su equipo entra más, y sus claves dejan de andar.
+= The merchant reads it. Nobody in its team gets in any more, and its keys stop working.
+Le {n:queda 1 liquidación|quedan {n} liquidaciones} sin pagar.
+= {n:1 payout is|{n} payouts are} still to be paid.
+Dar de baja la cuenta
+= Close the account
+Espera que alguien la mire.
+= It waits for somebody to look at it.
+Otra cuenta tiene el mismo número fiscal, o se reabrió.
+= Another account has the same tax ID, or it was reopened.
+Le habíamos pedido: {what}
+= We had asked for: {what}
+Le pedimos: {what}
+= We asked for: {what}
+Suspendida por: {what}
+= Suspended because: {what}
+De baja por: {what}
+= Closed because: {what}
+Todavía no confirmó su email.
+= It has not confirmed its email yet.
+Perfil
+= Profile
+Su logo
+= Its logo
+Vende
+= Sells
+País
+= Country
+Rubro
+= Line of business
+Email
+= Email
+Celular
+= Mobile
+Sitio web
+= Website
+Ofrece en
+= Offers in
+Términos
+= Terms
+Aceptados
+= Accepted
+Sin aceptar
+= Not accepted
+Zona horaria
+= Time zone
+Cambiar
+= Change
+Cambiarla
+= Change it
+Como America/Montevideo. Cambia los días en que cierran sus períodos y vencen sus códigos nuevos
+= As America/Montevideo. It changes the days on which its periods close and its new codes expire
+Número fiscal
+= Tax ID
+Verificados
+= Verified
+Por verificar
+= To verify
+Se pidió corregirlos: {what}
+= They were asked to correct them: {what}
+Están bien
+= They are right
+Pedir que los corrija
+= Ask to correct them
+Volver a revisarlos
+= Review them again
+Qué hay que corregir
+= What has to be corrected
+Le llega por mail
+= They get it by email
+Acuerdo comercial
+= Commercial agreement
+Se propone cuando elige su rubro.
+= It is proposed when they choose their line of business.
+Se liquida
+= Paid out
+Se paga a los
+= Paid within
+{n:1 día|{n} días}
+= {n:1 day|{n} days}
+Rige desde
+= In force from
+Propuesto, falta confirmarlo
+= Proposed, still to be confirmed
+Cambiarlo
+= Change it
+Revisarlo y confirmarlo
+= Review it and confirm it
+Confirmar el acuerdo
+= Confirm the agreement
+Recalcula lo que no se liquidó y las facturas sin aprobar. Lo pagado y las órdenes de pago quedan como están.
+= It works out again what was not paid out and the invoices not approved yet. What was paid and the payment orders stay as they are.
+Comisión de gift cards (%)
+= Commission of gift cards (%)
+Comisión de vouchers (%)
+= Commission of vouchers (%)
+Cada mes
+= Every month
+Cada quincena
+= Every half month
+Cada semana
+= Every week
+Plazo de pago, en días
+= Payment term, in days
+Cuentas bancarias
+= Bank accounts
+No cargó ninguna.
+= It has not added any.
+{bank}, {currency}, termina en {ending}, de {name}
+= {bank}, {currency}, ending in {ending}, of {name}
+Otro titular
+= Another holder
+Ver los datos
+= See the details
+Está bien: verificarla
+= It is right: verify it
+Rechazarla
+= Reject it
+Por qué no sirve
+= Why it is no good
+Cargarle una cuenta
+= Add an account for them
+Cargarla ya verificada
+= Add it already verified
+Se le paga en {currency}
+= They are paid in {currency}
+Opcional, en PDF, JPG o PNG
+= Optional, in PDF, JPG or PNG
+Reemplaza a la que tenga en esa moneda, y se lo avisamos por mail.
+= It replaces the one that they have in that currency, and we tell them by email.
+Contactos
+= Contacts
+No cargó ninguno.
+= It has not added any.
+Para qué
+= What for
+Teléfono
+= Phone
+Inactiva
+= Inactive
+Qué puede hacer
+= What it can do
+Claves para la API:
+= Keys for the API:
+Habilitadas
+= Enabled
+Apagadas
+= Off
+Apagarlas
+= Turn them off
+Habilitarlas
+= Enable them
+Pedir los datos de quien usa el código:
+= Ask for the details of who uses the code:
+Habilitado
+= Enabled
+Apagado
+= Off
+Apagarlo
+= Turn it off
+Habilitarlo
+= Enable it
+Rechazada: {why}
+= Rejected: {why}
+El nombre se cambia siempre; el valor, mientras no haya vendido ninguno.
+= The name can always be changed; the value, while none was sold.
+Usados
+= Used
+Quedan
+= Left
+Ninguna
+= None
+Cambiar el nombre
+= Change the name
+Corregir el valor
+= Correct the value
+Volver a borrador
+= Back to draft
+Anular el lote {n}
+= Cancel batch {n}
+Cargado el {day}. No vendió nada: sus códigos se borran, y no se puede deshacer.
+= Added on {day}. It sold nothing: its codes are deleted, and it cannot be undone.
+Por qué se anula
+= Why it is cancelled
+Lo ve el comercio, en el lote
+= The merchant sees it, in the batch
+Nombre nuevo
+= New name
+Se ve también en lo que ya se vendió
+= It is also seen in what was already sold
+Corregirlo
+= Correct it
+Por qué se corrige
+= Why it is corrected
+Le llega al Administrador, con el valor de antes y el nuevo
+= The Administrator gets it, with the value from before and the new one
+Publicaciones
+= Listings
+No armó ninguna.
+= It has not set up any.
+En el canal
+= In the channel
+Pausar
+= Pause
+Reanudar
+= Resume
+Revisarla
+= Review it
+Activo
+= Active
+Valor correcto
+= Right value
+Porcentaje correcto
+= Right percentage
+Monto correcto
+= Right amount
+Qué se regala
+= What is given away
+Condición
+= Condition
+Equipo
+= Team
+Invitar a un Administrador
+= Invite an Administrator
+Enviar la invitación
+= Send the invitation
+Rol
+= Role
+Quitarle el acceso
+= Take their access away
+Invitación pendiente
+= Invitation pending
+Claves
+= Keys
+No tiene ninguna.
+= It has none.
+Empieza con
+= Begins with
+Puede
+= Can
+Último uso
+= Last use
+Leer y cambiar
+= Read and change
+Sólo leer
+= Read only
+Sin vencimiento
+= No expiry
+Venció el {day}
+= It expired on {day}
+Nunca
+= Never
+Dejarla en sólo lectura
+= Make it read only
+Dejar que cambie cosas
+= Let it change things
+Eliminar
+= Delete
+Guardarlo
+= Save it
+Hasta cuándo vale la clave {name}
+= Until when the key {name} is good
+Vacío, no vence
+= Empty, it does not expire
+Responsable inscripto
+= Responsable inscripto (registered for VAT)
+Monotributo
+= Monotributo
+Exento
+= Exempt
+No alcanzado
+= Not subject to VAT
+
+# portal/Entering
+Merienda para dos
+= Afternoon tea for two
+Contraseña
+= Password
+Leerlos
+= Read them
+Vendés en {currency}
+= You sell in {currency}
+Ninguno se llama así
+= None is called that
+Latinoamérica
+= Latin America
+Otros países
+= Other countries
+Entrá a tu comercio
+= Sign in to your business
+Entrar
+= Sign in
+¿Todavía no vendés acá?
+= Not selling here yet?
+Registrate
+= Sign up
+Sumate a {name}
+= Join {name}
+Hola, {name}.
+= Hello, {name}.
+Vas a llevar la plataforma.
+= You are going to run the platform.
+Entrás como {role}.
+= You come in as {role}.
+Ya tenés cuenta: escribí la contraseña que usás.
+= You already have an account: write the password that you use.
+Elegí una contraseña para entrar.
+= Choose a password to sign in.
+Al menos 8 caracteres, con un número
+= At least 8 characters, with a number
+Acepto los Términos y Condiciones en nombre de {name}
+= I accept the Terms and Conditions on behalf of {name}
+Esta invitación ya no vale
+= This invitation is no longer good
+Puede que ya la hayas usado, o que te hayan mandado otra después. Pedí que te la manden de nuevo, o entrá si ya tenés cuenta.
+= You may have used it already, or they may have sent you another one later. Ask them to send it again, or sign in if you already have an account.
+Sumate al equipo
+= Join the team
+Cargando…
+= Loading…
+Vendé gift cards, vouchers y descuentos
+= Sell gift cards, vouchers and discounts
+¿Qué querés vender?
+= What do you want to sell?
+Descuentos: un beneficio, sin plata de por medio
+= Discounts: a benefit, with no money involved
+Gift cards: saldo para usar en tu local
+= Gift cards: balance to use in your shop
+Vouchers: un producto o servicio ya pago
+= Vouchers: a product or service already paid for
+Nombre comercial
+= Trade name
+Como te conocen tus clientes: por ejemplo, Café del Sur
+= As your customers know you: for example, Café del Sur
+Buscar país
+= Search for a country
+Parte del nombre, como fran
+= Part of its name, as fran
+La de tu comercio. Después no se cambia desde el portal
+= That of your business. It cannot be changed later from the portal
+Condición frente al IVA
+= VAT status
+La de tu constancia de ARCA (ex AFIP)
+= The one in your certificate from ARCA (formerly AFIP)
+Elegí una
+= Choose one
+Nombre y apellido
+= Full name
+De quien maneja la cuenta
+= Of who handles the account
+Va a ser tu usuario para entrar
+= It will be your user name to sign in
+Tu celular
+= Your mobile
+Código de quien te invitó
+= Code of who invited you
+Te invitó {name}
+= {name} invited you
+No lo encontramos: revisalo, o seguí igual
+= We did not find it: check it, or go on anyway
+¿Cómo conociste {brand}?
+= How did you hear about {brand}?
+Por redes sociales
+= On social media
+Me contactaron
+= They contacted me
+Por otro comercio
+= Through another business
+Por un buscador
+= With a search engine
+En un evento
+= At an event
+Otro
+= Other
+Acepto los Términos y Condiciones
+= I accept the Terms and Conditions
+Crear cuenta
+= Create account
+¿Ya tenés cuenta?
+= Do you already have an account?
+Entrá
+= Sign in
+
+# portal/Goods
+Desmarcamos {branches}, y elegimos las de los otros países
+= We unticked {branches}, and ticked those in the other countries
+Desmarcamos {branches}
+= We unticked {branches}
+Es un número entero de 1 a 100
+= It is a whole number from 1 to 100
+No tenés sucursales en esos países: sumá el país que sacaste, o cargá antes una sucursal allá
+= You have no branches in those countries: add the country that you removed, or add a branch there first
+Escribí un monto, como 1.500
+= Write an amount, as 1,500
+¿Qué vas a vender?
+= What are you going to sell?
+Un beneficio, sin plata de por medio
+= A benefit, with no money involved
+Saldo para gastar
+= Balance to spend
+Un producto o servicio ya pago
+= A product or service already paid for
+Con el producto activo lo cambiamos nosotros: escribinos
+= With the product active we change it: write to us
+Corto y claro, qué ofrecés: tu comercio ya se ve al lado. Por ejemplo, {example}
+= Short and clear, what you offer: your business is already next to it. For example, {example}
+Cómo funciona: sobre qué productos o servicios vale
+= How it works: which products or services it is good for
+Con el producto activo no se cambia. Si quedó mal cargado y todavía no vendió, escribinos.
+= With the product active it cannot be changed. If it was entered wrong and has not sold yet, write to us.
+¿Cómo se usa el saldo?
+= How is the balance used?
+En varias compras
+= In several purchases
+Hasta que se termina
+= Until it runs out
+De una sola vez
+= All at once
+Si queda saldo, se pierde
+= If there is balance left, it is lost
+¿Dónde se usa?
+= Where is it used?
+En estos países
+= In these countries
+En cualquier país (internacional)
+= In any country (international)
+Para lo que se usa online desde cualquier lugar, como una app o un curso
+= For what is used online from anywhere, as an app or a course
+Para sumar otro, agregalo en Perfil del comercio, en dónde ofrecés tus productos
+= To add another, put it in Merchant profile, in where you offer your products
+Con el producto activo no se cambia
+= With the product active it cannot be changed
+Queda fija desde el primer lote
+= It is fixed from the first batch
+La de los montos del producto, sus códigos y su liquidación
+= That of the amounts of the product, its codes and its payout
+La moneda no es la de ninguno de esos países ({currencies}). Si es a propósito, seguí.
+= The currency is not that of any of those countries ({currencies}). If you mean it, go on.
+Sin elegir ninguna, vale en todas
+= With none chosen, it is good at all of them
+Está en {country}
+= It is in {country}
+«Todas» incluye las que tenés en otros países: {branches}
+= «All» includes those that you have in other countries: {branches}
+«Gift card $ 10.000»
+= «$10,000 gift card»
+«Masaje de 60 minutos»
+= «60-minute massage»
+«-20% en cortes y color»
+= «20% off cuts and colour»
+¿Cuánto vale?
+= How much is it worth?
+Un monto fijo
+= A fixed amount
+Un rango
+= A range
+Lo que elija quien compra, entre un mínimo y un máximo
+= What the buyer chooses, between a minimum and a maximum
+¿Qué descuento das?
+= Which discount do you give?
+Porcentaje
+= Percentage
+Monto fijo
+= Fixed amount
+Regalo
+= Gift
+También el 2x1 y la segunda unidad gratis
+= Also 2 for 1 and the second one free
+Mínimo
+= Minimum
+Máximo
+= Maximum
+Un número entero de 1 a 100
+= A whole number from 1 to 100
+Opcional. Por ejemplo, sólo los martes
+= Optional. For example, only on Tuesdays
+Monto a descontar
+= Amount to take off
+Opcional. Por ejemplo, en el local de Palermo
+= Optional. For example, at the Palermo shop
+¿Qué se regala?
+= What is given away?
+Por ejemplo, la segunda unidad
+= For example, the second one
+Opcional. Por ejemplo, con la compra de una
+= Optional. For example, with the purchase of one
+Se va a leer: «{offer}»
+= It will read: «{offer}»
+Precio de referencia
+= Reference price
+Cuánto vale lo que ofrecés. Si es una promoción sin precio, cargala como descuento
+= How much what you offer is worth. If it is a promotion with no price, add it as a discount
+No puede pedir los datos de quien usa el código: tiene códigos que se canjean en tu sistema, donde nadie los verifica.
+= It cannot ask for the details of who uses the code: it has codes that are redeemed in your system, where nobody checks them.
+Pedir los datos de quien usa el código: se verifica el documento al canjear
+= Ask for the details of who uses the code: the document is checked to redeem it
+¿Qué documento se acepta?
+= Which document is accepted?
+Cédula
+= ID card
+Pasaporte
+= Passport
+País del documento
+= Country of the document
+Pedir también nombre y apellido
+= Ask for the full name too
+
+# portal/Help
+Está vencido
+= It has expired
+Pasó su fecha y no se puede canjear en el portal. Si querés hacer una excepción, es una decisión de tu comercio, por fuera del portal: hablá con un encargado.
+= Its date is past and it cannot be redeemed in the portal. If you want to make an exception, that is up to your business, outside the portal: talk to a manager.
+Ya se usó
+= It was already used
+Buscalo en los canjes: ahí ves cuándo y en qué sucursal se usó.
+= Look for it in the redemptions: there you see when and at which branch it was used.
+Es de otro comercio
+= It is from another merchant
+Pedile al cliente que revise de qué comercio es su gift card o voucher.
+= Ask the customer to check which merchant their gift card or voucher is from.
+No existe
+= It does not exist
+Revisalo letra por letra. Las confusiones más comunes son la O con el 0, y la I con el 1. Si sigue sin aparecer, pedile al cliente el mail o el mensaje donde lo recibió.
+= Check it letter by letter. The most common mistakes are O with 0, and I with 1. If it still does not show up, ask the customer for the email or the message where they received it.
+Es de otro comercio tuyo
+= It is from another merchant of yours
+Este código es de otro comercio en el que tenés acceso.
+= This code is from another merchant that you have access to.
+Cambiá de comercio en el menú, y validá el código de nuevo.
+= Switch merchants in the menu, and check the code again.
+Nadie lo compró
+= Nobody bought it
+Pasa, por ejemplo, con un código de una planilla descargada. No lo canjees: no es una venta y no se cobra.
+= It happens, for example, with a code from a downloaded spreadsheet. Do not redeem it: it is not a sale and it is not paid.
+Es de un lote que se canjea en tu caja o tu tienda online.
+= It is from a batch that is redeemed at your till or in your online shop.
+Es un código para todos
+= It is a code for everyone
+Es el código de una promo que reciben todos tus clientes por igual: aplicalo en tu caja o tu tienda online.
+= It is the code of a promotion that all your customers get alike: apply it at your till or in your online shop.
+No vale en esta sucursal
+= It is no good at this branch
+Revisá que hayas elegido bien tu sucursal. Si es la correcta, el código no vale en este local.
+= Check that you chose the right branch. If it is, the code is no good at this shop.
+Falta elegir la sucursal
+= No branch chosen
+Elegí tu sucursal arriba del código.
+= Choose your branch above the code.
+No podés canjear en esa sucursal
+= You cannot redeem at that branch
+Pedile al Administrador que te la sume.
+= Ask the Administrator to add it for you.
+El monto supera el saldo
+= The amount is more than the balance
+El monto supera el saldo que le queda a la gift card.
+= The amount is more than the balance left on the gift card.
+Se usó una parte en otra caja y no se cobró nada. Tocá «Validar de nuevo», mirá el saldo que le queda y escribí un monto que entre.
+= A part was used at another till and nothing was charged. Tap «Check again», see the balance that is left and write an amount that fits.
+Se usa de una sola vez
+= It is used all at once
+No se cobró nada. Si tu cliente la usa, volvé a tocar «Canjear»: se cobra todo el saldo.
+= Nothing was charged. If your customer uses it, tap «Redeem» again: the whole balance is charged.
+Faltan los datos
+= Details are missing
+Pasa, por ejemplo, con un código que le regalaron. Pedile que entre donde lo recibió, complete sus datos y vuelva.
+= It happens, for example, with a code that was given to them. Ask them to go to where they received it, fill in their details and come back.
+Los datos ya se borraron
+= The details were already deleted
+Los datos de las personas se borran 30 días después de que el código se usa o vence. Es lo mismo que si faltaran.
+= People's details are deleted 30 days after the code is used or expires. It is the same as if they were missing.
+El documento no coincide
+= The document does not match
+No coincide. Quedan 4 intentos antes de que se bloquee la verificación.
+= It does not match. 4 attempts are left before checking is blocked.
+Revisá el número con la persona: puede ser un dígito mal tipeado. Si sigue sin coincidir, no canjees el código.
+= Check the number with the person: a digit may be mistyped. If it still does not match, do not redeem the code.
+La verificación está bloqueada
+= Checking is blocked
+La verificación de este código queda bloqueada.
+= Checking this code is blocked.
+Hubo 5 intentos seguidos que no coincidieron. No se puede canjear hasta la hora que dice el portal. Si la persona insiste en que es su código, que hable con un encargado.
+= There were 5 attempts in a row that did not match. It cannot be redeemed until the time that the portal says. If the person insists that it is their code, they should talk to a manager.
+La verificación venció
+= The check expired
+Vale por 15 minutos y para un solo canje. No se cobró nada: escribí de nuevo el documento, verificalo y confirmá.
+= It is good for 15 minutes and for a single redemption. Nothing was charged: write the document again, check it and confirm.
+Falló al confirmar
+= It failed on confirming
+No pudimos confirmar el canje. Probá nuevamente.
+= We could not confirm the redemption. Try again.
+Mirá primero los canjes. Si aparece ahí, ya se confirmó. Si no, esperá unos segundos y probá de nuevo: ningún código se canjea dos veces.
+= First look at the redemptions. If it is there, it was confirmed. If not, wait a few seconds and try again: no code is redeemed twice.
+Si el código no pasa
+= If the code does not go through
+Revisá que esté bien escrito, y fijate la sucursal elegida, arriba del código. Después, buscá el mensaje que te apareció.
+= Check that it is well written, and look at the branch chosen, above the code. Then look for the message that you got.
+Si nada de esto funciona
+= If none of this works
+Anotá el código y el mensaje exacto, y escribinos a
+= Write down the code and the exact message, and write to us at
+
+# portal/Home
+Tu mail está confirmado
+= Your email is confirmed
+No pudimos copiarlo: seleccionalo y copialo a mano
+= We could not copy it: select it and copy it by hand
+Copiado
+= Copied
+Hola, {name}
+= Hello, {name}
+Ver tus productos
+= See your products
+¿Te traen un código?
+= Did they bring you a code?
+Validar
+= Check
+Vendido este mes
+= Sold this month
+{n:1 venta|{n} ventas}
+= {n:1 sale|{n} sales}
+Entregados este mes
+= Handed out this month
+{n:código|códigos}
+= {n:code|codes}
+Canjes del mes
+= Redemptions this month
+Hoy, {n}
+= Today, {n}
+Productos activos
+= Active products
+De lo vendido, {sum} todavía no tienen comisión ni neto: se calculan cuando confirmemos tu acuerdo comercial.
+= Of what was sold, {sum} have no commission or net amount yet: they are worked out when we confirm your commercial agreement.
+Últimos canjes
+= Latest redemptions
+Acá van a aparecer los códigos que canjees.
+= The codes that you redeem will show up here.
+Usó
+= Used
+Hoy
+= Today
+{n:canje|canjes}
+= {n:redemption|redemptions}
+Primeros pasos
+= First steps
+Cómo se hace
+= How to do it
+Seguir el alta
+= Go on with the setup
+Confirmá tu mail
+= Confirm your email
+Confirmar
+= Confirm
+Lo confirma un Administrador, con el código que le mandamos.
+= An Administrator confirms it, with the code that we send them.
+Completá el perfil del comercio
+= Complete the merchant's profile
+Falta: {what}.
+= Missing: {what}.
+Completar perfil
+= Complete profile
+Creá tu primera gift card
+= Create your first gift card
+Creá tu primer voucher
+= Create your first voucher
+Creá tu primer descuento
+= Create your first discount
+Creá tu primer producto
+= Create your first product
+Quedó a medias, en el paso {step}.
+= It was left halfway, at the step {step}.
+Qué es, cuánto vale y sus códigos.
+= What it is, how much it is worth and its codes.
+Crear
+= Create
+Mandá tu publicación a revisión
+= Send your listing to review
+Es lo que la gente ve en el canal.
+= It is what people see in the channel.
+Tu cuenta todavía no está aprobada: podés armarla igual, y mandarla cuando lo esté.
+= Your account is not approved yet: you can set it up all the same, and send it when it is.
+Ir a la publicación
+= Go to the listing
+Armar la publicación
+= Set up the listing
+Revisamos tu publicación
+= We review your listing
+No tenés que hacer nada: te avisamos por mail.
+= You have nothing to do: we tell you by email.
+¡A vender!
+= Start selling!
+Con la publicación aprobada, tus productos están a la venta.
+= With the listing approved, your products are on sale.
+Estamos revisando tu cuenta: una persona la mira, y te avisamos por mail.
+= We are reviewing your account: a person looks at it, and we tell you by email.
+Confirmá tu mail para terminar
+= Confirm your email to finish
+Completá tu perfil para empezar a vender
+= Complete your profile to start selling
+Estamos revisando tu cuenta.
+= We are reviewing your account.
+Una persona la mira, y te avisamos por mail.
+= A person looks at it, and we tell you by email.
+Completá tu condición frente al IVA.
+= Fill in your VAT status.
+Con ella sabemos si la comisión va con IVA o sin IVA.
+= With it we know whether the commission goes with or without VAT.
+Completarla
+= Fill it in
+{n:1 sucursal no tiene|{n} sucursales no tienen} su lugar en el mapa.
+= {n:1 branch does not have its|{n} branches do not have their} place on the map.
+Marcarlo
+= Mark it
+Sumá a tu equipo
+= Add your team
+Quien atiende puede canjear con su propio usuario, sin ver montos.
+= Whoever is at the counter can redeem with their own user, without seeing amounts.
+Ir a Equipo
+= Go to Team
+Ahora no
+= Not now
+
+# portal/Inviting
+Invitá a otro comercio
+= Invite another merchant
+¿Conocés otro comercio que podría vender acá? Pasale tu link para que se registre.
+= Do you know another merchant that could sell here? Send them your link to sign up.
+Copiar
+= Copy
+Mandar por WhatsApp
+= Send by WhatsApp
+Mandar por mail
+= Send by email
+Sumaste {n:1 comercio|{n} comercios} con tu link.
+= You brought {n:1 merchant|{n} merchants} with your link.
+Te invito a vender tus gift cards, vouchers y descuentos. Registrate con este link: {url}
+= I invite you to sell your gift cards, vouchers and discounts. Sign up with this link: {url}
+
+# portal/Look
+No hay conexión con el servidor
+= There is no connection to the server
+Tu sesión terminó: volvé a entrar
+= Your session is over: sign in again
+Tu rol no puede hacer eso
+= Your role cannot do that
+El servidor no pudo responder ({n})
+= The server could not answer ({n})
+Esta página quedó vieja: volvé a cargarla
+= This page is out of date: load it again
+Si está bien así, volvé a tocar «{button}».
+= If it is right like this, tap «{button}» again.
+Un momento…
+= One moment…
+Anteriores
+= Previous
+{first} a {last} de {n}
+= {first} to {last} of {n}
+Siguientes
+= Next
+{documents}, de {country}
+= {documents}, of {country}
+cédula
+= ID card
+pasaporte
+= passport
+{a} o {b}
+= {a} or {b}
+{a}, {b} o {c}
+= {a}, {b} or {c}
+
+# portal/Lots
+Elegí la planilla con tus códigos
+= Choose the spreadsheet with your codes
+Lote cargado
+= Batch added
+Estamos cargando tus códigos
+= We are loading your codes
+Listo: el lote cambió
+= Done: the batch changed
+Se está descargando la planilla
+= The spreadsheet is downloading
+Escribí cuántos días
+= Write how many days
+Elegí la fecha
+= Choose the date
+Elegí cuándo vencen
+= Choose when they expire
+Escribí el monto total
+= Write the total amount
+Elegí dónde se canjean
+= Choose where they are redeemed
+Escribí cuántos códigos
+= Write how many codes
+¿Cuándo vencen?
+= When do they expire?
+Como están
+= As they are
+Días desde la venta
+= Days from the sale
+Se cuentan desde que tu cliente compra
+= They are counted from when your customer buys
+Fecha fija
+= Fixed date
+Todos vencen ese día
+= They all expire on that day
+Días
+= Days
+Vencen el
+= They expire on
+Hasta las 23:59 de ese día.
+= Until 23:59 of that day.
+Mientras {code} esté a la venta, el producto no suma otros lotes. Para pasar a otro código, esperá a que se agote o venza, o acortá su venta.
+= While {code} is on sale, the product takes no other batches. To move to another code, wait until it sells out or expires, or shorten its sale.
+¿Cómo son los códigos?
+= How are the codes?
+Un código por persona
+= One code per person
+Cada uno se usa una vez
+= Each one is used once
+El mismo, como PROMO20, para cada cliente
+= The same one, as PROMO20, for every customer
+¿Hasta cuándo se vende?
+= Until when is it sold?
+Opcional: sin fecha, hasta que se agota.
+= Optional: with no date, until it sells out.
+¿Crea cupones en tu tienda?
+= Does it create coupons in your shop?
+Elegir otra planilla
+= Choose another spreadsheet
+Revisar la planilla
+= Check the spreadsheet
+Cargar {n:1 código|{n} códigos}
+= Load {n:1 code|{n} codes}
+Tiene códigos que se canjean en el portal todavía en juego: para un código para todos, usá otro producto.
+= It still has codes in play that are redeemed in the portal: for a code for everyone, use another product.
+Pide los datos de quien usa el código, así que cada código es de una persona.
+= It asks for the details of who uses the code, so each code belongs to one person.
+Tiene lotes de un código por persona a la venta: para un código para todos, usá otro producto o esperá a que se agoten.
+= It has batches of one code per person on sale: for a code for everyone, use another product or wait until they sell out.
+Pide los datos de quien usa el código: se canjea siempre en el portal.
+= It asks for the details of who uses the code: it is always redeemed in the portal.
+Es donde se canjean los códigos que ya tiene en juego. Para el otro lugar, usá otro producto.
+= It is where the codes that it has in play are redeemed. For the other place, use another product.
+¿Quién crea los códigos?
+= Who makes the codes?
+Los creamos nosotros
+= We make them
+Uno distinto para cada venta
+= A different one for each sale
+Ya tengo mis códigos
+= I have my own codes
+Los subís en una planilla
+= You upload them in a spreadsheet
+Tus propios códigos se canjean siempre en tu sistema, y este producto se canjea en el portal.
+= Your own codes are always redeemed in your system, and this product is redeemed in the portal.
+¿Dónde se canjean?
+= Where are they redeemed?
+Quien atiende los valida acá, en Canjear
+= Whoever is at the counter checks them here, in Redeem
+Tu caja o tu tienda online: descargás la planilla y los cargás ahí
+= Your till or your online shop: you download the spreadsheet and load them there
+Tipo de lote
+= Type of batch
+Por cantidad
+= By quantity
+Un número fijo de códigos
+= A fixed number of codes
+Por monto total
+= By total amount
+Un tope en plata que se va gastando
+= A limit in money that is spent as it sells
+Monto total
+= Total amount
+En {currency}
+= In {currency}
+¿Cuántos códigos?
+= How many codes?
+Hasta 10.000 por lote
+= Up to 10,000 per batch
+Tus códigos
+= Your codes
+Una planilla de Excel o un CSV con una columna Código, uno por fila: hasta 50.000. Se canjean en tu sistema.
+= An Excel spreadsheet or a CSV with a column Código, one per row: up to 50,000. They are redeemed in your system.
+Descargar planilla de ejemplo
+= Download a sample spreadsheet
+Elegir la planilla
+= Choose the spreadsheet
+¿Dónde lo usa tu cliente?
+= Where does your customer use it?
+En mi local
+= In my shop
+Online
+= Online
+Dirección de tu tienda
+= Address of your shop
+Con https://
+= With https://
+Uno por persona
+= One per person
+Uno para todos
+= One for everyone
+¿Cómo validás cada código?
+= How do you check each code?
+En este portal
+= In this portal
+Quien atiende lo escribe en Canjear
+= Whoever is at the counter writes it in Redeem
+En tu caja
+= At your till
+Descargás la planilla y los cargás ahí
+= You download the spreadsheet and load them there
+Los creamos nosotros, y descargás la planilla para cargarlos en tu tienda.
+= We make them, and you download the spreadsheet to load them in your shop.
+Más opciones
+= More options
+El código
+= The code
+De 4 a 32 letras sin tilde y números. Se guarda en mayúsculas
+= 4 to 32 letters without accents and digits. It is kept in capitals
+¿Cuántas veces se puede usar?
+= How many times can it be used?
+Hasta un tope
+= Up to a limit
+Después deja de ofrecerse
+= After that it is no longer offered
+Hasta que vence
+= Until it expires
+Tope
+= Limit
+Se canjea en tu sistema: en tu caja o tu tienda. Cualquiera que vea el código lo puede usar.
+= It is redeemed in your system: at your till or in your shop. Anybody who sees the code can use it.
+Se canjean en el portal
+= Redeemed in the portal
+Se canjean en tu sistema
+= Redeemed in your system
+Según tu tienda
+= As your shop says
+Sí
+= Yes
+No
+= No
+Vista previa
+= Preview
+{n:1 código listo|{n} códigos listos} para cargar
+= {n:1 code|{n} codes} ready to load
+Usamos la columna {column}. Las demás no se cargan.
+= We use the column {column}. The others are not loaded.
+Se cargan así:
+= They are loaded like this:
+{n:1 código tiene guiones: se carga igual, pero no se puede crear como cupón en tu tienda|{n} códigos tienen guiones: se cargan igual, pero no se pueden crear como cupón en tu tienda}.
+= {n:1 code has hyphens: it is loaded all the same, but it cannot be created as a coupon in your shop|{n} codes have hyphens: they are loaded all the same, but they cannot be created as coupons in your shop}.
+{n:1 código no se va a cargar|{n} códigos no se van a cargar}
+= {n:1 code will not be loaded|{n} codes will not be loaded}
+Fila {row}:
+= Row {row}:
+Muy corto
+= Too short
+Muy largo
+= Too long
+Tiene espacios u otros signos
+= It has spaces or other signs
+Repetido en la planilla
+= Repeated in the spreadsheet
+Ya está en uso
+= Already in use
+No pudimos terminar de cargar {name}. Probá de nuevo; si sigue pasando, escribinos.
+= We could not finish loading {name}. Try again; if it keeps happening, write to us.
+{name}: {n:1 código cargado|{n} códigos cargados}, y {left:1 salteado porque ya está en uso|{left} salteados porque ya están en uso}.
+= {name}: {n:1 code loaded|{n} codes loaded}, and {left:1 skipped because it is already in use|{left} skipped because they are already in use}.
+{name}: {n:1 código cargado|{n} códigos cargados}.
+= {name}: {n:1 code loaded|{n} codes loaded}.
+Cargando {name}: {n} de {total}. Podés cerrar la página: el lote empieza a venderse cuando termina.
+= Loading {name}: {n} of {total}. You can close the page: the batch goes on sale when it ends.
+Códigos cargados
+= Codes loaded
+Estamos preparando la planilla. Si está en unos segundos, se descarga sola.
+= We are preparing the spreadsheet. If it is ready in a few seconds, it downloads by itself.
+La planilla está tardando. Te llega por email cuando esté lista, y queda en Exportaciones.
+= The spreadsheet is taking a while. You get it by email when it is ready, and it stays in Exports.
+Ir a Exportaciones
+= Go to Exports
+Lote {n}
+= Batch {n}
+Cargado el {day}
+= Added on {day}
+Son
+= There are
+{sum} en total
+= {sum} in total
+{code}, un código para todos, hasta {n:1 vez|{n} veces}
+= {code}, one code for everyone, up to {n:1 time|{n} times}
+{code}, un código para todos, sin límite
+= {code}, one code for everyone, no limit
+{n:1 código tuyo|{n} códigos tuyos}
+= {n:1 code of yours|{n} codes of yours}
+Lo sacaron
+= Taken
+{n:1 vez|{n} veces}
+= {n:1 time|{n} times}
+{sold}, y {n:1 canjeado|{n} canjeados}
+= {sold}, and {n:1 redeemed|{n} redeemed}
+Dónde
+= Where
+Reemplaza a
+= Replaces
+Sigue en
+= Goes on in
+Ver el lote nuevo
+= See the new batch
+Descargado
+= Downloaded
+Anular lote
+= Cancel batch
+Ya vendió: lo vendido es de tus clientes
+= It has sold: what was sold belongs to your customers
+Descargar los códigos
+= Download the codes
+Crea cupones en tu tienda:
+= It creates coupons in your shop:
+Crea cupones en tu tienda
+= It creates coupons in your shop
+Descargar
+= Download
+Crear y descargar
+= Make and download
+Extender la vigencia
+= Extend the expiry
+Ponerle vencimiento
+= Set it to expire
+Acortar la venta
+= Shorten the sale
+Reemplazar lo no vendido
+= Replace what was not sold
+Esto es lo que va a cambiar:
+= This is what will change:
+Ya actualicé la vigencia en mi sistema
+= I have updated the date in my system
+Opcional: te sirve para acordarte después
+= Optional: it helps you to remember later
+Revisar el cambio
+= Check the change
+Extender
+= Extend
+Reemplazar
+= Replace
+Vacío queda como está.
+= Empty, it stays as it is.
+También los códigos que ya vendiste y no se usaron
+= Also the codes that you sold and were not used
+Es el mismo código para quienes ya lo tienen: cambia para todos.
+= It is the same code for those who have it: it changes for everyone.
+Vale para lo que todavía no se vendió. Lo vendido queda sin vencimiento.
+= It is for what has not been sold yet. What was sold stays with no expiry.
+Lo que no se vendió pasa a un lote nuevo, con estas reglas. Lo vendido no se toca, y no se puede deshacer.
+= What was not sold moves to a new batch, with these rules. What was sold is not touched, and it cannot be undone.
+Vacío es sin fecha.
+= Empty, there is no date.
+No se puede deshacer: para volver atrás, cargá un lote nuevo.
+= It cannot be undone: to go back, add a new batch.
+
+# portal/Market
+Quedó en tu compra
+= It is in your purchase
+No pudimos saber dónde estás.
+= We could not find out where you are.
+Datos guardados
+= Details saved
+De 1 a 20
+= From 1 to 20
+{brand} para todos
+= {brand} for everyone
+Beneficios
+= Benefits
+Tu compra ({n})
+= Your purchase ({n})
+Mis compras
+= My purchases
+Tu compra
+= Your purchase
+Todos los beneficios
+= All the benefits
+Ese beneficio ya no está
+= That benefit is no longer there
+Ver los beneficios
+= See the benefits
+Para regalar, o para vos
+= As a gift, or for you
+Todavía no hay nada publicado.
+= Nothing is listed yet.
+Un comercio, un café, un masaje
+= A shop, a coffee, a massage
+Cerca de mí
+= Near me
+No encontramos nada con eso.
+= We found nothing with that.
+Buscando dónde estás…
+= Finding out where you are…
+No hay nada a menos de 50 km.
+= There is nothing within 50 km.
+Lo que compres queda acá, con su código.
+= What you buy stays here, with its code.
+Guardar mis datos
+= Save my details
+Para ver el código faltan los datos de quien lo va a usar.
+= To see the code, the details of who will use it are missing.
+Completarlos
+= Fill them in
+Condiciones de uso
+= Terms of use
+Número de documento
+= Document number
+{document}. Es el que te van a pedir en el local
+= {document}. It is the one that they will ask for at the shop
+Como está en el documento
+= As it is on the document
+Tu nombre
+= Your name
+Es una tienda de prueba: no se cobra nada
+= This is a trial shop: nothing is charged
+Quien lo use va a mostrar su documento en el local. Podés completarlo ahora, o antes de ver el código.
+= Whoever uses it will show their document at the shop. You can fill it in now, or before you see the code.
+Listo, es tuyo. Para ver el código faltan los datos de quien lo va a usar.
+= Done, it is yours. To see the code, the details of who will use it are missing.
+Listo, es tuyo. El código es
+= Done, it is yours. The code is
+Listo, es tuyo. Son {n} códigos, y están en tus compras.
+= Done, they are yours. There are {n} codes, and they are in your purchases.
+Ver mis compras
+= See my purchases
+Pedir el código
+= Get the code
+Comprar
+= Buy
+Seguir mirando
+= Keep looking
+Comprar por {sum}
+= Buy for {sum}
+De cuánto
+= How much
+Cuántos
+= How many
+Sumar a tu compra
+= Add to your purchase
+Todavía no sumaste nada.
+= You have not added anything yet.
+Uno menos de {name}
+= One less of {name}
+Uno más de {name}
+= One more of {name}
+Pedir los códigos
+= Get the codes
+
+# portal/Metrics
+Métricas
+= Metrics
+Últimos 6 meses
+= Last 6 months
+Últimos 12 meses
+= Last 12 months
+Este mes
+= This month
+Últimos 30 días
+= Last 30 days
+Elegir las fechas
+= Choose the dates
+Agrupar
+= Group
+Por día
+= By day
+Por semana
+= By week
+Por mes
+= By month
+Volver a los últimos 6 meses
+= Back to the last 6 months
+Del {since} al {until}, hora de {place}. La comparación es con el período anterior, del {before} al {to}.
+= From {since} to {until}, {place} time. It is compared with the period before, from {before} to {to}.
+Por día se ven períodos de hasta 92 días: te lo mostramos por semana.
+= By day, periods of up to 92 days can be seen: we show it to you by week.
+Sin ventas en el período. Probá con un período más largo, por ejemplo los últimos 12 meses.
+= No sales in the period. Try a longer one, for example the last 12 months.
+Total vendido
+= Total sold
+Total vendido en {currency}
+= Total sold in {currency}
+Antes de la comisión
+= Before the commission
+De eso, {sum} todavía no tienen comisión ni neto: se calculan cuando confirmemos tu acuerdo comercial.
+= Of that, {sum} have no commission or net amount yet: they are worked out when we confirm your commercial agreement.
+Ver en el gráfico
+= Show in the chart
+Códigos vendidos
+= Codes sold
+Monto vendido en {currency}
+= Amount sold in {currency}
+Clientes que te trajimos
+= Customers that we brought you
+No sabemos quién recibe cada código, y una persona puede tener más de uno: por eso se cuentan códigos, no personas.
+= We do not know who gets each code, and a person may have more than one: that is why codes are counted, not people.
+Empresas que compraron
+= Companies that bought
+Códigos ya usados
+= Codes already used
+Códigos con uso informado
+= Codes reported as used
+Quién te compró
+= Who bought from you
+Empresa o canal
+= Company or channel
+Pagó
+= Paid
+Canjes por sucursal
+= Redemptions by branch
+Los que se hicieron en el período, sin importar cuándo se vendió el código.
+= Those done in the period, no matter when the code was sold.
+Todas las sucursales
+= Every branch
+Monto canjeado en {currency}
+= Amount redeemed in {currency}
+Monto canjeado
+= Amount redeemed
+Tasa y tiempo de canje
+= Rate and time of redemption
+Qué pasó hasta hoy con los códigos vendidos en el período. Lo más reciente siempre se ve más bajo: tuvo menos días para usarse.
+= What happened until today with the codes sold in the period. The most recent always looks lower: it has had fewer days to be used.
+Tasa de canje
+= Redemption rate
+Canjeado de lo vendido en {currency}
+= Redeemed of what was sold in {currency}
+Hasta el primer canje
+= Until the first redemption
+Sin canjes
+= No redemptions
+En promedio, {days}
+= On average, {days}
+La mitad tardó menos y la otra mitad, más
+= Half took less and the other half, more
+Usados del todo
+= Fully used
+Vencidos sin usar
+= Expired unused
+Sin códigos vendidos
+= No codes sold
+{share}, {n} de {total}
+= {share}, {n} of {total}
+Cuánto tardan en usarse
+= How long they take to be used
+Tasa de uso informado
+= Rate of reported use
+Al menos {share}
+= At least {share}
+Plata sin canjear
+= Money not redeemed
+A hoy, sin importar el período: lo vendido que todavía no se usó.
+= As of today, whatever the period: what was sold and has not been used yet.
+No queda plata sin canjear.
+= There is no money left to redeem.
+Sin canjear, en {currency}
+= Not redeemed, in {currency}
+Vence pronto, en {currency}
+= Expires soon, in {currency}
+{n:1 código vence|{n} códigos vencen} en 30 días
+= {n:1 code expires|{n} codes expire} in 30 days
+Sin uso informado, en {currency}
+= With no reported use, in {currency}
+{n:1 código. No sabemos si ya se usó|{n} códigos. No sabemos si ya se usaron}
+= {n:1 code. We do not know if it was used|{n} codes. We do not know if they were used}
+{n:1 código ya tiene|{n} códigos ya tienen} un canje parcial.
+= {n:1 code already has|{n} codes already have} a partial redemption.
+{n:1 código vendido sin precio está|{n} códigos vendidos sin precio están} sin usar, como los descuentos: no suman plata.
+= {n:1 code sold with no price is|{n} codes sold with no price are} not used yet, as the discounts: they add no money.
+En tu sistema, sólo lo informado
+= In your system, only what was reported
+Sin comparación
+= Nothing to compare
+Igual que antes
+= Same as before
+más de 10 veces
+= over 10 times
+Antes, {value}
+= Before, {value}
+menos de 1 %
+= less than 1%
+Ver como tabla
+= See as a table
+ene feb mar abr may jun jul ago sep oct nov dic
+= Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec
+Semana del {day}
+= Week of {day}
+
+# portal/Office
+No pudimos copiarla: seleccionala y copiala a mano
+= We could not copy it: select it and copy it by hand
+Copiada
+= Copied
+Sucursal eliminada
+= Branch deleted
+Ya no puede entrar al portal
+= They can no longer get into the portal
+Tienda desconectada
+= Shop disconnected
+Clave eliminada
+= Key deleted
+Lo estamos creando de nuevo
+= We are creating it again
+Rol cambiado
+= Role changed
+Invitación enviada
+= Invitation sent
+Configuración
+= Settings
+Ir a {name}
+= Go to {name}
+Ir
+= Go
+Perfil del comercio
+= Merchant profile
+Tu marca, tus datos fiscales, tus contactos y qué vendés
+= Your brand, your tax details, your contacts and what you sell
+Dónde te pagamos
+= Where we pay you
+Tus locales, y su lugar en el mapa
+= Your shops, and their place on the map
+Quién entra al portal, y con qué rol
+= Who gets into the portal, and with which role
+Integraciones
+= Integrations
+Tu tienda online
+= Your online shop
+Desarrolladores
+= Developers
+Las claves para tus sistemas
+= The keys for your systems
+Invitar a alguien
+= Invite somebody
+Ahí le llega la invitación
+= They get the invitation there
+Qué va a poder hacer
+= What they will be able to do
+Enviar invitación
+= Send invitation
+{name} (vos)
+= {name} (you)
+Eliminar del equipo
+= Remove from the team
+Reenviar invitación
+= Send the invitation again
+Cambiar el rol
+= Change the role
+Editar sucursales
+= Edit branches
+Las claves de acceso que creó también dejan de funcionar. Si tus sistemas las usan, renovalas antes, en Desarrolladores: pasan a tu nombre.
+= The access keys that they created stop working too. If your systems use them, renew them first, in Developers: they go to your name.
+Todas
+= All
+Ninguna: la que tenía se eliminó
+= None: the one it had was deleted
+Sucursales donde trabaja
+= Branches where they work
+Sin elegir ninguna, puede canjear en todas
+= With none chosen, they can redeem at all of them
+El rol de {name}
+= The role of {name}
+{name} pasa de {before} a {after}.
+= {name} goes from {before} to {after}.
+Va a poder: {what}.
+= They will be able to: {what}.
+Si creó claves de acceso, también pasan a poder eso.
+= If they created access keys, those can do that too from now on.
+El email de {name}
+= The email of {name}
+Si estaba mal, corregilo antes de mandarla
+= If it was wrong, correct it before you send it
+Reenviar
+= Send again
+Crear clave
+= Create key
+Tu clave secreta
+= Your secret key
+Copiala ahora: después de cerrar este aviso no se puede ver de nuevo. Tratala como una contraseña: no la mandes por chat.
+= Copy it now: after you close this notice it cannot be seen again. Treat it as a password: do not send it by chat.
+Lo guardé
+= I have saved it
+Con una clave, tu caja, tu tienda o tu programa se conectan sin que nadie inicie sesión, y pueden lo mismo que tu rol de hoy.
+= With a key, your till, your shop or your program connect without anybody signing in, and can do the same as your role of today.
+Tu comercio ya no tiene habilitadas las claves: podés ver y eliminar las que quedan, pero no crear ni renovar. Si las necesitás, escribinos.
+= Your business no longer has keys enabled: you can see and delete those that are left, but not create or renew any. If you need them, write to us.
+Qué sistema la usa, como Caja del local Centro. Una distinta para cada uno
+= Which system uses it, as Till of the Centro shop. A different one for each
+Prefijo
+= Prefix
+Creada
+= Created
+No funciona: quien la creó ya no tiene acceso
+= It does not work: whoever created it no longer has access
+Eliminarla
+= Delete it
+La clave actual deja de funcionar en este momento, y la nueva queda a tu nombre.
+= The current key stops working right now, and the new one is in your name.
+Renovar
+= Renew
+Probala
+= Try it
+Si responde tus sucursales, anda.
+= If it answers with your branches, it works.
+Todo lo que se puede pedir, con ejemplos para copiar
+= All that can be asked for, with examples to copy
+Tienda
+= Shop
+Conectada
+= Connected
+Lotes que crean cupones
+= Batches that create coupons
+Qué lotes crean cupones
+= Which batches create coupons
+Todos los que se canjean en mi sistema
+= All those that are redeemed in my system
+Los nuevos entran solos; podés dejar afuera los que quieras
+= New ones go in by themselves; you can leave out those that you want
+Sólo los que marque
+= Only those that I tick
+Lo elegís en cada lote
+= You choose it in each batch
+Cupones
+= Coupons
+Cuando se venda un código de esos lotes, su cupón aparece acá.
+= When a code of those batches is sold, its coupon shows up here.
+Qué pasó
+= What happened
+Reintentar
+= Try again
+Los códigos que se vendan desde ahora no van a crear cupones. Los que ya están en tu tienda quedan.
+= The codes sold from now on will not create coupons. Those already in your shop stay.
+Desconectarla
+= Disconnect it
+Desconectar la tienda
+= Disconnect the shop
+Conectá tu tienda online y cada código que se venda se crea solo como cupón, listo para usar al pagar. Cuando alguien lo usa, el código queda usado.
+= Connect your online shop and each code that is sold is created by itself as a coupon, ready to be used when paying. When somebody uses it, the code is used.
+Dirección de la tienda
+= Address of the shop
+La de su API, con https
+= That of its API, with https
+Permiso
+= Permission
+El token que te da la tienda
+= The token that the shop gives you
+Conectar la tienda
+= Connect the shop
+La conecta un Administrador.
+= An Administrator connects it.
+Crear sucursal
+= Create branch
+Cargá tus sucursales
+= Add your branches
+Si tenés un solo local, cargá uno igual: ordena los canjes y pone tu local en el mapa.
+= If you have a single shop, add it all the same: it sorts the redemptions and puts your shop on the map.
+Ubicá tu local
+= Place your shop
+{n:1 sucursal activa está sin ubicar|{n} sucursales activas están sin ubicar}: los canales muestran tus productos a quien está cerca.
+= {n:1 active branch has|{n} active branches have} no place on the map: the channels show your products to people nearby.
+¿Dónde queda tu local?
+= Where is your shop?
+Notas
+= Notes
+Opcional: horarios, cómo llegar
+= Optional: opening hours, how to get there
+Mapa
+= Map
+Sin ubicar
+= Not placed
+Ubicada
+= Placed
+Desactivarla
+= Deactivate it
+Activarla
+= Activate it
+Editar
+= Edit
+¿Vendés por tu web?
+= Do you sell on your website?
+Tu tienda online no se carga como sucursal: son locales físicos, y van al mapa. Para que se use online, decilo en las condiciones de uso de cada publicación.
+= Your online shop is not added as a branch: those are physical shops, and go on the map. For it to be used online, say so in the terms of use of each listing.
+Como la conoce tu gente: Centro, Palermo
+= As your people call it: Centro, Palermo
+Calle y número
+= Street and number
+Provincia o departamento
+= State or province
+Código postal
+= Postal code
+Lugar en el mapa
+= Place on the map
+Latitud y longitud, como -34.9058,-56.1913
+= Latitude and longitude, as -34.9058,-56.1913
+Quitar el pin
+= Remove the pin
+Todo, incluso el equipo, el banco y las claves
+= Everything, even the team, the bank and the keys
+Productos, códigos, publicaciones, sucursales y canjes
+= Products, codes, listings, branches and redemptions
+Canjear, y ver los canjes de sus sucursales
+= Redeem, and see the redemptions of their branches
+Liquidaciones, facturas y datos bancarios
+= Payouts, invoices and bank details
+Mirar, sin cambiar nada
+= Look, without changing anything
+
+# portal/Page
+Regalos
+= Regalos
+No pudimos cambiar el idioma. Probá de nuevo.
+= We could not change the language. Try again.
+Idioma
+= Language
+Elegí el comercio
+= Choose the merchant
+Ayuda
+= Help
+Términos y Condiciones
+= Terms and Conditions
+Canjear
+= Redeem
+Catálogo
+= Catalogue
+Exportaciones
+= Exports
+Plataforma
+= Platform
+¿Con qué comercio entrás?
+= Which merchant are you signing in to?
+Salir
+= Sign out
+¿Salir con la tanda a medias?
+= Leave with the run halfway?
+¿Salir sin guardar?
+= Leave without saving?
+Lo que ya se procesó quedó hecho. Si volvés con Atrás, podés seguir con los pendientes.
+= What was processed is done. If you come back with Back, you can go on with those pending.
+Lo que cambiaste acá se pierde.
+= What you changed here is lost.
+Quedarme
+= Stay
+Salir igual
+= Leave anyway
+Salir sin guardar
+= Leave without saving
+tu email
+= your email
+Verificar y continuar
+= Verify and go on
+Menú
+= Menu
+Portal
+= Portal
+Lo que espera
+= What is waiting
+Comercios
+= Merchants
+A quién se factura
+= Who is invoiced
+Trabajo de fondo
+= Background work
+Sobre esta pantalla
+= About this screen
+Escribinos
+= Write to us
+Tu cuenta está suspendida.
+= Your account is suspended.
+Revisamos tu cuenta, y para aprobarla falta esto:
+= We reviewed your account, and this is missing to approve it:
+Ambiente de prueba: los canjes no son de verdad, y las claves de acá no funcionan en producción.
+= Trial environment: the redemptions are not real, and the keys from here do not work in production.
+Volver a Configuración
+= Back to Settings
+Inicio
+= Home
+Actividad
+= Activity
+Mi comercio
+= My business
+Sistema
+= System
+La cuenta de {name} está de baja
+= The account of {name} is closed
+Ya no se puede entrar a este comercio. Lo que tenga para cobrar se paga igual. Si no sabés por qué, respondé el mail que te mandamos.
+= It is no longer possible to get into this merchant. What it is owed is paid all the same. If you do not know why, reply to the email that we sent you.
+Esta página no está
+= This page is not there
+Puede que tu rol no la vea, o que la dirección haya cambiado.
+= Your role may not see it, or its address may have changed.
+Ir al inicio
+= Go to the start
+
+# portal/Paid
+Factura enviada: la revisamos y te avisamos
+= Invoice sent: we will review it and tell you
+Gracias por confirmarlo
+= Thank you for confirming it
+Ya lo recibimos: lo revisamos y te avisamos
+= We got it: we will look into it and tell you
+Liquidación
+= Payout
+Esa liquidación no está.
+= That payout is not there.
+Ver todas
+= See all
+Tu acuerdo comercial
+= Your commercial agreement
+Comisión de gift cards
+= Commission of gift cards
+Comisión de vouchers
+= Commission of vouchers
+Los descuentos no generan comisión: se venden a $ 0.
+= Discounts have no commission: they are sold at $0.
+Tu acuerdo comercial está en revisión
+= Your commercial agreement is in review
+Estamos revisando la comisión para tu rubro. Cuando la confirmemos te avisamos, y vas a ver acá los porcentajes.
+= We are reviewing the commission for your line of business. When we confirm it we tell you, and you will see the percentages here.
+Todavía no tenés un acuerdo comercial
+= You do not have a commercial agreement yet
+Elegí el rubro de tu comercio y te proponemos una comisión.
+= Choose your line of business and we propose a commission.
+Ir al perfil
+= Go to the profile
+Te liquidamos cada mes y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers.
+= We put together a payout every month and pay you in {n:1 day|{n} days}: from the payment order for gift cards, from when you upload the invoice for vouchers.
+Te liquidamos cada quincena y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers.
+= We put together a payout every half month and pay you in {n:1 day|{n} days}: from the payment order for gift cards, from when you upload the invoice for vouchers.
+Te liquidamos cada semana y te pagamos a {n:1 día|{n} días}: desde la orden de pago en las gift cards, desde que subís la factura en los vouchers.
+= We put together a payout every week and pay you in {n:1 day|{n} days}: from the payment order for gift cards, from when you upload the invoice for vouchers.
+No tenés una cuenta bancaria verificada en {currency}
+= You have no verified bank account in {currency}
+Sin esa cuenta no podemos pagarte.
+= Without that account we cannot pay you.
+Ir a datos bancarios
+= Go to bank details
+Tu primera liquidación se arma al terminar el período, con lo que se haya canjeado o vendido.
+= Your first payout is put together when the period ends, with what was redeemed or sold.
+Recepción del pago
+= Receipt of the payment
+Cualquiera
+= Any
+Sin confirmar
+= Not confirmed
+Recibidas
+= Received
+Ninguna liquidación es así.
+= No payout is like that.
+Mensual
+= Monthly
+Quincenal
+= Twice a month
+Semanal
+= Weekly
+Factura en revisión
+= Invoice in review
+Te pagamos antes del {day}
+= We pay you before {day}
+Falta tu factura
+= Your invoice is missing
+Avisaste que algo no cuadra
+= You said that something does not add up
+Falta que confirmes que la recibiste
+= Confirm that you received it
+Ver comprobante
+= See receipt
+Orden de pago (PDF)
+= Payment order (PDF)
+Todas las liquidaciones
+= All the payouts
+{period}, en {currency}
+= {period}, in {currency}
+Anulamos esta orden de pago
+= We cancelled this payment order
+Rechazamos esta liquidación
+= We rejected this payout
+Lo que tenía vuelve a lo pendiente y entra en tu próxima liquidación.
+= What it had goes back to pending and into your next payout.
+Tenés un pago de {sum} en camino
+= You have a payment of {sum} on its way
+Te pagamos antes del {day}. No tenés que hacer nada.
+= We pay you before {day}. You have nothing to do.
+Pasó la fecha y todavía no te pagamos: ya estamos avisados.
+= The date passed and we have not paid you yet: we already know.
+Se armó el
+= Put together on
+Te pagamos en
+= We pay you to
+Fecha de pago
+= Date of payment
+Ver comprobante de pago
+= See the receipt
+Tu factura
+= Your invoice
+Qué incluye
+= What it includes
+A quién facturar
+= Who to invoice
+Los datos para facturarnos llegan pronto: te los mostramos acá en cuanto estén.
+= The details to invoice us are coming soon: we show them to you here as soon as they are ready.
+Hacé la factura por el neto, {sum}. Te pagamos {n:al día siguiente|dentro de los {n} días} de subirla.
+= Make the invoice for the net amount, {sum}. We pay you {n:the day after|within {n} days of} your upload.
+Subiendo…
+= Uploading…
+Cambiar la factura
+= Change the invoice
+Subir factura
+= Upload invoice
+Estamos revisando lo que nos contaste
+= We are looking into what you told us
+Resolvimos tu aviso el {day}. Si te llegó, confirmalo. Si sigue sin cuadrar, volvé a avisarnos.
+= We settled your notice on {day}. If it arrived, confirm it. If it still does not add up, tell us again.
+¿Te llegó el pago?
+= Did the payment arrive?
+Vas a confirmar que recibiste {sum}. No se puede deshacer.
+= You are going to confirm that you received {sum}. It cannot be undone.
+Sí, me llegó
+= Yes, it arrived
+¿Qué no cuadra?
+= What does not add up?
+Por ejemplo: me llegaron $ 40.000 y la orden dice $ 41.000
+= For example: I got $40,000 and the order says $41,000
+Avisar
+= Tell us
+Confirmar que lo recibí
+= Confirm that I received it
+¿Algo no cuadra?
+= Something does not add up?
+
+# portal/Phone
+País del número
+= Country of the number
+Queda {number}
+= It will be {number}
+Un celular, con la característica: {number}
+= A mobile, with its area code: {number}
+Un celular, con la característica
+= A mobile, with its area code
+
+# portal/Photos
+{name} pesa más de 25 MB: quedó afuera
+= {name} is over 25 MB: it was left out
+{name} no es JPG, PNG ni WebP: quedó afuera
+= {name} is not a JPG, PNG or WebP: it was left out
+Entran hasta {n} fotos: {left:va la primera|van las primeras {left}}
+= Up to {n} photos fit: {left:the first one goes|the first {left} go} in
+{name} no se pudo abrir: quedó afuera
+= {name} could not be opened: it was left out
+Logo guardado
+= Logo saved
+Foto agregada, en baja resolución
+= Photo added, in low resolution
+Foto agregada
+= Photo added
+Foto borrada
+= Photo deleted
+El navegador no pudo recortarla
+= The browser could not crop it
+Subiendo {n} de {total}
+= Uploading {n} of {total}
+Abriendo…
+= Opening…
+Subir imágenes
+= Upload images
+También podés arrastrarlas acá. JPG, PNG o WebP.
+= You can also drag them here. JPG, PNG or WebP.
+Foto {n} de {name}
+= Photo {n} of {name}
+Portada
+= Cover
+Mide {n} px de ancho: conviene de {least} o más
+= It is {n} px wide: {least} or more is better
+Baja res.
+= Low res.
+Pasar antes la foto {n}
+= Move photo {n} earlier
+Pasar después la foto {n}
+= Move photo {n} later
+Borrar
+= Delete
+No se pudo subir: {why}
+= It could not be uploaded: {why}
+Quitar
+= Remove
+En la fila
+= In the queue
+Logo de {name}
+= Logo of {name}
+Cambiar el logo
+= Change the logo
+Subir el logo
+= Upload the logo
+JPG, PNG o WebP. Se guarda apenas lo recortás.
+= JPG, PNG or WebP. It is saved as soon as you crop it.
+Lo carga el Administrador.
+= The Administrator uploads it.
+Encuadrar
+= Crop
+Encuadrá la imagen {n} de {total}
+= Crop image {n} of {total}
+Encuadrá tu logo
+= Crop your logo
+Encuadrá la imagen
+= Crop the image
+Movela con el dedo, con el mouse o con las flechas del teclado. Lo que queda afuera del marco no se ve.
+= Move it with your finger, the mouse or the arrow keys. What is outside the frame is not seen.
+Encuadre de {name}
+= Crop of {name}
+Zoom
+= Zoom
+Así mide menos de 1.200 px de ancho: puede verse borrosa.
+= Like this it is less than 1,200 px wide: it may look blurred.
+Recortar y seguir
+= Crop and go on
+Recortar y subir
+= Crop and upload
+Centrar las que faltan
+= Centre the ones left
+Saltear esta
+= Skip this one
+
+# portal/Platform
+Actualizar
+= Refresh
+Pagos vencidos
+= Overdue payments
+No hay nada esperando.
+= Nothing is waiting.
+Cada mañana, si algo espera, les llega un mail con esto a todos los del equipo.
+= Every morning, if something is waiting, everybody in the team gets an email with this.
+Nuevo comercio
+= New merchant
+Crearlo e invitar
+= Create it and invite
+Nombre del comercio
+= Name of the merchant
+Qué va a ofrecer
+= What it will offer
+Quién lo va a administrar
+= Who will manage it
+Su email
+= Their email
+Ahí le llega la invitación, y acepta los Términos al entrar
+= They get the invitation there, and accept the Terms when they sign in
+Nombre, razón social, número fiscal o email
+= Name, legal name, tax ID or email
+Los que esperan algo
+= Those waiting for something
+Aprobados
+= Approved
+Suspendidos
+= Suspended
+No hay ninguno así.
+= There are none like that.
+Espera
+= Waiting for
+No hay nada para revisar.
+= There is nothing to review.
+Cerrar períodos
+= Close periods
+Cerrarlos
+= Close them
+Como si fuera el día
+= As if it were the day
+Se cierran los períodos que terminaron antes
+= The periods that ended before it are closed
+Comercio o referencia
+= Merchant or reference
+Vencidas
+= Overdue
+Con factura para aprobar
+= With an invoice to approve
+Con reclamo
+= With a complaint
+Esperan la factura
+= Waiting for the invoice
+Pagadas
+= Paid
+Anuladas
+= Cancelled
+No hay ninguna así.
+= There are none like that.
+Correos enviados
+= Emails sent
+Email o asunto
+= Email or subject
+La empresa a la que los comercios de cada país hacen la factura de sus vouchers. Si un país no tiene, es la internacional.
+= The company that the merchants of each country invoice for their vouchers. A country without one uses the international one.
+Internacional
+= International
+Equipo de la plataforma
+= Platform team
+Sumar a alguien
+= Add somebody
+Sumarlo
+= Add them
+Si ya tiene cuenta entra con ella; si no, le llega una invitación
+= If they already have an account they sign in with it; if not, they get an invitation
+Sacarlo del equipo
+= Remove them from the team
+Sacar
+= Remove
+Comercio, persona o qué hizo
+= Merchant, person or what they did
+Lo que hizo el equipo
+= What the team did
+Todo
+= Everything
+No hay nada así.
+= There is nothing like that.
+Sin cargar
+= Not added
+Cargarla
+= Add it
+Guardarla
+= Save it
+Cómo se llama su número fiscal
+= How its tax ID is called
+RUT, CUIT, EIN
+= RUT, CUIT, EIN
+Devolver
+= Send back
+Mostrarla en el canal
+= Show it in the channel
+Ocultarla
+= Hide it
+Lo lee el comercio en la publicación
+= The merchant reads it in the listing
+Devolverla
+= Send it back
+Por qué no se muestra
+= Why it is not shown
+
+# portal/Profile
+Tu marca
+= Your brand
+Contacto
+= Contact
+Todavía no cargaste ninguna
+= You have not added any yet
+Sumá al menos un contacto Comercial
+= Add at least one Sales contact
+Terminá de recortar el logo, o cancelalo
+= Finish cropping the logo, or cancel it
+Contacto borrado
+= Contact deleted
+{kinds}: ya podés crear el primero
+= {kinds}: you can now create the first one
+Borradores borrados
+= Drafts deleted
+Dejaste de vender {kinds}
+= You stopped selling {kinds}
+Falta la razón social
+= The legal name is missing
+Falta el {number}
+= The {number} is missing
+Falta la calle y el número
+= The street and number are missing
+Falta la ciudad
+= The city is missing
+Elegí tu rubro
+= Choose your line of business
+Escribí una descripción
+= Write a description
+Falta el mail
+= The email is missing
+Falta el celular
+= The mobile is missing
+Completar paso a paso
+= Complete it step by step
+Información
+= Information
+¡Tu cuenta está lista!
+= Your account is ready!
+Tu comercio
+= Your business
+Contanos de tu comercio. Con estos datos, tu logo y tu mail confirmado, tu cuenta se aprueba sola.
+= Tell us about your business. With these details, your logo and your email confirmed, your account is approved by itself.
+El logo lo subís después, junto con las fotos de tu descuento.
+= You upload the logo later, with the photos of your discount.
+Guardar y crear mi descuento
+= Save and create my discount
+Los datos de tu comercio
+= The details of your business
+Cargá los datos de tu comercio, paso a paso. Cada paso se guarda al seguir, y lo que lleva * es lo que necesitamos para aprobarte.
+= Fill in the details of your business, step by step. Each step is saved as you go on, and what has a * is what we need to approve you.
+Para hablar con vos, y para que te encuentren.
+= To talk to you, and for people to find you.
+Tus locales, con su lugar en el mapa. Si vendés sólo por tu web, seguí de largo.
+= Your shops, with their place on the map. If you only sell on your website, skip this.
+Anterior
+= Previous
+Ya hay una cuenta con este {number}
+= There is already an account with this {number}
+Revisá que esté bien escrito. Si esa cuenta es tuya, {write}. Igual podés seguir.
+= Check that it is well written. If that account is yours, {write}. You can go on all the same.
+escribinos
+= write to us
+El RFC o la CURP. Para facturar y cobrar tus liquidaciones hace falta el RFC
+= The RFC or the CURP. To invoice and receive your payouts you need the RFC
+Es una CURP: con ella se aprueba tu cuenta, pero para facturar y cobrar necesitás el RFC
+= It is a CURP: your account is approved with it, but to invoice and be paid you need the RFC
+Se guarda como {name}
+= It is saved as {name}
+Como te conocen tus clientes
+= As your customers know you
+¿Va todo en mayúsculas?
+= Is it all in capitals?
+Escribir «{name}»
+= Write «{name}»
+Mi marca se escribe oficialmente en mayúsculas
+= My brand is officially written in capitals
+Según el rubro te proponemos la comisión, que rige cuando la revisamos
+= By your line of business we propose the commission, which is in force once we review it
+{n} de 500. Acompaña tu marca en los canales: qué hacés, dónde y desde cuándo
+= {n} of 500. It goes with your brand in the channels: what you do, where and since when
+Con o sin https://, como www.tucomercio.com
+= With or without https://, as www.yourbusiness.com
+Tu usuario, como @tucomercio, o el link a tu perfil
+= Your user name, as @yourbusiness, or the link to your profile
+El link a tu página, como facebook.com/tucomercio
+= The link to your page, as facebook.com/yourbusiness
+Dónde ofrecés tus productos
+= Where you offer your products
+Cada producto tiene sus países, de los que elijas acá
+= Each product has its countries, among those that you choose here
+Los elige el Administrador
+= The Administrator chooses them
+Quitar {country}
+= Remove {country}
+Sumar otro país
+= Add another country
+Guardar cambios
+= Save changes
+Datos fiscales:
+= Tax details:
+Falta el RFC
+= The RFC is missing
+Con la CURP podés vender y publicar, pero no facturar ni cobrar tus liquidaciones.
+= With the CURP you can sell and list, but not invoice or receive your payouts.
+Los estamos verificando
+= We are verifying them
+Hacen falta para subir la factura de una liquidación. No frenan nada más.
+= They are needed to upload the invoice of a payout. They hold up nothing else.
+Hay que corregirlos
+= They have to be corrected
+Las personas de tu comercio con quienes hablamos. Sumá al menos una Comercial: la vamos a pedir para mandar publicaciones a revisión.
+= The people in your business that we talk to. Add at least one for Sales: we will ask for it to send listings to review.
+Comercial es por tus publicaciones
+= Sales is for your listings
+Agregar
+= Add
+Guardar el contacto
+= Save the contact
+Borrarlo
+= Delete it
+Agregar un contacto
+= Add a contact
+Los carga el Administrador.
+= The Administrator adds them.
+Completar {step}
+= Complete {step}
+Ir a Inicio
+= Go to Home
+Ver el perfil
+= See the profile
+Qué vendés
+= What you sell
+Inactivo
+= Inactive
+Es lo único que vendés
+= It is all that you sell
+Desactivar
+= Deactivate
+Activar
+= Activate
+Activar {kinds}
+= Activate {kinds}
+Antes completá en tu perfil:
+= First fill in your profile:
+Para cobrar vas a necesitar también tus datos bancarios: los cargás después.
+= To be paid you will also need your bank details: you add them later.
+Sale con lo que ya cargaste en tu perfil. Con los descuentos no hay comisión ni liquidaciones.
+= It goes with what you already have in your profile. Discounts have no commission or payouts.
+Guardar y activar
+= Save and activate
+La comisión es la de tu acuerdo: {percent}.
+= The commission is that of your agreement: {percent}.
+Por tu rubro, {category}, te proponemos una comisión de {percent}. Rige cuando la validemos.
+= For your line of business, {category}, we propose a commission of {percent}. It is in force once we check it.
+Para proponerte una comisión, elegí antes tu rubro en el perfil.
+= For us to propose a commission, first choose your line of business in the profile.
+Ver mis {kinds}
+= See my {kinds}
+Desactivar {kinds}
+= Deactivate {kinds}
+{n:Te queda un borrador. Se borra con sus lotes y sus códigos|Te quedan {n} borradores. Se borran con sus lotes y sus códigos}, y no se puede deshacer.
+= {n:You have one draft left. It is deleted with its batches and codes|You have {n} drafts left. They are deleted with their batches and codes}, and it cannot be undone.
+Borrar {n:1 borrador|{n} borradores}
+= Delete {n:1 draft|{n} drafts}
+{n:Te queda un producto activo o pausado. Al vencerlo deja de venderse y su publicación se pausa|Te quedan {n} productos activos o pausados. Al vencerlos dejan de venderse y sus publicaciones se pausan}. Los códigos que ya vendiste siguen valiendo.
+= {n:You have one active or paused product left. When you end it, it stops being sold and its listing is paused|You have {n} active or paused products left. When you end them, they stop being sold and their listings are paused}. The codes that you sold are still good.
+Entiendo que vencer los productos no se puede deshacer
+= I understand that ending the products cannot be undone
+Vencer {n:1 producto|{n} productos} y desactivar
+= End {n:1 product|{n} products} and deactivate
+Sale del menú, y no vas a poder crear productos de este tipo. Lo que vendiste sigue valiendo, y lo podés activar de nuevo cuando quieras.
+= It leaves the menu, and you will not be able to create products of this type. What you sold is still good, and you can activate it again when you want.
+Tu cuenta está aprobada.
+= Your account is approved.
+Tu cuenta está en revisión. Falta: {what}.
+= Your account is in review. Missing: {what}.
+Confirmá tu mail para terminar.
+= Confirm your email to finish.
+El código de 6 números se escribe en Inicio.
+= The code of 6 digits is written in Home.
+
+# portal/Publishing
+Publicación creada
+= Listing created
+Condiciones guardadas
+= Terms saved
+Producto activado
+= Product activated
+La estamos revisando
+= We are reviewing it
+Quedó en pausa
+= It is paused
+Ya se vuelve a mostrar
+= It is shown again
+Volvió a borrador
+= Back to draft
+Dada de baja
+= It is closed
+la ficha
+= the details
+las condiciones de uso
+= the terms of use
+Antes de avisar que está lista, guardá {what}.
+= Before you tell us that it is ready, save {what}.
+No entendemos ese monto: escribilo como 15000 o 15.000,50
+= We do not understand that amount: write it as 15000 or 15,000.50
+Va un número, sin nada más
+= It takes a number, and nothing else
+En pausa
+= Paused
+Nueva publicación
+= New listing
+Una publicación es lo que se ve en el canal: junta tus productos de un mismo tipo, con fotos y condiciones de uso.
+= A listing is what is seen in the channel: it puts together your products of one type, with photos and terms of use.
+Crear la primera
+= Create the first one
+{n:1 producto|{n} productos} en {currency}
+= {n:1 product|{n} products} in {currency}
+Crear publicación
+= Create listing
+Esa publicación no está.
+= That listing is not there.
+Ver las publicaciones
+= See the listings
+Se muestra en: {lands}
+= Shown in: {lands}
+Devolvimos esta publicación:
+= We sent this listing back:
+Ver qué falta guardar
+= See what is left to save
+Esta publicación tiene {n:un producto|{n} productos} en borrador
+= This listing has {n:one draft product|{n} draft products}
+Hay algo para corregir. No la saca del canal:
+= There is something to correct. It does not take it out of the channel:
+Sin sucursales ubicadas, no aparece en «Cerca de mí».
+= With no branches on the map, it does not show up in «Near me».
+Ubicar tus locales
+= Place your shops
+La primera es la portada. Hasta 10, apaisadas: dejá lo principal en el centro.
+= The first one is the cover. Up to 10, landscape: leave what matters in the centre.
+Guardar la ficha
+= Save the details
+¿Ya está todo?
+= Is it all there?
+La ficha está completa.
+= The details are complete.
+Falta esto:
+= This is missing:
+Avisar que está lista
+= Tell us that it is ready
+Dar de baja no tiene vuelta: deja de verse, y sus productos quedan libres para otra.
+= There is no way back from closing it: it is no longer seen, and its products are free for another.
+Darla de baja
+= Close it
+No comparten ningún país: armá una publicación para cada uno.
+= They share no country: set up a listing for each one.
+Con este, la publicación se muestra sólo en {lands}.
+= With this one, the listing is only shown in {lands}.
+No tenés productos libres: cada uno va en una sola publicación
+= You have no free products: each one goes in a single listing
+Del mismo tipo y la misma moneda
+= Of the same type and the same currency
+{name}, en borrador
+= {name}, a draft
+En este orden
+= In this order
+Subir {name}
+= Move {name} up
+Bajar {name}
+= Move {name} down
+Ya tenés una publicación de {kinds} en {currency}: los productos van ahí.
+= You already have a listing of {kinds} in {currency}: the products go there.
+Ir a «{name}»
+= Go to «{name}»
+Para reconocerla en tus listados: en el canal no se ve. Vacío, sigue a tus productos
+= To know it in your lists: it is not seen in the channel. Empty, it follows your products
+Hay cambios sin guardar
+= There are changes not saved
+Vista previa en el canal
+= Preview in the channel
+Computadora
+= Computer
+En el listado
+= In the list
+Al entrar
+= Inside
+En el canal se llama como tu comercio. La descripción corta no se ve: es para la búsqueda.
+= In the channel it is called as your business is. The short description is not seen: it is for the search.
+Revisá y guardá tus condiciones antes de activar. Alcanza con guardar, aunque no cambies nada.
+= Check and save your terms before activating. Saving is enough, even if you change nothing.
+Lo completamos con tus datos
+= We fill it in with your details
+Si algo no está bien, cambialo en el producto, el lote o la sucursal, y el texto se actualiza solo.
+= If something is not right, change it in the product, the batch or the branch, and the text updates itself.
+Dónde y cómo se usa
+= Where and how it is used
+En el local y online
+= At the shop and online
+Dirección de la tienda online
+= Address of the online shop
+Vacía, va la de tu perfil: {url}
+= Empty, it is that of your profile: {url}
+Pasos para usarlo
+= Steps to use it
+Cambiar los pasos
+= Change the steps
+Uno por renglón
+= One per line
+Volver a los estándar
+= Back to the standard ones
+Cambiaste dónde se usa: revisá los pasos, que no cambian solos.
+= You changed where it is used: check the steps, which do not change by themselves.
+Cualquier día y horario
+= Any day and time
+{n:1 franja|{n} franjas}
+= {n:1 time slot|{n} time slots}
+con reserva
+= with a booking
+¿Cuándo se puede usar?
+= When can it be used?
+Algunos días y horarios
+= Some days and times
+Sumar otra franja
+= Add another time slot
+Sacar la última
+= Remove the last one
+Vale también en feriados
+= It is also good on public holidays
+¿Hace falta reservar?
+= Does it need a booking?
+Sí, por teléfono
+= Yes, by phone
+Sí, por WhatsApp
+= Yes, by WhatsApp
+Sí, en una página
+= Yes, on a web page
+Dirección para reservar
+= Address to book
+Con la característica
+= With its area code
+Con cuánta anticipación
+= How long before
+Por ejemplo, 24 horas
+= For example, 24 hours
+Reglas
+= Rules
+Se combina con otras promociones
+= It combines with other promotions
+No se combina
+= It does not combine
+varios códigos por compra
+= several codes per purchase
+un código por compra
+= one code per purchase
+Se pueden usar varios códigos en una misma compra
+= Several codes can be used in one purchase
+Códigos por persona
+= Codes per person
+Códigos por compra
+= Codes per purchase
+Compra mínima, en {currency}
+= Minimum purchase, in {currency}
+Vacía, no hay
+= Empty, there is none
+Tope de descuento, en {currency}
+= Maximum discount, in {currency}
+Vacío, no hay
+= Empty, there is none
+Qué no incluye
+= What it does not include
+Saldo y devoluciones
+= Balance and refunds
+Devoluciones: el texto estándar
+= Refunds: the standard text
+Devoluciones: tu texto
+= Refunds: your text
+Devoluciones
+= Refunds
+Vacío, va el texto estándar
+= Empty, the standard text goes
+Aclaraciones
+= Notes
+{n:1 aclaración|{n} aclaraciones}
+= {n:1 note|{n} notes}
+Una por renglón, hasta 1.000 caracteres, sin links. La cláusula legal la sumamos nosotros
+= One per line, up to 1,000 characters, with no links. We add the legal clause ourselves
+Guardar condiciones
+= Save terms
+Así lo ve tu cliente
+= This is how your customer sees it
+Por ahora, el texto sale siempre en español.
+= For now, the text always goes in Spanish.
+Corregirlo ahí
+= Correct it there
+Vacío, no hay límite
+= Empty, there is no limit
+Franja {n}
+= Time slot {n}
+Lu
+= Mo
+Ma
+= Tu
+Mi
+= We
+Ju
+= Th
+Vi
+= Fr
+Sá
+= Sa
+Do
+= Su
+Desde las
+= From
+Hasta las
+= To
+Ver las versiones anteriores
+= See the earlier versions
+Versiones
+= Versions
+Cada venta queda con la que estaba vigente ese día.
+= Each sale keeps the one in force on that day.
+Desde el {day}
+= From {day}
+
+# portal/Redeemed
+Todos los canjes
+= All the redemptions
+Ese canje no está, o es de otra sucursal.
+= That redemption is not there, or is from another branch.
+Se usó
+= Used
+Quedó
+= Left
+Lo canjeó
+= Redeemed by
+Por
+= Through
+Qué ver
+= What to see
+Canjeados acá
+= Redeemed here
+Número del canje
+= Number of the redemption
+El portal
+= The portal
+Tu sistema, por la API
+= Your system, by the API
+No hay usos informados con esos filtros.
+= There are no reported uses with those filters.
+Todavía no hay usos informados. Acá aparece lo que se usa en tu sistema o en tu tienda online.
+= There are no reported uses yet. What is used in your system or your online shop shows up here.
+Quién lo informó
+= Who reported it
+Todavía no canjeaste ningún código.
+= You have not redeemed any code yet.
+No hay canjes con esos filtros.
+= There are no redemptions with those filters.
+
+# portal/Selling
+Ya está en la publicación
+= It is in the listing now
+Borrador eliminado
+= Draft deleted
+Editar producto
+= Edit product
+Guardar los cambios
+= Save the changes
+Crear lote
+= Create batch
+Un producto es lo que alguien compra: una gift card de $ 1.000, una merienda para dos, un 20% off.
+= A product is what somebody buys: a gift card of $1,000, afternoon tea for two, 20% off.
+Tipos
+= Types
+Buscar por nombre
+= Search by name
+Ningún producto es así.
+= No product is like that.
+Ofrece
+= Offers
+Dónde está
+= Where it is
+Todavía no está en ningún canal
+= It is not in any channel yet
+{stage} ({step})
+= {stage} ({step})
+Volver
+= Back
+Se usa en
+= Used in
+Cualquier país
+= Any country
+Ninguna: elegile otra, la que tenía se eliminó
+= None: choose another, the one it had was deleted
+Se usa en varias compras
+= Used in several purchases
+Pide
+= Asks for
+{document}, y nombre y apellido
+= {document}, and full name
+{document}
+= {document}
+A la publicación le falta: {what}.
+= The listing lacks: {what}.
+Todavía no tiene códigos para vender.
+= It has no codes to sell yet.
+El alta de este producto quedó a medias.
+= The setup of this product was left halfway.
+Falta desde el paso {step}.
+= It is missing from the step {step} on.
+Todavía no está en ningún canal.
+= It is not in any channel yet.
+Lo ibas a sumar a «{name}».
+= You were going to add it to «{name}».
+Sumarlo a la publicación
+= Add it to the listing
+Para que se venda, tiene que estar en una publicación.
+= To be sold, it has to be in a listing.
+Se elimina el borrador. No se puede deshacer.
+= The draft is deleted. It cannot be undone.
+Se elimina el borrador, y sus lotes se dan de baja con él. No se puede deshacer. Si descargaste esos códigos y los cargaste en tu sistema, sacalos de ahí.
+= The draft is deleted, and its batches with it. It cannot be undone. If you downloaded those codes and loaded them in your system, take them out of there.
+Para reanudarlo, tu cuenta tiene que estar aprobada.
+= To resume it, your account has to be approved.
+
+# portal/Sheets
+Estamos preparando la planilla
+= We are preparing the spreadsheet
+Nueva exportación
+= New export
+Las planillas que pidas quedan acá 7 días, listas para descargar.
+= The spreadsheets that you ask for stay here for 7 days, ready to download.
+Pedida
+= Asked for
+Planilla
+= Spreadsheet
+Pedida por
+= Asked for by
+Filas
+= Rows
+Quedan guardadas 7 días. Cuidalas como si fueran plata: quien tenga un código puede usarlo.
+= They are kept for 7 days. Look after them as if they were money: whoever has a code can use it.
+En espera
+= Waiting
+Preparándose
+= Being prepared
+Lista
+= Ready
+Pedila otra vez
+= Ask for it again
+Hasta el {day}
+= Until {day}
+Una fila por lote, con cuántos códigos le quedan ahora
+= One row per batch, with how many codes it has left now
+Opcional.
+= Optional.
+Opcional. Incluye el día entero
+= Optional. It includes the whole day
+Formato
+= Format
+Excel (.xlsx)
+= Excel (.xlsx)
+Pedir la planilla
+= Ask for the spreadsheet
+Antes de descargar los códigos
+= Before you download the codes
+Para descargarlos, primero creamos los códigos
+= To download them, first we make the codes
+Los códigos de la planilla se venden en los canales, igual que los demás: es para que tu sistema los reconozca, no para venderlos vos.
+= The codes of the spreadsheet are sold in the channels, like the others: it is for your system to know them, not for you to sell them.
+Este lote crea cada código al venderse. Ahora se crean todos los que le quedan por vender, y después se arma la planilla. No se puede deshacer.
+= This batch makes each code as it is sold. Now all those left to sell are made, and then the spreadsheet is put together. It cannot be undone.
+Desde que los cargás en tu sistema, sos responsable de dónde se usan: cargalos en un solo lugar y no los compartas.
+= From when you load them in your system, you are responsible for where they are used: load them in a single place and do not share them.
+Entiendo que, al descargarlos, soy responsable de dónde los uso
+= I understand that, by downloading them, I am responsible for where I use them
+
+# portal/Storefront
+{n:Queda|Quedan} {n}
+= {n} left
+Dónde se usa
+= Where it is used
+Ver {name} en el mapa
+= See {name} on the map
+Ver en el mapa
+= See on the map
+
+# portal/Till
+Escribí el código, o leelo con el lector
+= Write the code, or read it with the scanner
+No pudimos validar el código. Verificá que sea correcto.
+= We could not check the code. Make sure that it is right.
+{why}. Si ya se había confirmado, está en los canjes, y no se canjea dos veces.
+= {why}. If it was confirmed, it is in the redemptions, and it is not redeemed twice.
+Es más que el saldo que le queda
+= It is more than the balance that is left
+Escribí un monto, como 1.500 o 350,50
+= Write an amount, as 1,500 or 350.50
+Tu sucursal ya no está: pedile a un Administrador que te elija otra.
+= Your branch is no longer there: ask an Administrator to choose another for you.
+Estás en
+= You are at
+Acá aparece el ticket, con lo que vale.
+= The ticket shows up here, with what it is worth.
+Hoy en {branch}
+= Today at {branch}
+Hoy en tus sucursales
+= Today at your branches
+Todavía no hubo canjes.
+= There were no redemptions yet.
+Hubo {n:1 canje|{n} canjes}.
+= There {n:was 1 redemption|were {n} redemptions}.
+Hora
+= Time
+Historial reciente
+= Recent history
+Ver todos los canjes
+= See all the redemptions
+¿Un código no pasa?
+= A code does not go through?
+Todos los mensajes, y qué hacer con cada uno
+= All the messages, and what to do with each one
+Qué significa y qué hacer
+= What it means and what to do
+Fue el {day}.
+= It was on {day}.
+Buscalo en los canjes
+= Look for it in the redemptions
+Venció el {day}.
+= It expired on {day}.
+Validar de nuevo
+= Check again
+Es el saldo que le queda, de {sum}
+= It is the balance left, of {sum}
+Buscar otro código
+= Look for another code
+{document}. Con o sin puntos
+= {document}. With or without dots
+No coincide. {n:Queda 1 intento|Quedan {n} intentos} antes de que se bloquee la verificación.
+= It does not match. {n:1 attempt is|{n} attempts are} left before checking is blocked.
+Verificar
+= Check
+El documento coincide
+= The document matches
+El documento coincide: {name}
+= The document matches: {name}
+Monto a canjear
+= Amount to redeem
+Se cobran {sum}. Le quedan {left} para otra compra.
+= {sum} will be charged. {left} will be left for another purchase.
+Se cobran {sum}. Se usa todo el saldo.
+= {sum} will be charged. The whole balance is used.
+Una vez confirmado, no se puede deshacer.
+= Once confirmed, it cannot be undone.
+Canjear {sum}
+= Redeem {sum}
+Se usaron {sum}.
+= {sum} was used.
+Le quedan {left}.
+= {left} is left.
+Canjear otro
+= Redeem another
+Ver el canje
+= See the redemption
+
+# portal/Topics
+Todos los temas
+= All the topics
+¿No está lo que buscás? Escribinos a
+= Is what you are looking for not here? Write to us at
+Tus primeros pasos
+= Your first steps
+Desde que creás la cuenta hasta tu primera venta son seis pasos, y **Primeros pasos**, en Inicio, dice en cuál vas.
+= From creating the account to your first sale there are six steps, and **First steps**, in Home, says which one you are at.
+- **Confirmá tu mail** con el código de 6 números que te mandamos. Vale por 30 minutos: si venció, pedí otro.
+= - **Confirm your email** with the code of 6 digits that we send you. It is good for 30 minutes: if it expired, ask for another.
+- **Completá el perfil del comercio.** Con todos los datos y tu mail confirmado, la cuenta se aprueba sola.
+= - **Complete the merchant's profile.** With all the details and your email confirmed, the account is approved by itself.
+- **Creá tu primer producto**: una gift card, un voucher o un descuento.
+= - **Create your first product**: a gift card, a voucher or a discount.
+- **Mandá tu publicación a revisión.** Es lo que la gente ve en el canal, y necesita la cuenta aprobada.
+= - **Send your listing to review.** It is what people see in the channel, and it needs the account approved.
+- **La revisamos.** No tenés que hacer nada, y te avisamos por mail.
+= - **We review it.** You have nothing to do, and we tell you by email.
+- **¡A vender!** Con la publicación aprobada, tus productos están a la venta.
+= - **Start selling!** With the listing approved, your products are on sale.
+Mientras la cuenta está en revisión podés cargar sucursales, crear productos, activarlos y cargarles códigos.
+= While the account is in review you can add branches, create products, activate them and add codes to them.
+Son los datos que piden los canales para ofrecer tus productos, y tu contacto. Los podés cargar **paso a paso** o todos juntos.
+= They are the details that the channels need to offer your products, and your contact. You can fill them in **step by step** or all together.
+- **Razón social y número fiscal**: se guardan en mayúsculas y con sus guiones, como te lo mostramos al escribir.
+= - **Legal name and tax ID**: they are saved in capitals and with their hyphens, as we show you while you write.
+- **Domicilio fiscal**: sólo si vendés gift cards o vouchers.
+= - **Tax address**: only if you sell gift cards or vouchers.
+- **Descripción y logo**: acompañan tu marca en los canales. El logo se recorta en cuadrado.
+= - **Description and logo**: they go with your brand in the channels. The logo is cropped to a square.
+- **Mail y celular de contacto**: los podés cambiar, pero no dejar vacíos.
+= - **Contact email and mobile**: you can change them, but not leave them empty.
+**Qué vendés**
+= **What you sell**
+Un Administrador activa y desactiva los tipos de producto. Para desactivar uno no te tiene que quedar ningún producto vivo de ese tipo: los borradores se borran, y los activos o pausados se vencen. Lo que vendiste sigue valiendo.
+= An Administrator activates and deactivates the types of product. To deactivate one you must have no live product of that type left: drafts are deleted, and active or paused ones are ended. What you sold is still good.
+**Si tu comercio es de México**
+= **If your business is in Mexico**
+Con el RFC o la CURP se aprueba tu cuenta, pero para facturar y cobrar tus liquidaciones hace falta el RFC.
+= With the RFC or the CURP your account is approved, but to invoice and receive your payouts you need the RFC.
+Cargá una por cada local donde atendés, con su dirección y su lugar en el mapa. Sirven para decir dónde vale cada producto, y para que los canales te muestren a quien está cerca.
+= Add one for each shop where you serve, with its address and its place on the map. They say where each product is good, and let the channels show you to people nearby.
+Una sucursal inactiva no canjea ni se muestra, y la podés activar de nuevo. Eliminarla es para la que cargaste de más.
+= An inactive branch does not redeem and is not shown, and you can activate it again. Deleting is for one that you added by mistake.
+Cada persona entra con su propio email y ve lo que le permite su rol.
+= Each person signs in with their own email and sees what their role allows.
+- **Administrador**: todo, incluso el equipo, el banco y las claves.
+= - **Administrator**: everything, even the team, the bank and the keys.
+- **Encargado**: productos, códigos, publicaciones, sucursales y canjes.
+= - **Manager**: products, codes, listings, branches and redemptions.
+- **Atención al público**: canjea, y ve los canjes de sus sucursales. No ve montos.
+= - **Front desk**: redeems, and sees the redemptions of their branches. They do not see amounts.
+- **Administración**: liquidaciones, facturas y datos bancarios.
+= - **Accounting**: payouts, invoices and bank details.
+- **Solo lectura**: mira, sin cambiar nada.
+= - **View only**: looks, without changing anything.
+La invitación llega por mail. Si no llegó, la podés reenviar, o corregir el email.
+= The invitation goes by email. If it did not arrive, you can send it again, or correct the email.
+Crear un producto
+= Create a product
+El alta va en pasos y cada uno se guarda al seguir: podés salir en cualquiera y seguir después donde quedaste.
+= The setup goes in steps and each one is saved as you go on: you can leave at any of them and go on later from where you were.
+- **Producto**: qué es y cuánto vale. Con el producto activo ya no se cambian su nombre, su valor ni su moneda.
+= - **Product**: what it is and how much it is worth. With the product active its name, its value and its currency do not change any more.
+- **Códigos**: los hacemos nosotros, o cargás los tuyos.
+= - **Codes**: we make them, or you load your own.
+- **Publicación**: dónde se ofrece. La primera se escribe ahí mismo.
+= - **Listing**: where it is offered. The first one is written right there.
+- **Condiciones** e **Imágenes**: lo que lee y ve quien compra.
+= - **Terms** and **Images**: what the buyer reads and sees.
+- **Resumen**: qué está y qué falta. Desde ahí se manda todo junto a revisión.
+= - **Summary**: what is there and what is missing. From there it is all sent to review together.
+Tu lista de productos
+= Your list of products
+Cada producto dice en qué está: en qué paso quedó su alta, si le faltan códigos, si espera revisión o si ya está a la venta.
+= Each product says how it is: at which step its setup was left, whether it lacks codes, whether it waits for review or whether it is on sale.
+Arriba filtrás por tipo y por estado, y buscás por nombre. La dirección de la página guarda lo que elegiste: la podés copiar.
+= At the top you filter by type and by status, and search by name. The address of the page keeps what you chose: you can copy it.
+Los códigos de un producto
+= The codes of a product
+Cada venta entrega un código, así que sin códigos no hay nada para vender. Se cargan en **lotes**, y cada lote tiene su vencimiento.
+= Each sale hands out a code, so without codes there is nothing to sell. They are added in **batches**, and each batch has its expiry.
+- **Los hacemos nosotros**: decís cuántos.
+= - **We make them**: you say how many.
+- **Cargás los tuyos**: pegados, o de una planilla .xlsx o CSV de hasta 50.000 filas. Primero te mostramos qué se va a cargar y qué filas tienen un error; después se cargan en segundo plano y te avisamos por mail.
+= - **You load your own**: pasted, or from an .xlsx spreadsheet or CSV of up to 50,000 rows. First we show you what will be loaded and which rows have an error; then they are loaded in the background and we tell you by email.
+- **Un código para todos**, sólo en los descuentos.
+= - **One code for everyone**, only for discounts.
+Los códigos se canjean en el portal, o en tu propia caja o tienda online.
+= The codes are redeemed in the portal, or at your own till or online shop.
+Una publicación es la ficha que la gente ve en el canal: textos, fotos, condiciones de uso y los productos activos que ofrece.
+= A listing is the page that people see in the channel: texts, photos, terms of use and the active products that it offers.
+Cuando está completa, avisás que está lista y la revisamos. Si hay algo para corregir te lo decimos. Una vez aprobada, los cambios de textos y fotos salen en el momento.
+= When it is complete, you tell us that it is ready and we review it. If there is something to correct we tell you. Once approved, changes to texts and photos go out at once.
+Canjear un código
+= Redeem a code
+Escribí el código o pegalo, y tocá **Validar**. Te decimos si vale y qué se lleva el cliente. Recién con **Confirmar el canje** queda usado.
+= Write the code or paste it, and tap **Check**. We tell you whether it is good and what the customer takes. Only with **Confirm the redemption** is it used.
+Desde cualquier pantalla, la tecla **/** te trae acá.
+= From any screen, the key **/** brings you here.
+**Si un código no pasa**
+= **If a code does not go through**
+- **Está vencido**: ya no se puede canjear.
+= - **It has expired**: it can no longer be redeemed.
+- **Ya se canjeó**: buscalo en Canjes y vas a ver cuándo y dónde.
+= - **It was already redeemed**: look for it in Redemptions and you will see when and where.
+- **Es de otro comercio**: pedile al cliente que revise de quién es.
+= - **It is from another merchant**: ask the customer to check whose it is.
+- **No lo encontramos**: revisalo letra por letra.
+= - **We could not find it**: check it letter by letter.
+Todo lo que se canjeó: cuándo, en qué sucursal y quién lo hizo. Se busca por código, por número o por producto, y se baja en una planilla.
+= All that was redeemed: when, at which branch and who did it. It is searched by code, by number or by product, and downloaded in a spreadsheet.
+Cada gift card, voucher o descuento que se entregó, con su importe, tu comisión y el estado de su código. Lo que se vendió antes de confirmar tu acuerdo comercial se calcula cuando lo confirmamos.
+= Each gift card, voucher or discount that was handed out, with its amount, your commission and the status of its code. What was sold before your commercial agreement was confirmed is worked out when we confirm it.
+Cuánto vendiste y cuánto se canjeó en un período, comparado con el anterior, y qué productos y sucursales se movieron más.
+= How much you sold and how much was redeemed in a period, compared with the one before, and which products and branches moved the most.
+Las planillas se preparan en segundo plano y te avisamos por mail cuando están. Cada una se puede bajar durante siete días, y después se borra: si la necesitás de nuevo, pedí otra.
+= The spreadsheets are prepared in the background and we tell you by email when they are ready. Each one can be downloaded for seven days, and then it is deleted: if you need it again, ask for another.
+Cuando cierra cada período, juntamos lo que te corresponde en una liquidación.
+= When each period closes, we put what you are owed together in a payout.
+- **Gift cards**: se cobran con una orden de pago, sin factura.
+= - **Gift cards**: they are paid with a payment order, with no invoice.
+- **Vouchers**: subís tu factura, la revisamos y te pagamos.
+= - **Vouchers**: you upload your invoice, we review it and pay you.
+Cuando te llegue el dinero, confirmalo. Si algo no cuadra, avisanos desde la misma liquidación.
+= When the money arrives, confirm it. If something does not add up, tell us from the payout itself.
+Es la cuenta donde te pagamos. La verificamos antes de usarla. Si cargás otra, la anterior sigue hasta que la nueva quede verificada.
+= It is the account where we pay you. We verify it before we use it. If you add another, the previous one goes on until the new one is verified.
+Con tu tienda online conectada, cada código que se vende se crea solo como cupón, y cuando alguien lo usa al pagar, el código queda usado.
+= With your online shop connected, each code that is sold is created by itself as a coupon, and when somebody uses it to pay, the code is used.
+Claves de acceso
+= Access keys
+Una clave deja que tu caja, tu tienda o tu programa se conecten sin que nadie inicie sesión, con lo que puede hacer quien la creó. Se ve una sola vez: guardala como una contraseña.
+= A key lets your till, your shop or your program connect without anybody signing in, with what whoever created it can do. It is seen only once: keep it as a password.
+Quién cambió qué en tu comercio, y cuándo.
+= Who changed what in your business, and when.
+Términos y Condiciones para Comercios
+= Terms and Conditions for Merchants
+**1. Qué hacemos**
+= **1. What we do**
+Mostramos en nuestros canales las gift cards, los vouchers y los descuentos que tu comercio publica, entregamos sus códigos y te pagamos lo que corresponda.
+= We show in our channels the gift cards, vouchers and discounts that your business lists, we hand out their codes and we pay you what is due.
+**2. Lo que ofrecés**
+= **2. What you offer**
+Tu comercio responde por lo que publica: que exista, que valga lo que dice y que se entregue en las condiciones escritas. Un código entregado se respeta hasta su vencimiento, aunque el producto deje de venderse.
+= Your business answers for what it lists: that it exists, that it is worth what it says and that it is given in the conditions written. A code that was handed out is honoured until it expires, even if the product is no longer sold.
+**3. Comisión y pagos**
+= **3. Commission and payments**
+La comisión es la de tu acuerdo comercial. Lo vendido se liquida cuando cierra cada período y se paga en la cuenta bancaria verificada de tu comercio.
+= The commission is that of your commercial agreement. What is sold is paid out when each period closes, to the verified bank account of your business.
+**4. Tus datos**
+= **4. Your details**
+Los datos del comercio tienen que ser verdaderos y estar al día. Los de quienes compran se usan sólo para entregarles lo que compraron.
+= The details of the business have to be true and up to date. Those of the buyers are only used to give them what they bought.
+**5. Tu cuenta**
+= **5. Your account**
+Cada persona usa su propio usuario. Podemos suspender una cuenta que no cumpla con esto, y te decimos el motivo.
+= Each person uses their own user. We can suspend an account that does not keep to this, and we tell you why.
+
+# The countries
+Afganistán
+= Afghanistan
+Albania
+= Albania
+Alemania
+= Germany
+Andorra
+= Andorra
+Angola
+= Angola
+Antigua y Barbuda
+= Antigua and Barbuda
+Arabia Saudí
+= Saudi Arabia
+Argelia
+= Algeria
+Armenia
+= Armenia
+Australia
+= Australia
+Austria
+= Austria
+Azerbaiyán
+= Azerbaijan
+Bahamas
+= Bahamas
+Bangladés
+= Bangladesh
+Barbados
+= Barbados
+Baréin
+= Bahrain
+Bélgica
+= Belgium
+Belice
+= Belize
+Benín
+= Benin
+Bielorrusia
+= Belarus
+Bosnia y Herzegovina
+= Bosnia and Herzegovina
+Botsuana
+= Botswana
+Brunéi
+= Brunei
+Bulgaria
+= Bulgaria
+Burkina Faso
+= Burkina Faso
+Burundi
+= Burundi
+Bután
+= Bhutan
+Cabo Verde
+= Cape Verde
+Camboya
+= Cambodia
+Camerún
+= Cameroon
+Canadá
+= Canada
+Catar
+= Qatar
+Chad
+= Chad
+Chequia
+= Czechia
+China
+= China
+Chipre
+= Cyprus
+Ciudad del Vaticano
+= Vatican City
+Comoras
+= Comoros
+Congo
+= Congo
+Corea del Norte
+= North Korea
+Corea del Sur
+= South Korea
+Côte d’Ivoire
+= Ivory Coast
+Croacia
+= Croatia
+Dinamarca
+= Denmark
+Dominica
+= Dominica
+Egipto
+= Egypt
+Emiratos Árabes Unidos
+= United Arab Emirates
+Eritrea
+= Eritrea
+Eslovaquia
+= Slovakia
+Eslovenia
+= Slovenia
+Estonia
+= Estonia
+Esuatini
+= Eswatini
+Etiopía
+= Ethiopia
+Filipinas
+= Philippines
+Finlandia
+= Finland
+Fiyi
+= Fiji
+Gabón
+= Gabon
+Gambia
+= Gambia
+Georgia
+= Georgia
+Ghana
+= Ghana
+Granada
+= Grenada
+Grecia
+= Greece
+Guinea
+= Guinea
+Guinea Ecuatorial
+= Equatorial Guinea
+Guinea-Bisáu
+= Guinea-Bissau
+Guyana
+= Guyana
+Haití
+= Haiti
+Hungría
+= Hungary
+India
+= India
+Indonesia
+= Indonesia
+Irak
+= Iraq
+Irán
+= Iran
+Irlanda
+= Ireland
+Islandia
+= Iceland
+Islas Marshall
+= Marshall Islands
+Islas Salomón
+= Solomon Islands
+Israel
+= Israel
+Italia
+= Italy
+Jamaica
+= Jamaica
+Japón
+= Japan
+Jordania
+= Jordan
+Kazajistán
+= Kazakhstan
+Kenia
+= Kenya
+Kirguistán
+= Kyrgyzstan
+Kiribati
+= Kiribati
+Kuwait
+= Kuwait
+Laos
+= Laos
+Lesoto
+= Lesotho
+Letonia
+= Latvia
+Líbano
+= Lebanon
+Liberia
+= Liberia
+Libia
+= Libya
+Liechtenstein
+= Liechtenstein
+Lituania
+= Lithuania
+Luxemburgo
+= Luxembourg
+Macedonia del Norte
+= North Macedonia
+Madagascar
+= Madagascar
+Malasia
+= Malaysia
+Malaui
+= Malawi
+Maldivas
+= Maldives
+Mali
+= Mali
+Malta
+= Malta
+Marruecos
+= Morocco
+Mauricio
+= Mauritius
+Mauritania
+= Mauritania
+Micronesia
+= Micronesia
+Moldavia
+= Moldova
+Mónaco
+= Monaco
+Mongolia
+= Mongolia
+Montenegro
+= Montenegro
+Mozambique
+= Mozambique
+Myanmar (Birmania)
+= Myanmar (Burma)
+Namibia
+= Namibia
+Nauru
+= Nauru
+Nepal
+= Nepal
+Níger
+= Niger
+Nigeria
+= Nigeria
+Noruega
+= Norway
+Nueva Zelanda
+= New Zealand
+Omán
+= Oman
+Países Bajos
+= Netherlands
+Pakistán
+= Pakistan
+Palaos
+= Palau
+Papúa Nueva Guinea
+= Papua New Guinea
+Polonia
+= Poland
+Portugal
+= Portugal
+Reino Unido
+= United Kingdom
+República Centroafricana
+= Central African Republic
+República Democrática del Congo
+= Democratic Republic of the Congo
+Ruanda
+= Rwanda
+Rumanía
+= Romania
+Rusia
+= Russia
+Samoa
+= Samoa
+San Cristóbal y Nieves
+= St. Kitts and Nevis
+San Marino
+= San Marino
+San Vicente y las Granadinas
+= St. Vincent and Grenadines
+Santa Lucía
+= St. Lucia
+Santo Tomé y Príncipe
+= São Tomé and Príncipe
+Senegal
+= Senegal
+Serbia
+= Serbia
+Seychelles
+= Seychelles
+Sierra Leona
+= Sierra Leone
+Singapur
+= Singapore
+Siria
+= Syria
+Somalia
+= Somalia
+Sri Lanka
+= Sri Lanka
+Sudáfrica
+= South Africa
+Sudán
+= Sudan
+Sudán del Sur
+= South Sudan
+Suecia
+= Sweden
+Suiza
+= Switzerland
+Surinam
+= Suriname
+Tailandia
+= Thailand
+Taiwán
+= Taiwan
+Tanzania
+= Tanzania
+Tayikistán
+= Tajikistan
+Territorios Palestinos
+= Palestinian Territories
+Timor-Leste
+= Timor-Leste
+Togo
+= Togo
+Tonga
+= Tonga
+Trinidad y Tobago
+= Trinidad and Tobago
+Túnez
+= Tunisia
+Turkmenistán
+= Turkmenistan
+Turquía
+= Türkiye
+Tuvalu
+= Tuvalu
+Ucrania
+= Ukraine
+Uganda
+= Uganda
+Uzbekistán
+= Uzbekistan
+Vanuatu
+= Vanuatu
+Vietnam
+= Vietnam
+Yemen
+= Yemen
+Yibuti
+= Djibouti
+Zambia
+= Zambia
+Zimbabue
+= Zimbabwe
+Argentina
+= Argentina
+Bolivia
+= Bolivia
+Brasil
+= Brazil
+Chile
+= Chile
+Colombia
+= Colombia
+Costa Rica
+= Costa Rica
+Cuba
+= Cuba
+República Dominicana
+= Dominican Republic
+Ecuador
+= Ecuador
+Guatemala
+= Guatemala
+Honduras
+= Honduras
+México
+= Mexico
+Nicaragua
+= Nicaragua
+Panamá
+= Panama
+Perú
+= Peru
+Paraguay
+= Paraguay
+El Salvador
+= El Salvador
+Uruguay
+= Uruguay
+Venezuela
+= Venezuela
+España
+= Spain
+Estados Unidos
+= United States
+Francia
+= France
+
+# The lines of business of a merchant
+Gastronomía
+= Food and drink
+Indumentaria
+= Clothing
+Belleza y bienestar
+= Beauty and wellbeing
+Librería y regalos
+= Books and gifts
+Deportes
+= Sports
+Supermercado
+= Supermarket
+Electro y tecnología
+= Electronics
+Turismo
+= Travel
+Educación
+= Education
+
+# What a contact is for
+Comercial
+= Sales
+Reclamos
+= Complaints
+Facturación
+= Invoicing
+
+# How each country calls its tax ID
+CIF / NIF
+= CIF / NIF
+CNPJ
+= CNPJ
+CUIT
+= CUIT
+Cédula jurídica
+= Cédula jurídica
+EIN
+= EIN
+NIT
+= NIT
+RFC o CURP
+= RFC or CURP
+RIF
+= RIF
+RNC
+= RNC
+RTN
+= RTN
+RUC
+= RUC
+RUT
+= RUT
+SIREN
+= SIREN
+Número de registro de la empresa
+= Company registration number
+
+# The types of bank account
+Corriente
+= Current
+Vista
+= Demand
+Ahorro
+= Savings
+Ahorros
+= Savings
+Checking
+= Checking
+Savings
+= Savings
+
+# How a coupon of a shop is
+Creado
+= Created
+Creándose
+= Being created
+Con error
+= With an error
+Borrado
+= Deleted

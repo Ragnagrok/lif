@@ -7,7 +7,9 @@ import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
+import Lif.Words
 import Look
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
@@ -53,7 +55,7 @@ update env msg m = case msg of
   Order | Just f <- m.new -> (m {new = Just (sent f)}, [ask env.server portal.newExport (NewExport {kind = f # "kind", since = if dated' f then f # "since" else "", until = if dated' f then f # "until" else "", lot = Nothing, format = fromMaybe Excel (read (f # "format"))}) Ordered], Quiet)
         | otherwise -> (m, [], Quiet)
   Ordered r -> case answered r (fromMaybe blank m.new) of
-    Right n -> let m' = m {new = Nothing, one = Just n, page' = 0, looked = 0} in (m', load env m', Say "Estamos preparando la planilla")
+    Right n -> let m' = m {new = Nothing, one = Just n, page' = 0, looked = 0} in (m', load env m', Toast (tell "Estamos preparando la planilla"))
     Left f' -> (m {new = Just f'}, toWrong f', Quiet)
   Get x | Just lot <- x.lot -> (m, [perform (Known x <$> remembered (knowsCodes lot))], Quiet)
         | otherwise -> (m, get x, Quiet)
@@ -62,7 +64,7 @@ update env msg m = case msg of
   Sure k v -> (m {form = wrote k v <$> m.form}, [], Quiet)
   Yes | Just x <- m.asked, Just f <- m.form ->
           if on' f "known" then (m {asked = Nothing, form = Nothing}, [perform_ (remember (knowsCodes n) "1") | Just n <- [x.lot]] ++ get x, Quiet)
-          else (m {form = Just f {wrong = Just (Wrong {field = "known", why = "Marcalo para seguir"})}}, [focus "known"], Quiet)
+          else (m {form = Just f {wrong = Just (Wrong {field = "known", why = say "Marcalo para seguir"})}}, [focus "known"], Quiet)
       | otherwise -> (m, [], Quiet)
   No -> (m {asked = Nothing, form = Nothing}, [], Quiet)
   where get x = [perform_ (download ("/archivos/" ++ show n)) | Just n <- [x.file]] ++ [askIn 1500 env.server portal.exports (Nothing, m.page') Came]
@@ -82,39 +84,39 @@ making :: Model -> Bool
 making m = case m.list of { Got l -> any (\x -> x.status `elem` [InLine, Making]) l.rows; _ -> False }
 
 view :: Env -> Model -> Html Msg
-view env m = screen "Exportaciones" ([act Again "Actualizar" | making m, m.looked >= 60] ++ [main' (New True) "Nueva exportación" | isNothing m.new])
+view env m = screen (tell "Exportaciones") ([act Again (tell "Actualizar") | making m, m.looked >= 60] ++ [main' (New True) (tell "Nueva exportación") | isNothing m.new])
   ( [newOne f | Just f <- [m.new]]
-    ++ [form [class_ "change", id_ "download", tabindex (-1), onSubmit Yes, novalidate True] (beforeCodes Sure f True ++ [ending f "Descargar" [act No "Cancelar"]]) | isJust m.asked, Just f <- [m.form]]
-    ++ once' m.list Again (\l -> if null l.rows then [empty' "Las planillas que pidas quedan acá 7 días, listas para descargar." []] else
-        [ grid ["Pedida", "Planilla", "Pedida por", "Estado", "Filas", ""] (map row l.rows)
-        , pager 30 m.page' l.count To, p [class_ "hint"] [text "Quedan guardadas 7 días. Cuidalas como si fueran plata: quien tenga un código puede usarlo."] ]))
+    ++ [form [class_ "change", id_ "download", tabindex (-1), onSubmit Yes, novalidate True] (beforeCodes Sure f True ++ [ending f (tell "Descargar") [act No (tell "Cancelar")]]) | isJust m.asked, Just f <- [m.form]]
+    ++ once' m.list Again (\l -> if null l.rows then [empty' (tell "Las planillas que pidas quedan acá 7 días, listas para descargar.") []] else
+        [ grid [tell "Pedida", tell "Planilla", tell "Pedida por", tell "Estado", tell "Filas", ""] (map row l.rows)
+        , pager 30 m.page' l.count To, p [class_ "hint"] [text (tell "Quedan guardadas 7 días. Cuidalas como si fueran plata: quien tenga un código puede usarlo.")] ]))
   where
     row x = (show x.id ++ (if m.one == Just x.id then " seen" else ""),
       [ text (dated x.at)
-      , div [class_ (if m.one == Just x.id then "sheet-name this" else "sheet-name")] ([strong [] [text x.kind]] ++ [span [] [text t] | t <- [x.about, dates x.period], t /= ""] ++ [span [class_ "hint"] [text x.name]])
-      , text x.who, div [] (stateOf x), text (if x.status `elem` [Ready, Gone] then grouped x.rows else "")
-      , if isJust x.file then small' (Get x) "Descargar" else nothing ])
+      , div [class_ (if m.one == Just x.id then "sheet-name this" else "sheet-name")] ([strong [] [text (told x.kind)]] ++ [span [] [text t] | t <- [told x.about, dates x], t /= ""] ++ [span [class_ "hint"] [text x.name]])
+      , text x.who, div [] (stateOf x), text (if x.status `elem` [Ready, Gone] then count x.rows else "")
+      , if isJust x.file then small' (Get x) (tell "Descargar") else nothing ])
     stateOf x = case x.status of
-      InLine -> [mark "" "En espera"]
-      Making -> [mark "warn" "Preparándose"]
-      Ready -> mark "good" "Lista" : [span [class_ "hint"] [text " Descargada"] | x.downloaded]
-      Failed -> [mark "bad" "Con error", span [class_ "hint"] [text " Pedila otra vez"]]
-      Gone -> [mark "" "Vencida"]
-    dates p' = case S.splitOn " a " p' of
-      ["", c] -> "Hasta el " ++ dated c
-      [b, ""] -> "Desde el " ++ dated b
-      [b, c] -> dated b ++ " a " ++ dated c
-      _ -> ""
+      InLine -> [mark "" (tell "En espera")]
+      Making -> [mark "warn" (tell "Preparándose")]
+      Ready -> mark "good" (tell "Lista") : [span [class_ "hint"] [text " Descargada"] | x.downloaded]
+      Failed -> [mark "bad" (tell "Con error"), span [class_ "hint"] [text (" " ++ tell "Pedila otra vez")]]
+      Gone -> [mark "" (tell "Vencida")]
+    dates x = case (x.since, x.until) of
+      ("", "") -> ""
+      ("", c) -> telling "Hasta el {day}" [("day", Dated c)]
+      (b, "") -> telling "Desde el {day}" [("day", Dated b)]
+      (b, c) -> telling "{since} a {until}" [("since", Dated b), ("until", Dated c)]
     newOne f = form [class_ "change", onSubmit Order, novalidate True]
-      ([ h2 [] [text "Nueva exportación"]
-       , chosen Wrote f "kind" "Planilla" (if dated' f then "" else "Una fila por lote, con cuántos códigos le quedan ahora") ([("canjes", "Canjes")] ++ [("usos", "Usos informados") | may env SeeCatalog] ++ [("ventas", "Ventas") | may env SeeNumbers] ++ [("disponibles", "Códigos disponibles") | may env SeeCatalog] ++ [("liquidaciones", "Liquidaciones") | may env SeePayouts, env.seat.money]) ]
-        ++ [div [class_ "pair"] [typed Wrote f "since" "Desde" ("Opcional. " ++ env.seat.hour) [type_ "date"], typed Wrote f "until" "Hasta" "Opcional. Incluye el día entero" [type_ "date"]] | dated' f]
-        ++ [chosen Wrote f "format" "Formato" "" [("Excel", "Excel (.xlsx)"), ("Csv", "CSV")], ending f "Pedir la planilla" [act (New False) "Cancelar"]])
+      ([ h2 [] [text (tell "Nueva exportación")]
+       , chosen Wrote f "kind" (tell "Planilla") (if dated' f then "" else tell "Una fila por lote, con cuántos códigos le quedan ahora") ([("canjes", tell "Canjes")] ++ [("usos", tell "Usos informados") | may env SeeCatalog] ++ [("ventas", tell "Ventas") | may env SeeNumbers] ++ [("disponibles", tell "Códigos disponibles") | may env SeeCatalog] ++ [("liquidaciones", tell "Liquidaciones") | may env SeePayouts, env.seat.money]) ]
+        ++ [div [class_ "pair"] [typed Wrote f "since" (tell "Desde") (unwords [tell "Opcional.", told env.seat.hour]) [type_ "date"], typed Wrote f "until" (tell "Hasta") (tell "Opcional. Incluye el día entero") [type_ "date"]] | dated' f]
+        ++ [chosen Wrote f "format" (tell "Formato") "" [("Excel", tell "Excel (.xlsx)"), ("Csv", "CSV")], ending f (tell "Pedir la planilla") [act (New False) (tell "Cancelar")]])
 
 -- What one has to know before one has the codes: whether they are made already.
 beforeCodes :: Writer msg -> Form -> Bool -> [Html msg]
 beforeCodes w f made =
-  [ h3 [] [text (if made then "Antes de descargar los códigos" else "Para descargarlos, primero creamos los códigos")]
-  , p [] [text (if made then "Los códigos de la planilla se venden en los canales, igual que los demás: es para que tu sistema los reconozca, no para venderlos vos." else "Este lote crea cada código al venderse. Ahora se crean todos los que le quedan por vender, y después se arma la planilla. No se puede deshacer.")]
-  , p [] [text "Desde que los cargás en tu sistema, sos responsable de dónde se usan: cargalos en un solo lugar y no los compartas."]
-  , ticked w f "known" "Entiendo que, al descargarlos, soy responsable de dónde los uso" ]
+  [ h3 [] [text (if made then tell "Antes de descargar los códigos" else tell "Para descargarlos, primero creamos los códigos")]
+  , p [] [text (if made then tell "Los códigos de la planilla se venden en los canales, igual que los demás: es para que tu sistema los reconozca, no para venderlos vos." else tell "Este lote crea cada código al venderse. Ahora se crean todos los que le quedan por vender, y después se arma la planilla. No se puede deshacer.")]
+  , p [] [text (tell "Desde que los cargás en tu sistema, sos responsable de dónde se usan: cargalos en un solo lugar y no los compartas.")]
+  , ticked w f "known" (tell "Entiendo que, al descargarlos, soy responsable de dónde los uso") ]

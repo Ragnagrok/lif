@@ -37,8 +37,8 @@ onlyWhoPaysSeesItWhole = onDatabase migrations $ \db -> do
   whole <- does db (Staff.wholeBank set runs (sum (map (.id) bs)))
   raw <- always db (select (do { b <- from bankAccounts; pure (col b.details) }))
   seen <- always db (events s 0)
-  pure (map (.ending) bs === ["0001"] .&&. whole.details === [("IBAN o número de cuenta", "001234567 00001"), ("RUT del titular", "217654330015")]
-    .&&. property (not (any (S.isInfixOf "1234567") raw)) .&&. take 1 (map (.what) seen.rows) === ["Abrió los datos de la cuenta de Banco Uno terminada en 0001"])
+  pure (map (.ending) bs === ["0001"] .&&. [(es k, v) | (k, v) <- whole.details] === [("IBAN o número de cuenta", "001234567 00001"), ("RUT del titular", "217654330015")]
+    .&&. property (not (any (S.isInfixOf "1234567") raw)) .&&. take 1 (map (es . (.what)) seen.rows) === ["Abrió los datos de la cuenta de Banco Uno terminada en 0001"])
 
 -- It takes the place of the one there was, and of the one that waited.
 thePlatformLoadsOne :: Property
@@ -48,7 +48,7 @@ thePlatformLoadsOne = onDatabase migrations $ \db -> do
   let MerchantsId n = s.merchant
       one = NewBank {country = "UY", holder = "UNO S.A.", bank = "Banco Dos", details = uruguayan, proof = Nothing}
   sealed <- seal set.secret (sealing one.details)
-  does db (addBank s sealed one {bank = "Banco Tres"})
+  does db (addBank set s sealed one {bank = "Banco Tres"})
   bad <- transaction db (Staff.loadBank set (UsersId 0) sealed n one {details = []})
   does db (Staff.loadBank set (UsersId 0) sealed n one)
   bs <- always db (bankList s.merchant)

@@ -3,6 +3,8 @@ module PhonesTest (argentineMobiles, eachWritesIt, aLandlineIsNot, thePlusSaysTh
 import qualified Data.String as S
 import Phones
 import Test.QuickCheck
+import Lif.Words
+import Words
 
 -- With its 9, its 15, its 0, or with none of them, it is the same one.
 argentineMobiles :: Property
@@ -14,11 +16,11 @@ eachWritesIt :: Property
 eachWritesIt = [d.code | d <- dials, d.like /= "", either (const True) (not . S.isPrefixOf ("+" ++ d.digits ++ " ")) (mobile d.code d.like)] === []
 
 aLandlineIsNot :: Property
-aLandlineIsNot = [n | (land, n) <- [("UY", "2901 2345"), ("CL", "2 2345 6789"), ("BR", "11 3123 4567"), ("ES", "912 345 678")], either (not . S.isPrefixOf "Tiene que ser un celular") (const True) (mobile land n)] === []
+aLandlineIsNot = [n | (land, n) <- [("UY", "2901 2345"), ("CL", "2 2345 6789"), ("BR", "11 3123 4567"), ("ES", "912 345 678")], either (not . S.isPrefixOf "Tiene que ser un celular" . inLang Es) (const True) (mobile land n)] === []
 
 thePlusSaysTheCountry :: Property
 thePlusSaysTheCountry = [mobile "AR" "+598 94 123 456", mobile "UY" "+44 7911 123456", mobile "" "099 123 456", mobile "UY" "099 123 abc"]
-  === [Right "+598 94123456", Right "+44 7911123456", Left "Elegí el país del número, o escribilo con + y el código del país", Left "Escribí sólo números"]
+  === [Right "+598 94123456", Right "+44 7911123456", Left (say "Elegí el país del número, o escribilo con + y el código del país"), Left (say "Escribí sólo números")]
 
 whatIsKeptIsTheSame :: Property
 whatIsKeptIsTheSame = [d.code | d <- dials, Right t <- [mobile d.code d.like], mobile "UY" t /= Right t] === []

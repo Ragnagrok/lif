@@ -20,6 +20,7 @@ import Sales (buyOne)
 import Schema
 import qualified Staff
 import Test.QuickCheck
+import Words
 
 number :: Seat -> Int
 number s = let MerchantsId n = s.merchant in n
@@ -45,7 +46,7 @@ complete :: DB -> String -> String -> IO Seat
 complete db name taxId = do
   code <- token letterDigits 8
   mark <- token digits 10
-  user <- does db (signUp set "hash" "123456" code (SignUp {kinds = [Voucher], merchant = name, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True}))
+  user <- does db (signUp set Es "hash" "123456" code (SignUp {kinds = [Voucher], merchant = name, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True}))
   who <- always db (whoIs "Portal" user Nothing) >>= there "nobody"
   _ <- does db (confirmMail set who "123456")
   s <- seatOf db user
@@ -81,7 +82,7 @@ aClosedAccountIsShut = onDatabase migrations $ \db -> do
   ok <- staffDoes db s (Close "Lo pidió")
   who <- always db (whoIs "Portal" s.user Nothing)
   page <- there "nobody" who >>= always db . me trialSettings
-  bought <- transaction db (buyOne "K7MQ4XR9TPWD" Nothing "Lucía" card Nothing "1" Nothing)
+  bought <- transaction db (buyOne set "K7MQ4XR9TPWD" Nothing "Lucía" card Nothing "1" Nothing)
   again <- staffDoes db s Reopen
   back <- file db s
   pure (conjoin [mute === "Falta el motivo", ok === "", (page.closed, (.name) <$> page.merchant) === (s.store, Nothing), why bought === "Ese producto no está a la venta", again === "", (back.client.status, back.review) === (Reviewing, True)])
@@ -121,7 +122,7 @@ aValueIsCorrectedUnsold = onDatabase migrations $ \db -> do
   late <- staffDoes db s (Correct cut (Percent 20 "") "Era otro")
   deeds <- past db s
   pure (conjoin [kind === "Es otro tipo de valor: para eso, que cree un producto nuevo", mute === "Falta el motivo", property (wide /= ""), ok === "", offer === [Percent 15 ""], property (S.isPrefixOf "Ya vendió" late)
-    , counterexample (show mail) (all (\x -> any (S.isInfixOf x) mail) ["Antes: 14% off", "Ahora: 15% off", "Motivo: Era del 15 %", "revisá ahí"]), property (any (\d -> d.what == "Corrigió el valor de Descuento: 14% off → 15% off. Era del 15 %") deeds)])
+    , counterexample (show mail) (all (\x -> any (S.isInfixOf x) mail) ["Antes: 14% off", "Ahora: 15% off", "Motivo: Era del 15 %", "revisá ahí"]), property (any (\d -> es d.what == "Corrigió el valor de Descuento: 14% off → 15% off. Era del 15 %") deeds)])
 
 aNameIsChangedAlways :: Property
 aNameIsChangedAlways = onDatabase migrations $ \db -> do
@@ -155,7 +156,7 @@ aLotIsAnnulledForThem = onDatabase migrations $ \db -> do
   silent <- staffDoes db s (AnnulLot (lotIn before) " ")
   done <- staffDoes db s (AnnulLot (lotIn before) "Nos lo pidieron")
   after <- always db (maybe [] (.lots) <$> productPage s card)
-  pure (conjoin [silent === "Falta el motivo", done === "", map (\l -> (l.status, l.note, S.isPrefixOf "Lo anuló el equipo de " l.closed)) after === [(Annulled, "Nos lo pidieron", True)]])
+  pure (conjoin [silent === "Falta el motivo", done === "", map (\l -> (l.status, l.note, fmap (S.isPrefixOf "Lo anuló el equipo de " . es) l.closed)) after === [(Annulled, "Nos lo pidieron", Just True)]])
   where lotIn ls = sum (map (.id) ls)
 
 theFirstAdminAcceptsTheTerms :: Property
@@ -166,13 +167,13 @@ theFirstAdminAcceptsTheTerms = onDatabase migrations $ \db -> do
   n <- does db (new "eva@example.com")
   twice <- transaction db (new "eva@example.com")
   asked <- always db (invitation set "a-token")
-  no <- transaction db (accept "hash" False (come False))
-  user <- does db (accept "hash" False (come True))
+  no <- transaction db (accept Es "hash" False (come False))
+  user <- does db (accept Es "hash" False (come True))
   s <- seatOf db user
   page <- file db s
-  again <- transaction db (accept "hash" False (come True))
+  again <- transaction db (accept Es "hash" False (come True))
   let theirs = number s == n && page.terms
-  pure (conjoin [why bad === "Ese email no es válido", either (.why) show twice === "Ya hay un comercio con ese nombre y ese email", ((\i -> (i.store, i.role, i.known, i.terms)) <$> asked) === Just ("Nueva", "Administrador", False, True), why (() <$ no) === "Para seguir hay que aceptar los Términos y Condiciones", property theirs, property (why (() <$ again) /= "")])
+  pure (conjoin [why bad === "Ese email no es válido", either (es . (.why)) show twice === "Ya hay un comercio con ese nombre y ese email", ((\i -> (i.store, i.role, i.known, i.terms)) <$> asked) === Just ("Nueva", Just Admin, False, True), why (() <$ no) === "Para seguir hay que aceptar los Términos y Condiciones", property theirs, property (why (() <$ again) /= "")])
 
 whoRunsThePlatform :: Property
 whoRunsThePlatform = onDatabase migrations $ \db -> do
@@ -181,7 +182,7 @@ whoRunsThePlatform = onDatabase migrations $ \db -> do
   () <- does db (Staff.addColleague set "one" runs ("Ana", s.email))
   () <- does db (Staff.addColleague set "two" runs ("Leo", "Leo@example.com"))
   before <- always db (Staff.colleagues runs)
-  leo <- does db (accept "hash" False (Accept {token = "two", password = "secreto123", terms = False}))
+  leo <- does db (accept Es "hash" False (Accept {token = "two", password = "secreto123", terms = False}))
   who <- always db (whoIs "Portal" leo Nothing)
   twice <- transaction db (Staff.addColleague set "three" runs ("Leo", "leo@example.com"))
   itself <- transaction db (Staff.removeColleague (runs {user = leo}) (let UsersId n = leo in n))
@@ -212,7 +213,7 @@ theMorningSaysWhatWaits = onDatabase migrations $ \db -> do
   always db (Staff.morning set)
   told <- always db (select (do { l <- from letters; where_ (l.address .== val "romina@example.com"); pure ((,) <$> col l.subject <*> col l.body) }))
   w <- always db Staff.waits
-  pure (conjoin [quiet === [], map fst told === ["Hay pagos vencidos"], counterexample (show told) (all (\(_, b) -> S.isInfixOf (s.store ++ ", STL-0001: " ++ price "UYU" x.net) b && S.isInfixOf "- Liquidaciones para pagar: 1" b) told), (w.toPay, w.late, w.issues) === (1, 1, 0)])
+  pure (conjoin [quiet === [], map fst told === ["Hay pagos vencidos"], counterexample (show told) (all (\(_, b) -> S.isInfixOf (s.store ++ ", STL-0001: " ++ es (price "UYU" x.net)) b && S.isInfixOf "- Liquidaciones para pagar: 1" b) told), (w.toPay, w.late, w.issues) === (1, 1, 0)])
 
 whatIsLateComesFirst :: Property
 whatIsLateComesFirst = onDatabase migrations $ \db -> do
@@ -235,4 +236,4 @@ whoDidItIsKept = onDatabase migrations $ \db -> do
   wrong' <- staffDoes db s (SetZone "Marte/Olimpo")
   deeds <- take 1 <$> past db s
   theirs <- always db (events s 0)
-  pure (conjoin [map (\d -> (d.signed, d.who, d.what)) deeds === [("Regalos", "Ana", "Cambió la zona horaria: America/Montevideo → America/Buenos_Aires")], take 1 (map (.who) theirs.rows) === ["Regalos"], wrong' === "Esa zona horaria no existe"])
+  pure (conjoin [map (\d -> (d.signed, d.who, es d.what)) deeds === [("Regalos", "Ana", "Cambió la zona horaria: America/Montevideo → America/Buenos_Aires")], take 1 (map (.who) theirs.rows) === ["Regalos"], wrong' === "Esa zona horaria no existe"])

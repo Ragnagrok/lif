@@ -10,10 +10,12 @@ import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Goods
+import Lif.Words
 import Look
 import qualified Lots
 import qualified Photos
 import qualified Publishing
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
@@ -110,31 +112,31 @@ update env msg m = case msg of
     Right p' -> (m {form = sent f, exits}, [ask env.server portal.saveProduct (on' f "sure", p') Saved], Quiet)
   Save exits -> case f # "choice" of
     "" | exits -> away m
-       | otherwise -> let f' = f {wrong = Just (Wrong {field = "choice", why = "Elegí dónde se ofrece"})} in (m {form = f'}, toWrong f', Quiet)
+       | otherwise -> let f' = f {wrong = Just (Wrong {field = "choice", why = say "Elegí dónde se ofrece"})} in (m {form = f'}, toWrong f', Quiet)
     "new" -> offered exits (InNew (SavePub {id = 0, name = f # "name", short = f # "short", long = f # "long", products = []}))
     "none" -> offered exits NowhereYet
     n -> offered exits (InThis (fromMaybe 0 (read n)))
   Saved r -> case answered r f of
     Right n | m.exits -> away m {product = n}
-            | otherwise -> (m {saved = f}, [goTo (if m.product == 0 then stepOf n (Just AtCodes) else at ["catalogo", show n, "alta"])], Say "Guardado")
+            | otherwise -> (m {saved = f}, [goTo (if m.product == 0 then stepOf n (Just AtCodes) else at ["catalogo", show n, "alta"])], Toast (tell "Guardado"))
     Left f' -> (m {form = f'}, toWrong f', Quiet)
   Offered r -> case answered r f of
     Right () | m.exits -> away m
-             | otherwise -> (m {saved = f}, [goTo (at ["catalogo", show m.product, "alta"])], Say "Guardado")
+             | otherwise -> (m {saved = f}, [goTo (at ["catalogo", show m.product, "alta"])], Toast (tell "Guardado"))
     Left f' -> (m {form = f'}, toWrong f', Quiet)
   SavePlace -> (m {place = sent m.place}, [ask env.server portal.saveBranch (Branch {id = 0, name = m.place # "name", address = m.place # "address", city = m.place # "city", province = "", postal = "", person = "", country = env.seat.country, spot = "", phone = "", notes = "", active = True}) PlaceSaved], Quiet)
   PlaceSaved r -> case answered r m.place of
-    Right _ -> (m {place = blank}, [], Anew "Sucursal guardada")
+    Right _ -> (m {place = blank}, [], Anew (tell "Sucursal guardada"))
     Left f' -> (m {place = f'}, toWrong f', Quiet)
   InLots x | Just l <- m.lots, Got (Just p') <- m.this ->
     let (lots, cs, then') = Lots.update env p' x l
         cs' = map (fmap InLots) cs
         m' = m {lots = Just lots}
      in case then' of
-          Lots.Done' t | m.exits -> (m', cs' ++ [goTo (pageOf m)], Say t)
-                       | otherwise -> (m', cs' ++ [keep AtPublication], Say t)
-          Lots.Saying t -> (m', cs', Say t)
-          Lots.Renew t -> (m', cs' ++ [again], Say t)
+          Lots.Done' t | m.exits -> (m', cs' ++ [goTo (pageOf m)], Toast t)
+                       | otherwise -> (m', cs' ++ [keep AtPublication], Toast t)
+          Lots.Saying t -> (m', cs', Toast t)
+          Lots.Renew t -> (m', cs' ++ [again], Toast t)
           Lots.Stay -> (m' {exits = m.exits && lots.form.sending}, cs', Quiet)
   InPub x | Just p' <- m.pub ->
     let (pub, cs, news) = Publishing.update env x p'
@@ -144,11 +146,11 @@ update env msg m = case msg of
                                                  | otherwise -> (m', [keep AtImages], news)
           _ -> (m' {exits = m.exits && pub.terms.sending}, map (fmap InPub) cs, news)
   InLogo x -> let (logo, cs, news, _) = Photos.update env 0 0 x m.logo in (m {logo}, map (fmap InLogo) cs, news)
-  Later s | m.step == Just AtImages, s == AtSummary, Just p' <- m.pub, Photos.going p'.photos' -> (m {problem = "Esperá a que terminen de subir las fotos, o sacá las que faltan"}, [], Quiet)
+  Later s | m.step == Just AtImages, s == AtSummary, Just p' <- m.pub, Photos.going p'.photos' -> (m {problem = tell "Esperá a que terminen de subir las fotos, o sacá las que faltan"}, [], Quiet)
           | otherwise -> (m, [keep s], Quiet)
   Kept s r -> case answered r blank of
     Right () -> (m, [goTo (stepOf m.product (Just s))], Quiet)
-    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+    Left f' -> (m {problem = maybe "" (told . (.why)) f'.wrong}, [], Quiet)
   -- what the step has is saved, if it is all there; if it is not, one is asked before
   Exit -> case m.step of
     Just AtCodes | Just l <- m.lots, Lots.complete l -> update env (InLots Lots.Load') m {exits = True}
@@ -157,11 +159,11 @@ update env msg m = case msg of
   Sure b -> (m {sure = b, problem = ""}, [], Quiet)
   Finish -> (m {form = sent f, sure = False}, [ask env.server portal.finish m.product Finished'], Quiet)
   Finished' r -> case answered r f of
-    Right () -> (m, [goTo (pageOf m)], Say (case myPub m of
-      Just x | x.status == PubDraft -> "Listo: estamos revisando tu publicación"
-             | otherwise -> "Listo: el producto está activo y en su publicación"
-      Nothing -> "El producto está activo"))
-    Left f' -> (m {form = blank, problem = maybe "" (.why) f'.wrong}, [focus "problem"], Quiet)
+    Right () -> (m, [goTo (pageOf m)], Toast (case myPub m of
+      Just x | x.status == PubDraft -> tell "Listo: estamos revisando tu publicación"
+             | otherwise -> tell "Listo: el producto está activo y en su publicación"
+      Nothing -> tell "El producto está activo"))
+    Left f' -> (m {form = blank, problem = maybe "" (told . (.why)) f'.wrong}, [focus "problem"], Quiet)
   _ -> (m, [], Quiet)
   where
     f = m.form
@@ -217,64 +219,64 @@ quick x = kindOf x.product.offer == Discount && null x.lots && null x.loads && i
 -- What is seen ------------------------------------------------------------------
 
 view :: Env -> Model -> Html Msg
-view env m = screen "Crear producto" []
+view env m = screen (tell "Crear producto") []
   ([stages] ++ [div [role "alert", id_ "problem", tabindex (-1)] [notice "bad" [text m.problem] | m.problem /= ""]]
     ++ (if m.step == Nothing && m.product == 0 then atProduct Nothing else once' m.this Again (\case
-          Nothing -> [empty' "Ese producto no está." [goesAct ["catalogo"] "Ver el catálogo"]]
-          Just x | x.product.status /= Draft -> [empty' "El alta de este producto ya terminó." [goesMain ["catalogo", show m.product] ("Ver «" ++ x.product.name ++ "»")]]
-                 | otherwise -> p [class_ "lead"] [text (withOffer x.product.name (offerText x.product.currency x.product.offer))] : (case m.step of
+          Nothing -> [empty' (tell "Ese producto no está.") [goesAct ["catalogo"] (tell "Ver el catálogo")]]
+          Just x | x.product.status /= Draft -> [empty' (tell "El alta de este producto ya terminó.") [goesMain ["catalogo", show m.product] (telling "Ver «{name}»" [("name", As x.product.name)])]]
+                 | otherwise -> p [class_ "lead"] [text (withOffer x.product.name (told (offerText x.product.currency x.product.offer)))] : (case m.step of
                    Nothing   -> atProduct (Just x)
                    Just AtCodes -> atCodes x
                    Just AtPublication -> once' m.pubs Again (atPublication x)
-                   Just AtTerms -> thePub (Publishing.ItsTerms, "Guardar y seguir") ++ [div [class_ "row"] [act (Later AtImages) "Lo hago después", exit]]
+                   Just AtTerms -> thePub (Publishing.ItsTerms, tell "Guardar y seguir") ++ [div [class_ "row"] [act (Later AtImages) (tell "Lo hago después"), exit]]
                    Just AtImages -> atImages
                    Just AtSummary -> atSummary x))))
   where
     f = m.form
-    exit = act Exit "Guardar y salir"
+    exit = act Exit (tell "Guardar y salir")
     -- those of a publication that is out are not touched from here
     skips = case m.this of { Got (Just x) -> maybe True (not . (.joined)) x.product.publication; _ -> False }
     reached = case m.this of { Got (Just x) -> x.product.step; _ -> Nothing }
-    stages = ol [class_ "stages", aria "label" "Pasos"]
-      [li [aria "current" "step" | s == m.step] [if s /= m.step && (s == Nothing || s <= reached) && m.product /= 0 && not (s `elem` [Just AtTerms, Just AtImages] && skips) then link (stepOf m.product s) [] [text t] else span [] [text t]] | (s, t) <- (Nothing, "Producto") : [(Just c, creationName c) | c <- [minBound .. maxBound]]]
+    stages = ol [class_ "stages", aria "label" (tell "Pasos")]
+      [li [aria "current" "step" | s == m.step] [if s /= m.step && (s == Nothing || s <= reached) && m.product /= 0 && not (s `elem` [Just AtTerms, Just AtImages] && skips) then link (stepOf m.product s) [] [text (told t)] else span [] [text (told t)]] | (s, t) <- (Nothing, say "Producto") : [(Just c, creationName c) | c <- [minBound .. maxBound]]]
 
-    atProduct x = [form [onSubmit (Save False), novalidate True] (goodsFields env Wrote f x ++ [ending f "Guardar y seguir" [act (Save True) "Guardar y salir"]])]
+    atProduct x = [form [onSubmit (Save False), novalidate True] (goodsFields env Wrote f x ++ [ending f (tell "Guardar y seguir") [act (Save True) (tell "Guardar y salir")]])]
 
     atCodes x = case m.lots of
       Nothing -> []
       Just l | x.lots /= [] || x.loads /= [] ->
-                [ p [] [text (if x.lots == [] then "Estamos cargando tus códigos." else "Ya tiene " ++ plural (length x.lots) "lote" "lotes" ++ " de códigos. Los ves y los cambiás en la página del producto.")]
-                , div [class_ "row"] [main' (Later AtPublication) "Seguir", exit] ]
-             | Lots.usedAt l == "" -> [InLots <$> Lots.loadForm env x l "Cargar los códigos" [], div [class_ "row"] [act (Later AtPublication) "Lo hago después", exit]]
-             | otherwise -> [InLots <$> Lots.quickForm env noPlace l []] ++ [newPlace | noPlace, Lots.usedAt l == "InStore"] ++ [div [class_ "row"] [act (Later AtPublication) "Lo hago después", exit]]
+                [ p [] [text (if x.lots == [] then tell "Estamos cargando tus códigos." else telling "Ya tiene {n:1 lote|{n} lotes} de códigos. Los ves y los cambiás en la página del producto." [("n", Count (length x.lots))])]
+                , div [class_ "row"] [main' (Later AtPublication) (tell "Seguir"), exit] ]
+             | Lots.usedAt l == "" -> [InLots <$> Lots.loadForm env x l (tell "Cargar los códigos") [], div [class_ "row"] [act (Later AtPublication) (tell "Lo hago después"), exit]]
+             | otherwise -> [InLots <$> Lots.quickForm env noPlace l []] ++ [newPlace | noPlace, Lots.usedAt l == "InStore"] ++ [div [class_ "row"] [act (Later AtPublication) (tell "Lo hago después"), exit]]
     noPlace = not (any (.active) env.seat.branches)
     newPlace = section [class_ "seen"]
-      [ h2 [] [text "Tu sucursal"], p [class_ "hint"] [text "Para usarlo en tu local, necesitás al menos una sucursal activa. Cargala acá, y seguís con los códigos."]
-      , form [onSubmit SavePlace, novalidate True] [typed WrotePlace m.place "name" "Nombre" "Por ejemplo, Centro" [], typed WrotePlace m.place "address" "Dirección" "" [], typed WrotePlace m.place "city" "Ciudad" "" [], ending m.place "Guardar la sucursal" []] ]
+      [ h2 [] [text (tell "Tu sucursal")], p [class_ "hint"] [text (tell "Para usarlo en tu local, necesitás al menos una sucursal activa. Cargala acá, y seguís con los códigos.")]
+      , form [onSubmit SavePlace, novalidate True] [typed WrotePlace m.place "name" (tell "Nombre") (tell "Por ejemplo, Centro") [], typed WrotePlace m.place "address" (tell "Dirección") "" [], typed WrotePlace m.place "city" (tell "Ciudad") "" [], ending m.place (tell "Guardar la sucursal") []] ]
 
     atPublication x ps =
       let there = others' x.product ps
           firstDiscount = kindOf x.product.offer == Discount && null [() | y <- ps, y.kind == Discount, y.status /= PubClosed, not (own x.product y)]
        in [form [onSubmit (Save False), novalidate True]
-            ([picks Wrote f "choice" "¿Dónde se ofrece?" ([(show y.id, "En «" ++ y.name ++ "»", if y.status == PubDraft then "Es un borrador: lo mandás a revisar al final" else "Ya la tenés: el producto se suma al final") | y <- there]
-                 ++ [("new", "En una publicación nueva", "Escribís la ficha") | null there] ++ [("none", "Por ahora no lo publico", "Lo sumás después, desde su página")]) | not firstDiscount]
+            ([picks Wrote f "choice" (tell "¿Dónde se ofrece?") ([(show y.id, telling "En «{name}»" [("name", As y.name)], if y.status == PubDraft then tell "Es un borrador: lo mandás a revisar al final" else tell "Ya la tenés: el producto se suma al final") | y <- there]
+                 ++ [("new", tell "En una publicación nueva", tell "Escribís la ficha") | null there] ++ [("none", tell "Por ahora no lo publico", tell "Lo sumás después, desde su página")]) | not firstDiscount]
               ++ (if f # "choice" /= "new" then [] else
-                    [ typed Wrote f "name" "Nombre interno" "Opcional. Para reconocerla en tus listados: en el canal no se ve" []
-                    , area Wrote f "short" "Descripción corta" "Una o dos líneas, hasta 200 caracteres. El canal la usa para buscar" 2
-                    , area Wrote f "long" "Descripción larga" "El detalle. Con **negrita** y listas con -" 5
-                    , p [class_ "hint"] [text "Los textos los podés completar después."] ])
-              ++ [ending f "Guardar y seguir" [act (Save True) "Guardar y salir"]])]
+                    [ typed Wrote f "name" (tell "Nombre interno") (tell "Opcional. Para reconocerla en tus listados: en el canal no se ve") []
+                    , area Wrote f "short" (tell "Descripción corta") (tell "Una o dos líneas, hasta 200 caracteres. El canal la usa para buscar") 2
+                    , area Wrote f "long" (tell "Descripción larga") (tell "El detalle. Con **negrita** y listas con -") 5
+                    , p [class_ "hint"] [text (tell "Los textos los podés completar después.")] ])
+              ++ [ending f (tell "Guardar y seguir") [act (Save True) (tell "Guardar y salir")]])]
 
     thePub part = [maybe nothing (\p' -> InPub <$> Publishing.viewPart env (Just part) p') m.pub]
 
     atImages =
-      [section [class_ "seen"] [h2 [] [text "Tu logo"], p [] [text "Subilo para seguir: sin él no podemos aprobar tu cuenta. Un cuadrado, sin bordes vacíos."], InLogo <$> Photos.viewLogo True (may env EditMerchant) env.seat.name Nothing m.logo] | not env.seat.logo]
-        ++ [h2 [] [text "Imágenes"], p [] [text "Apaisadas (151:64), de al menos 1.200 píxeles de ancho. Te recomendamos cuatro, y sin texto, logos ni porcentajes encima. La primera es la portada."]]
+      [section [class_ "seen"] [h2 [] [text (tell "Tu logo")], p [] [text (tell "Subilo para seguir: sin él no podemos aprobar tu cuenta. Un cuadrado, sin bordes vacíos.")], InLogo <$> Photos.viewLogo True (may env EditMerchant) env.seat.name Nothing m.logo] | not env.seat.logo]
+        ++ [h2 [] [text (tell "Imágenes")], p [] [text (tell "Apaisadas (151:64), de al menos 1.200 píxeles de ancho. Te recomendamos cuatro, y sin texto, logos ni porcentajes encima. La primera es la portada.")]]
         ++ thePub (Publishing.ItsPhotos, "")
         ++ [ form [onSubmit (if on' f "clean" then Later AtSummary else Wrote "missing" "1"), novalidate True]
-               ([ticked Wrote f "clean" "Las imágenes no tienen texto, logos ni porcentajes" | hasPhotos]
-                 ++ [p [class_ "wrong", role "alert"] [text "Marcalo para seguir"] | on' f "missing", not (on' f "clean")]
-                 ++ [div [class_ "row"] ((if hasPhotos && env.seat.logo then [button [type_ "submit", class_ "main"] [text "Seguir"]] else [notNow "Seguir" (if env.seat.logo then "Subí al menos una imagen" else "Subí antes tu logo")]) ++ [act (Later AtSummary) "Lo hago después", exit])]) ]
+               ([ticked Wrote f "clean" (tell "Las imágenes no tienen texto, logos ni porcentajes") | hasPhotos]
+                 ++ [p [class_ "wrong", role "alert"] [text (tell "Marcalo para seguir")] | on' f "missing", not (on' f "clean")]
+                 ++ [div [class_ "row"] ((if hasPhotos && env.seat.logo then [button [type_ "submit", class_ "main"] [text (tell "Seguir")]] else [notNow (tell "Seguir") (if env.seat.logo then tell "Subí al menos una imagen" else tell "Subí antes tu logo")]) ++ [act (Later AtSummary) (tell "Lo hago después"), exit])]) ]
     hasPhotos = maybe False (\x -> x.photos /= []) (myPub m)
 
     atSummary x =
@@ -284,30 +286,30 @@ view env m = screen "Crear producto" []
           lacks = [l | Just y <- [mine], not out, l <- nub (y.stops ++ y.lacks), l.goes /= ["catalogo", show p'.id], (l.field, l.goes) /= ("", [])]
           onThe s = [l | l <- lacks, stepFor l == s]
           noBranch = any (\y -> y.terms.used /= Online) mine && null [b | b <- env.seat.branches, b.active, null p'.branches || b.id `elem` p'.branches]
-          line ok s t about = li [class_ (if ok then "done" else "")] [mark (if ok then "good" else "warn") (if ok then "Listo" else "Falta"), div [] ([strong [] [text t]] ++ [span [class_ "hint"] [text a] | a <- about]), if ok then nothing else link (stepOf p'.id s) [class_ "button"] [text "Completar"]]
-          whats = map (.what)
+          line ok s t about = li [class_ (if ok then "done" else "")] [mark (if ok then "good" else "warn") (if ok then tell "Listo" else tell "Falta"), div [] ([strong [] [text t]] ++ [span [class_ "hint"] [text a] | a <- about]), if ok then nothing else link (stepOf p'.id s) [class_ "button"] [text (tell "Completar")]]
+          whats = map (told . (.what))
           wait = env.seat.status /= Approved && (isJust mine && not out)
        in [ ul [class_ "steps summary"]
-              ([line (not noBranch) Nothing "Producto" (["El producto no tiene ninguna sucursal activa" | noBranch] ++ [withOffer p'.name (offerText p'.currency p'.offer) | not noBranch])
-               , line (x.lots /= [] || x.loads /= []) (Just AtCodes) "Códigos" [if x.lots /= [] || x.loads /= [] then plural (length x.lots) "lote" "lotes" else "Podés seguir sin códigos, pero así no se vende"]
-               , line (isJust mine && null (onThe AtPublication)) (Just AtPublication) "Publicación" (case mine of { Nothing -> ["Por ahora no lo publicás"]; Just y -> ("En «" ++ y.name ++ "»") : whats (onThe AtPublication) })]
+              ([line (not noBranch) Nothing (tell "Producto") ([(tell "El producto no tiene ninguna sucursal activa") | noBranch] ++ [withOffer p'.name (told (offerText p'.currency p'.offer)) | not noBranch])
+               , line (x.lots /= [] || x.loads /= []) (Just AtCodes) (tell "Códigos") [if x.lots /= [] || x.loads /= [] then telling "{n:1 lote|{n} lotes}" [("n", Count (length x.lots))] else tell "Podés seguir sin códigos, pero así no se vende"]
+               , line (isJust mine && null (onThe AtPublication)) (Just AtPublication) (tell "Publicación") (case mine of { Nothing -> [tell "Por ahora no lo publicás"]; Just y -> (telling "En «{name}»" [("name", As y.name)]) : whats (onThe AtPublication) })]
               ++ (if isNothing mine || out then [] else
-                    [line (maybe False (.termsOk) mine && null (onThe AtTerms)) (Just AtTerms) "Condiciones" (whats (onThe AtTerms)), line (hasPhotos && null (onThe AtImages)) (Just AtImages) "Imágenes" (whats (onThe AtImages))])) ]
-          ++ [notice "warn" [p [] [strong [] [text "Tu cuenta está en revisión. "], text "Lo guardamos como borrador, y cuando esté aprobada volvés acá y la mandás."], ul [] [li [] [text t] | Got h <- [m.home], (t, _) <- h.missing], goesAct ["perfil"] "Completar el perfil"] | wait]
+                    [line (maybe False (.termsOk) mine && null (onThe AtTerms)) (Just AtTerms) (tell "Condiciones") (whats (onThe AtTerms)), line (hasPhotos && null (onThe AtImages)) (Just AtImages) (tell "Imágenes") (whats (onThe AtImages))])) ]
+          ++ [notice "warn" [p [] [strong [] [text (tell "Tu cuenta está en revisión.")], text " ", text (tell "Lo guardamos como borrador, y cuando esté aprobada volvés acá y la mandás.")], ul [] [li [] [text (told t)] | Got h <- [m.home], (t, _) <- h.missing], goesAct ["perfil"] (tell "Completar el perfil")] | wait]
           ++ (if m.sure then
-                [notice "" [p [] [text "Activamos el producto, lo sumamos a la publicación y la mandamos a revisar, todo junto. Con el producto activo ya no se cambian su nombre, su valor ni su moneda."], div [class_ "row"] [main' Finish "Enviar", act (Sure False) "Cancelar"]]]
+                [notice "" [p [] [text (tell "Activamos el producto, lo sumamos a la publicación y la mandamos a revisar, todo junto. Con el producto activo ya no se cambian su nombre, su valor ni su moneda.")], div [class_ "row"] [main' Finish (tell "Enviar"), act (Sure False) (tell "Cancelar")]]]
               else
                 [div [class_ "row"] (
-                  (if wait then [link (pageOf m) [class_ "button main"] [text "Guardar borrador"]]
-                   else if noBranch then [notNow (label' mine out) "El producto no tiene ninguna sucursal activa"]
-                   else if isJust mine && not out && (lacks /= [] || not hasPhotos || not (maybe False (.termsOk) mine)) then [notNow (label' mine out) "Falta completar algo de arriba"]
+                  (if wait then [link (pageOf m) [class_ "button main"] [text (tell "Guardar borrador")]]
+                   else if noBranch then [notNow (label' mine out) (tell "El producto no tiene ninguna sucursal activa")]
+                   else if isJust mine && not out && (lacks /= [] || not hasPhotos || not (maybe False (.termsOk) mine)) then [notNow (label' mine out) (tell "Falta completar algo de arriba")]
                    else [button [type_ "button", class_ "main", disabled f.sending, onClick (if isJust mine && not out then Sure True else Finish)] [text (label' mine out)]])
-                  ++ [link (pageOf m) [class_ "button"] [text "Guardar y salir"] | not wait])])
+                  ++ [link (pageOf m) [class_ "button"] [text (tell "Guardar y salir")] | not wait])])
           ++ (if isJust mine && not out then thePub (Publishing.AsShown, "") else [])
     label' mine out = case mine of
-      Nothing -> "Activar el producto"
-      _ | out -> "Activar y sumar"
-        | otherwise -> "Enviar a revisión"
+      Nothing -> tell "Activar el producto"
+      _ | out -> tell "Activar y sumar"
+        | otherwise -> tell "Enviar a revisión"
 
 -- The step where something that a publication lacks is written.
 stepFor :: Lack -> Creation

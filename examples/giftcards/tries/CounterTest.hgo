@@ -145,7 +145,7 @@ theNumbersSayWhatBecameOfThem = onDatabase migrations $ \db -> do
   long <- look "day" SixMonths
   pure ((n.codes, n.soldHere, n.soldThere, n.usedOfSold, n.spentAll, n.begun, n.noPrice) === (7, 6, 1, 2, 1, 1, 1) .&&. n.redeemedOfSold === [("UYU", units 700)] .&&. n.worthHere === [("UYU", units 2500)]
     .&&. n.unredeemed === [("UYU", 4, units 1800)] .&&. n.unreported === [("UYU", 1, units 300)] .&&. (length n.series, day.by, length day.series, long.by) === (6, "day", 30, "week")
-    .&&. [(name, a, b) | (name, a, b, _) <- n.whoBought] === [("Canal de beneficios", 7, 7)])
+    .&&. [(es name, a, b) | (name, a, b, _) <- n.whoBought] === [("Canal de beneficios", 7, 7)])
 
 salesAreFiltered :: Property
 salesAreFiltered = onDatabase migrations $ \db -> do

@@ -10,15 +10,18 @@ import Data.Time (Time)
 import Domain
 import Lif.Clock
 import Lif.Mail
+import Lif.Words
 import Lif.Sql
 import Schema
+import Words
 
 -- Someone in a merchant: what they do there is with this.
 data Seat = Seat
   { user :: UsersId, name :: String, email :: String, member :: MembersId, role :: Role, merchant :: MerchantsId, store, country, currency, zone :: String
-  , mine :: [BranchesId], status :: MerchantStatus, medium :: String }
+  , mine :: [BranchesId], status :: MerchantStatus, medium :: String
+  , lang :: Lang } -- in which they read
 
-data Who = Who {user :: UsersId, name, email, lang :: String, staff, confirmed :: Bool, seat :: Maybe Seat}
+data Who = Who {user :: UsersId, name, email :: String, lang :: Lang, staff, confirmed :: Bool, seat :: Maybe Seat}
 
 -- What the program is told when it starts.
 -- What is told to people is signed by the brand, and support is where they write
@@ -37,38 +40,58 @@ maybeWhen zone = maybe "" (when_ zone)
 
 -- What was done and by whom, as the merchant reads it. Who it was is kept too, since what the
 -- platform does is signed by the brand.
-note :: Seat -> String -> Tx e ()
+note :: Seat -> Say -> Tx e ()
 note s = noted s.merchant (Just s.user) s.name
 
 -- What the program does by itself.
-noteAs :: MerchantsId -> String -> String -> Tx e ()
+noteAs :: MerchantsId -> String -> Say -> Tx e ()
 noteAs merchant = noted merchant Nothing
 
--- Nobody is UsersId 0.
-noted :: MerchantsId -> Maybe UsersId -> String -> String -> Tx e ()
+-- Nobody is UsersId 0. It is kept as a text and its values, since each one reads it in their language.
+noted :: MerchantsId -> Maybe UsersId -> String -> Say -> Tx e ()
 noted merchant user who what = do
   now <- moment
-  insert (History {id = fresh, merchantId = val merchant, who = val who, what = val what, at = val now, userId = val (if user == Just (UsersId 0) then Nothing else user)})
+  insert (History {id = fresh, merchantId = val merchant, who = val who, what = val (keep what), at = val now, userId = val (if user == Just (UsersId 0) then Nothing else user)})
 
-orWrong :: String -> Tx Wrong (Maybe a) -> Tx Wrong a
+orWrong :: Say -> Tx Wrong (Maybe a) -> Tx Wrong a
 orWrong why t = t >>= maybe (refuse (wrong why)) pure
 
-needs :: String -> String -> Bool -> Tx Wrong ()
+needs :: String -> Say -> Bool -> Tx Wrong ()
 needs field why ok = unless ok (refuse (Wrong {field, why}))
 
 -- A mail, of which the platform keeps what it says. One that lets in whoever has it,
 -- as a code or an invitation, is private: its staff does not read it.
-letter :: Maybe MerchantsId -> Bool -> Mail -> Tx e ()
-letter merchant private m = do
+letter :: Settings -> Maybe MerchantsId -> Bool -> Reader -> Say -> Say -> Tx e ()
+letter set merchant private to' subject' body' = do
   now <- moment
+  let m = Mail {to = to'.address, subject = inLang to'.lang subject', body = inLang to'.lang body' ++ "\n\n-- \n" ++ inLang to'.lang (doubts set)}
   insert (Letters {id = fresh, merchantId = val merchant, address = val m.to, subject = val m.subject, body = val m.body, private = val private, at = val now})
   mail m
 
+-- Who gets it, and in which language.
+data Reader = Reader {address :: String, lang :: Lang}
+
+-- A mail in several paragraphs, and what is in lines of its own.
+paragraphs, inLines :: [Say] -> Say
+paragraphs = Joined "\n\n"
+inLines = Joined "\n"
+
+-- As a mail has a table: a line for each.
+table :: [(Say, Say)] -> Say
+table rows = inLines [Joined "" [As "- ", k, As ": ", v] | (k, v) <- rows]
+
+-- The last of every mail.
+doubts :: Settings -> Say
+doubts set = saying "¿Dudas? Escribinos a {support}." [("support", As set.support)]
+
 -- To everyone of the platform.
-tellStaff :: String -> String -> Tx e ()
-tellStaff subject body = do
-  who <- select (do { u <- from users; where_ u.staff; pure (col u.email) })
-  forM_ who (\address -> letter Nothing False (Mail {to = address, subject, body}))
+tellStaff :: Settings -> Say -> Say -> Tx e ()
+tellStaff set subject body = do
+  who <- select (do { u <- from users; where_ u.staff; pure (reader u) })
+  forM_ who (\r -> letter set Nothing False r subject body)
+
+reader :: Users Expr -> Row Reader
+reader u = (\address lang -> Reader {address, lang = langNamed lang}) <$> col u.email <*> col u.lang
 
 -- The jobs of a queue that failed for the last time, by the number that each was given.
 failedJobs' :: String -> Tx e [Int]
@@ -77,20 +100,20 @@ failedJobs' name = do
   pure [n | [p] <- rows, Just n <- [read (S.drop 1 p)]]
 
 -- To everyone of a merchant whose role is one of these.
-tell :: MerchantsId -> [Role] -> String -> String -> Tx e ()
-tell merchant roles subject body = do
+tell :: Settings -> MerchantsId -> [Role] -> Say -> Say -> Tx e ()
+tell set merchant roles subject body = do
   who <- select $ do
     m <- from members
     u <- from users
     where_ (m.userId .== u.id .&& m.merchantId .== val merchant .&& isNull m.invitation .&& oneOf m.role (map show roles))
-    pure (col u.email)
-  forM_ who (\address -> letter (Just merchant) False (Mail {to = address, subject, body}))
+    pure (reader u)
+  forM_ who (\r -> letter set (Just merchant) False r subject body)
 
 saveFile :: Upload -> Tx Wrong FilesId
 saveFile u = do
-  needs "file" "El archivo es demasiado grande: hasta 8 MB" (S.length u.content <= 11200000)
+  needs "file" (say "El archivo es demasiado grande: hasta 8 MB") (S.length u.content <= 11200000)
   -- what it is, by how its bytes begin, and not by what who sends it says
-  needs "file" "El archivo no es lo que dice su nombre: abrilo, guardalo de nuevo y probá otra vez" (maybe False (`S.isPrefixOf` u.content) (lookup u.type_ beginnings))
+  needs "file" (say "El archivo no es lo que dice su nombre: abrilo, guardalo de nuevo y probá otra vez") (maybe False (`S.isPrefixOf` u.content) (lookup u.type_ beginnings))
   insertGet (Files {id = fresh, name = val u.name, type_ = val u.type_, content = val u.content}) (\f -> col f.id)
 
 -- In base64, as they travel.
@@ -134,8 +157,8 @@ offersIn :: MerchantsId -> Tx e [String]
 offersIn merchant = select (do { c <- from merchantCountries; where_ (c.merchantId .== val merchant); ascending c.country; pure (col c.country) })
 
 -- "Hora de Uruguay (UTC−3)", to say beside a date.
-hourOf :: String -> String -> Time -> String
-hourOf land zone now = "Hora de " ++ maybe zone (.name) (country land) ++ " (UTC" ++ offset ++ ")"
+hourOf :: String -> String -> Time -> Say
+hourOf land zone now = saying "Hora de {country} (UTC{offset})" [("country", maybe (As zone) (say . (.name)) (country land)), ("offset", As offset)]
   where
     offset = case S.splitOn ":" (formatIn zone "-07:00" now) of
       [h, m] -> (if S.isPrefixOf "-" h then "−" else "+") ++ show (fromMaybe 0 (read (S.drop 1 h) :: Maybe Int)) ++ (if m == "00" then "" else ":" ++ m)

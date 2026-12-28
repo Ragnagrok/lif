@@ -9,7 +9,9 @@ import Data.Maybe (isJust)
 import qualified Data.String as S
 import Domain
 import Lif.Money
+import Lif.Words
 import Look
+import Speech
 import Vef
 import Vef.Html hiding (start)
 import Vef.Http (Server)
@@ -118,7 +120,7 @@ update server msg m = case msg of
   Paying' n -> showing n "pay" (ask server staff.payTo n Whole')
   Whole' l -> (m {whole = l}, concat [[focus "reference", focus "rate"] | Got (Right _) <- [l]], Quiet)
   Pick -> (m {form = f {wrong = Nothing}}, [perform (Picked <$> chooseFile papers)], Quiet)
-  Picked (Left why) -> (m {form = f {wrong = Just (Wrong {field = "proof", why})}}, [], Quiet)
+  Picked (Left why) -> (m {form = f {wrong = Just (Wrong {field = "proof", why = As why})}}, [], Quiet)
   Picked (Right u) -> (m {proof = Just u}, [], Quiet)
   Load' -> to staff.loadBank (here, bankOf f m.proof)
   PickProof n -> (m {problem = ""}, [perform (PickedProof n <$> chooseFile papers)], Quiet)
@@ -133,17 +135,17 @@ update server msg m = case msg of
   Pay' n -> to staff.pay (Paying {id = n, reference = f # "reference", rate = money' (f # "rate"), proof = m.proof})
   Reject n -> to staff.rejectPayout (n, f # "why")
   Close' -> asking (ask server staff.closePeriods (f # "day") Closed')
-  Closed' l -> (m {busy = False, form = f {sending = False}, open = Nothing}, load server m, Say (case l of { Got [] -> "No había nada para cerrar"; Got xs -> "Se armaron " ++ S.intercalate ", " xs; Lost why -> why; Waiting -> "" }))
+  Closed' l -> (m {busy = False, form = f {sending = False}, open = Nothing}, load server m, Toast (case l of { Got [] -> tell "No había nada para cerrar"; Got xs -> telling "Se armaron {n:una liquidación|{n} liquidaciones}: {numbers}" [("n", Count (length xs)), ("numbers", As (S.intercalate ", " xs))]; Lost why -> why; Waiting -> "" }))
   Make -> asking (ask server staff.newClient (NewClient {name = f # "name", country = f # "country", kinds = [k | k <- [minBound .. maxBound], on' f (show k)], admin = f # "admin", email = f # "email"}) Made)
   Made r -> case answered r f of
-    Right n -> (m {busy = False}, [goTo (at ["plataforma", "comercios", show n])], Say "Creado: le mandamos la invitación")
+    Right n -> (m {busy = False}, [goTo (at ["plataforma", "comercios", show n])], Toast (tell "Creado: le mandamos la invitación"))
     Left f' -> (m {busy = False, form = f'}, toWrong f', Quiet)
   Invite' -> to staff.inviteAdmin (here, Member {id = 0, name = f # "name", email = f # "email", role = Admin, branches = [], waiting = True, you = False})
   Join' -> to staff.addColleague (f # "name", f # "email")
   Leave' n -> to staff.removeColleague n
   Did r -> case answered r f of
-    Right () -> (m {busy = False, open = Nothing, problem = "", form = blank, whole = Waiting, proof = Nothing}, load server m, Say "Hecho")
-    Left f' -> (m {busy = False, form = f', problem = maybe "" (.why) f'.wrong}, toWrong f', Quiet)
+    Right () -> (m {busy = False, open = Nothing, problem = "", form = blank, whole = Waiting, proof = Nothing}, load server m, Toast (tell "Hecho"))
+    Left f' -> (m {busy = False, form = f', problem = maybe "" (told . (.why)) f'.wrong}, toWrong f', Quiet)
   where
     f = m.form
     here = case m.which of { One n _ -> n; _ -> 0 }
@@ -164,7 +166,7 @@ opened m n what = m.open == Just (n, what)
 
 -- A form that is open for one thing, with a button that says what it does.
 doing :: Model -> Int -> String -> Msg -> String -> [Html Msg] -> [Html Msg]
-doing m n what done button' fields = [form [onSubmit done, novalidate True, class_ "change"] (fields ++ [ending m.form button' [act (Open Nothing []) "Cancelar"]]) | opened m n what]
+doing m n what done button' fields = [form [onSubmit done, novalidate True, class_ "change"] (fields ++ [ending m.form button' [act (Open Nothing []) (tell "Cancelar")]]) | opened m n what]
 
 because :: Model -> Int -> String -> String -> String -> Msg -> String -> [Html Msg]
 because m n what label' hint done button' = doing m n what done button' [area Wrote m.form "why" label' hint 2]
@@ -178,48 +180,48 @@ quick m msg t = button [type_ "button", class_ "plain", disabled m.busy, onClick
 
 pubMark :: Pub -> Html Msg
 pubMark x = case x.status of
-  PubDraft -> mark "" "Borrador"
-  InReview -> mark "warn" "Para revisar"
-  PubActive -> mark "good" "Activa"
-  PubPaused -> mark "" "Pausada"
-  PubClosed -> mark "" "De baja"
+  PubDraft -> mark "" (tell "Borrador")
+  InReview -> mark "warn" (tell "Para revisar")
+  PubActive -> mark "good" (tell "Activa")
+  PubPaused -> mark "" (tell "Pausada")
+  PubClosed -> mark "" (tell "De baja")
 
 payout :: Model -> Payout -> Html Msg
 payout m x = article [class_ "lot", keyed (show x.id)]
-  ([ header [] [h3 [] [text (x.merchant ++ ", STL-" ++ S.drop 4 (rdm x.number))], span [class_ "hint"] [text (x.period ++ ", " ++ (if x.kind == PaymentOrder then "orden de pago" else "con factura"))], mark (if x.status == Paid then "good" else if x.late then "bad" else "") said]
-   , facts ([("Neto", text (price x.currency x.net)), ("Se paga antes del", text (if x.payBy == "" then "Cuando llegue la factura" else dated x.payBy))] ++ [("Pagada", text (dated x.paidAt ++ ", " ++ x.reference)) | x.status == Paid] ++ concat [[("Se transfirió", text (price o.currency o.amount ++ ", a " ++ price x.currency o.rate ++ " cada " ++ o.currency))] | Just o <- [x.inAnother]] ++ [("Recibida", text x.received) | x.received /= ""] ++ [("Motivo", text x.note) | x.note /= ""]) ]
-    ++ [notice "warn" [strong [] [text "Avisó que algo no cuadra: "], text x.issue, div [class_ "row"] [quick m (Solve x.id) "Ya está resuelto"]] | x.issueOpen]
-    ++ [div [class_ "row"] ([a [href ("/archivos/" ++ show n), target "_blank"] [text "Ver la factura"] | Just n <- [x.invoice]] ++ [a [href ("/archivos/" ++ show n), target "_blank"] [text "Ver el comprobante"] | Just n <- [x.proof]] ++ [quick m (PickProof x.id) (if isJust x.proof then "Cambiar el comprobante" else "Adjuntar el comprobante") | x.status == Paid]) | isJust x.invoice || isJust x.proof || x.status == Paid]
-    ++ [div [class_ "row"] ([does' m (Accept' x.id) "Aprobar la factura" | x.status == Invoiced] ++ [main' (Paying' x.id) "Marcar como pagada" | x.status `elem` [Accepted, OnTheWay], not (opened m x.id "pay")] ++ [small' (Open (Just (x.id, "no")) [("why", "")]) "Anularla" | x.status `notElem` [Paid, Rejected]]) | x.status `notElem` [Paid, Rejected]]
+  ([ header [] [h3 [] [text (x.merchant ++ ", STL-" ++ S.drop 4 (rdm x.number))], span [class_ "hint"] [text (told x.period ++ ", " ++ (if x.kind == PaymentOrder then tell "orden de pago" else tell "con factura"))], mark (if x.status == Paid then "good" else if x.late then "bad" else "") said]
+   , facts ([(tell "Neto", text (priced x.currency x.net)), (tell "Se paga antes del", text (if x.payBy == "" then tell "Cuando llegue la factura" else dated x.payBy))] ++ [(tell "Pagada", text (dated x.paidAt ++ ", " ++ x.reference)) | x.status == Paid] ++ concat [[(tell "Se transfirió", text (telling "{sum}, a {rate} cada {currency}" [("sum", price o.currency o.amount), ("rate", price x.currency o.rate), ("currency", As o.currency)]))] | Just o <- [x.inAnother]] ++ [(tell "Recibida", text (told how)) | Just how <- [x.received]] ++ [(tell "Motivo", text x.note) | x.note /= ""]) ]
+    ++ [notice "warn" [strong [] [text (tell "Avisó que algo no cuadra:")], text (" " ++ x.issue), div [class_ "row"] [quick m (Solve x.id) (tell "Ya está resuelto")]] | x.issueOpen]
+    ++ [div [class_ "row"] ([a [href ("/archivos/" ++ show n), target "_blank"] [text (tell "Ver la factura")] | Just n <- [x.invoice]] ++ [a [href ("/archivos/" ++ show n), target "_blank"] [text (tell "Ver el comprobante")] | Just n <- [x.proof]] ++ [quick m (PickProof x.id) (if isJust x.proof then tell "Cambiar el comprobante" else tell "Adjuntar el comprobante") | x.status == Paid]) | isJust x.invoice || isJust x.proof || x.status == Paid]
+    ++ [div [class_ "row"] ([does' m (Accept' x.id) (tell "Aprobar la factura") | x.status == Invoiced] ++ [main' (Paying' x.id) (tell "Marcar como pagada") | x.status `elem` [Accepted, OnTheWay], not (opened m x.id "pay")] ++ [small' (Open (Just (x.id, "no")) [("why", "")]) (tell "Anularla") | x.status `notElem` [Paid, Rejected]]) | x.status `notElem` [Paid, Rejected]]
     ++ (if not (opened m x.id "pay") then [] else case m.whole of
-          Got (Right w) -> doing m x.id "pay" (Pay' x.id) "Confirmar el pago"
-            ([wholeOf w] ++ (if w.bank.currency == x.currency then [facts [("Hay que transferir", strong [] [text (price x.currency x.net)])]] else
-                [ typed Wrote m.form "rate" "Tipo de cambio" ("Cuántos " ++ x.currency ++ " son un " ++ w.bank.currency) [attribute "inputmode" "decimal"]
-                , facts [("Hay que transferir", strong [] [text (case money' (m.form # "rate") of { Just r | r > zero -> price w.bank.currency (exchanged r x.net); _ -> "Falta el tipo de cambio" })])] ])
-              ++ [typed Wrote m.form "reference" "Referencia de la transferencia" "" [], picking Pick m.form "proof" "Comprobante" "Opcional, en PDF, JPG, PNG o WebP: también se puede adjuntar después" m.proof])
-          Got (Left w) -> [notice "bad" [text w.why, div [class_ "row"] [goes ["plataforma", "comercios"] "Ir a los comercios", act (Open Nothing []) "Cerrar"]]]
+          Got (Right w) -> doing m x.id "pay" (Pay' x.id) (tell "Confirmar el pago")
+            ([wholeOf w] ++ (if w.bank.currency == x.currency then [facts [(tell "Hay que transferir", strong [] [text (priced x.currency x.net)])]] else
+                [ typed Wrote m.form "rate" (tell "Tipo de cambio") (telling "Cuántos {currency} son un {other}" [("currency", As x.currency), ("other", As w.bank.currency)]) [attribute "inputmode" "decimal"]
+                , facts [(tell "Hay que transferir", strong [] [text (case money' (m.form # "rate") of { Just r | r > zero -> priced w.bank.currency (exchanged r x.net); _ -> tell "Falta el tipo de cambio" })])] ])
+              ++ [typed Wrote m.form "reference" (tell "Referencia de la transferencia") "" [], picking Pick m.form "proof" (tell "Comprobante") (tell "Opcional, en PDF, JPG, PNG o WebP: también se puede adjuntar después") m.proof])
+          Got (Left w) -> [notice "bad" [text (told w.why), div [class_ "row"] [goes ["plataforma", "comercios"] (tell "Ir a los comercios"), act (Open Nothing []) (tell "Cerrar")]]]
           l -> once' l (Paying' x.id) (const []))
-    ++ because m x.id "no" "Motivo" "Lo lee el comercio. Lo que tenía entra en su próxima liquidación" (Reject x.id) "Anularla")
-  where said = case x.status of { Pending -> "Espera la factura"; Invoiced -> "Factura para aprobar"; Paid -> "Pagada"; Rejected -> "Anulada"; _ -> if x.late then "Vencida" else "Para pagar" }
+    ++ because m x.id "no" (tell "Motivo") (tell "Lo lee el comercio. Lo que tenía entra en su próxima liquidación") (Reject x.id) (tell "Anularla"))
+  where said = case x.status of { Pending -> tell "Espera la factura"; Invoiced -> tell "Factura para aprobar"; Paid -> tell "Pagada"; Rejected -> tell "Anulada"; _ -> if x.late then tell "Vencida" else tell "Para pagar" }
 
 -- Where money is sent: that it was looked at is kept.
 wholeOf :: WholeBank -> Html Msg
-wholeOf w = facts ([("Banco", text (w.bank.bank ++ ", " ++ maybe "otro país" (.name) (country w.bank.country))), ("Titular", span [] ([text (w.bank.holder ++ " ")] ++ [mark "warn" "No es la razón social" | w.bank.otherHolder])), ("Moneda", text w.bank.currency)]
-  ++ [(k, codeText v) | (k, v) <- w.details] ++ [("Constancia", maybe (text "No la adjuntó") (\n -> a [href ("/archivos/" ++ show n), target "_blank"] [text "Ver la constancia"]) w.proof)])
+wholeOf w = facts ([(tell "Banco", text (w.bank.bank ++ ", " ++ maybe (tell "otro país") (tell . (.name)) (country w.bank.country))), (tell "Titular", span [] ([text (w.bank.holder ++ " ")] ++ [mark "warn" (tell "No es la razón social") | w.bank.otherHolder])), (tell "Moneda", text w.bank.currency)]
+  ++ [(told k, codeText v) | (k, v) <- w.details] ++ [(tell "Constancia", maybe (text (tell "No la adjuntó")) (\n -> a [href ("/archivos/" ++ show n), target "_blank"] [text (tell "Ver la constancia")]) w.proof)])
 
 mails :: [Mailed] -> [Html Msg]
-mails ms = [details [class_ "letter", keyed (show i)] [summary [] [strong [] [text x.subject], span [class_ "hint"] [text (x.address ++ ", " ++ dated x.at)]], pre [class_ "terms"] [text x.body]] | (i, x) <- zip [0 :: Int ..] ms]
+mails ms = [details [class_ "letter", keyed (show i)] [summary [] [strong [] [text x.subject], span [class_ "hint"] [text (x.address ++ ", " ++ dated x.at)]], pre [class_ "terms"] [text (fromMaybe (tell "Lleva un código o un link que es sólo de quien lo recibe.") x.body)]] | (i, x) <- zip [0 :: Int ..] ms]
 
 -- A list that is looked for in, and by pages.
 searching :: Model -> String -> [(String, String)] -> Html Msg
 searching m label' os = form [onSubmit Seek, class_ "filters search", attribute "role" "search"]
-  ([typed Look m.search "text" label' "" [type_ "search"]] ++ [chosen Look m.search "which" "Ver" "" os | not (null os)] ++ [button [type_ "submit"] [text "Buscar"]])
+  ([typed Look m.search "text" label' "" [type_ "search"]] ++ [chosen Look m.search "which" (tell "Ver") "" os | not (null os)] ++ [button [type_ "submit"] [text (tell "Buscar")]])
 
 percent' :: Int -> String
-percent' n = show (quot n 100) ++ (case mod n 100 of { 0 -> ""; r -> "," ++ S.dropWhileEnd (== '0') (S.takeEnd 2 ("0" ++ show r)) })
+percent' = S.filter (\c -> c /= ' ' && c /= '%') . points
 
 -- "12,5" is 1250 hundredths, and what is no percentage is -1, which nobody takes.
-points :: String -> Int
-points t = case S.splitOn "." . amount . times 100 <$> money' t of
+hundredths :: String -> Int
+hundredths t = case S.splitOn "." . amount . times 100 <$> money' t of
   Just [n, "0000"] -> fromMaybe (-1) (read n)
   _ -> -1

@@ -3,7 +3,7 @@
 module Publications where
 
 import Access
-import Account (kindName)
+import Account (kindsWord, unnamed)
 import Api
 import Catalog
 import Control.Monad
@@ -16,7 +16,9 @@ import Domain
 import Lif.Clock
 
 import Lif.Sql
+import Lif.Words
 import Schema
+import Words
 import Terms
 
 itemsOf :: MerchantsId -> [ProductsId] -> Tx e [Item]
@@ -56,53 +58,52 @@ pubsOf s one = do
     photos <- select (do { x <- from Schema.photos; where_ (x.publicationId .== val p); ascending x.position; ascending x.id; pure ((\(PhotosId i) (FilesId file) width -> Photo {id = i, file, width}) <$> col x.id <*> col x.fileId <*> col x.width) })
     let use = cannotUse shop terms is
         here what field = Lack {what, field, goes = []}
-        texts = [here "Las condiciones de uso, sin revisar" "terms" | not termsOk]
-        lacks = [here "La descripción corta" "short" | S.strip short == ""] ++ [here "Al menos una foto" "photos" | null photos] ++ texts
+        texts = [here (say "Las condiciones de uso, sin revisar") "terms" | not termsOk]
+        lacks = [here (say "La descripción corta") "short" | S.strip short == ""] ++ [here (say "Al menos una foto") "photos" | null photos] ++ texts
     pure (Pub
       { id = n, name = if name == "" then named' s.store kind is else name, given = name, short, long, kind, currency, status, note = note', terms, termsOk, products = [PubProduct {id = i', name = i.name, offer = offerText i.currency i.offer, status = i.status} | i <- is, let ProductsId i' = i.id], photos
       , lacks, warns = use
-      , stops = [here "No tiene ningún producto" "products" | null is] ++ [Lack {what = "Tiene un producto en borrador: " ++ i.name, field = "products", goes = ["catalogo", show k]} | i <- is, i.status == Draft, let ProductsId k = i.id] ++ texts ++ use
-          ++ [Lack {what = "Tu cuenta todavía está en revisión", field = "", goes = []} | s.status /= Approved]
+      , stops = [here (say "No tiene ningún producto") "products" | null is] ++ [Lack {what = saying "Tiene un producto en borrador: {name}" [("name", As i.name)], field = "products", goes = ["catalogo", show k]} | i <- is, i.status == Draft, let ProductsId k = i.id] ++ texts ++ use
+          ++ [Lack {what = say "Tu cuenta todavía está en revisión", field = "", goes = []} | s.status /= Approved]
       , shownIn = landsText (landsOf is)
       , seen = case (status, seen, hidden) of
-          (_, _, _) | status `elem` [PubDraft, InReview, PubClosed] -> ""
-          (PubPaused, _, _) -> "Oculta: está pausada" ++ maybe "" (\t -> " desde el " ++ dated (dayAt s.zone t)) paused
-          (_, _, Just why) -> "Oculta: " ++ why
-          (_, Just _, _) | lacks /= [] -> "Oculta: le falta " ++ S.intercalate " y " (map (lower . (.what)) lacks)
-                         | not (null is) && all (null . (.lots)) is -> "Oculta: no tiene stock"
-          (_, Just t, _) -> "Visible desde el " ++ dated (dayAt s.zone t)
-          _ -> "En preparación en el canal"
+          (_, _, _) | status `elem` [PubDraft, InReview, PubClosed] -> As ""
+          (PubPaused, _, _) -> maybe (say "Oculta: está pausada") (\t -> saying "Oculta: está pausada desde el {day}" [("day", Dated (dayAt s.zone t))]) paused
+          (_, _, Just why) -> saying "Oculta: {why}" [("why", As why)]
+          (_, Just _, _) | lacks /= [] -> saying "Oculta: le falta {what}" [("what", allOf ([say "la descripción corta" | S.strip short == ""] ++ [say "al menos una foto" | null photos] ++ [say "las condiciones de uso, sin revisar" | not termsOk]))]
+                         | not (null is) && all (null . (.lots)) is -> say "Oculta: no tiene stock"
+          (_, Just t, _) -> saying "Visible desde el {day}" [("day", Dated (dayAt s.zone t))]
+          _ -> say "En preparación en el canal"
       , termsText = termsText shop terms is, web = shop.web, known = known shop is, located = any (any ((/= "") . (.spot)) . (.sites)) is, logo = (\(FilesId f) -> f) <$> logo })
-  where lower t = S.toLower (S.take 1 t) ++ S.drop 1 t
 
 -- With one product it is called as it is.
 named' :: String -> Kind -> [Item] -> String
 named' store kind = \case
   [i] -> i.name
-  _ -> store ++ " — " ++ S.toLower (kindName kind)
+  _ -> unnamed store kind
 
 mineIs :: Seat -> Int -> Tx Wrong Pub
 mineIs s n = pubsOf s (Just n) >>= \case
   p : _ -> pure p
-  [] -> refuse (wrong "Esa publicación no está")
+  [] -> refuse (wrong (say "Esa publicación no está"))
 
 savePub :: Seat -> SavePub -> Tx Wrong Int
 savePub s p = do
-  needs "short" "Hasta 200 caracteres" (S.length p.short <= 200)
-  needs "long" "Hasta 5.000 caracteres" (S.length p.long <= 5000)
+  needs "short" (say "Hasta 200 caracteres") (S.length p.short <= 200)
+  needs "long" (say "Hasta 5.000 caracteres") (S.length p.long <= 5000)
   is <- itemsOf s.merchant (map ProductsId (nub p.products))
-  needs "products" "Ese producto no está" (length is == length p.products)
+  needs "products" (say "Ese producto no está") (length is == length p.products)
   first <- case is of
     i : _ -> pure i
-    [] -> refuse (Wrong {field = "products", why = "Elegí al menos un producto"})
+    [] -> refuse (Wrong {field = "products", why = say "Elegí al menos un producto"})
   let kind = kindOf first.offer
-  needs "products" "Los productos de una publicación son del mismo tipo y la misma moneda" (all (\i -> kindOf i.offer == kind && i.currency == first.currency) is)
-  needs "products" "Los productos de una publicación piden todos los mismos datos" (all (\i -> i.asks == first.asks) is)
-  needs "products" "No comparten ningún país: armá una publicación para cada uno" (landsOf is /= Just [])
+  needs "products" (say "Los productos de una publicación son del mismo tipo y la misma moneda") (all (\i -> kindOf i.offer == kind && i.currency == first.currency) is)
+  needs "products" (say "Los productos de una publicación piden todos los mismos datos") (all (\i -> i.asks == first.asks) is)
+  needs "products" (say "No comparten ningún país: armá una publicación para cada uno") (landsOf is /= Just [])
   elsewhere <- select (do { x <- from publicationProducts; b <- from publications; where_ (x.publicationId .== b.id .&& oneOf x.productId (map (.id) is) .&& b.id ./= val (PublicationsId p.id)); pure (col x.productId) })
-  needs "products" "Uno de los productos ya está en otra publicación" (null elsewhere)
+  needs "products" (say "Uno de los productos ya está en otra publicación") (null elsewhere)
   other <- selectOne (do { b <- from publications; where_ (b.merchantId .== val s.merchant .&& b.kind .== tag kind .&& b.currency .== val first.currency .&& b.status ./= tag PubClosed .&& b.id ./= val (PublicationsId p.id)); pure (col b.name) })
-  forM_ other (\name -> refuse (Wrong {field = "products", why = "Ya tenés una publicación de " ++ S.toLower (kindName kind) ++ " en " ++ first.currency ++ (if name == "" then "" else ", «" ++ name ++ "»") ++ ": sumá el producto ahí"}))
+  forM_ other (\name -> refuse (Wrong {field = "products", why = let places = [("kinds", kindsWord kind), ("currency", As first.currency), ("name", As name)] in if name == "" then saying "Ya tenés una publicación de {kinds} en {currency}: sumá el producto ahí" places else saying "Ya tenés una publicación de {kinds} en {currency}, «{name}»: sumá el producto ahí" places}))
   shop <- shopFor s.merchant
   now <- moment
   let links to' = insertAll [PublicationProducts {publicationId = val to', productId = val i.id, position = val k} | (i, k) <- zip is [1 ..]]
@@ -113,23 +114,23 @@ savePub s p = do
        { id = fresh, merchantId = val s.merchant, name = val (S.strip p.name), short = val (S.strip p.short), long = val (S.strip p.long), kind = tag kind, currency = val first.currency, status = tag PubDraft, note = val ""
        , terms = val (toJson terms), termsOk = val False, seenAt = val Nothing, hidden = val Nothing, pausedAt = val Nothing, createdAt = val now }) (\x -> col x.id)
      links new
-     Access.note s "Creó una publicación"
+     Access.note s (say "Creó una publicación")
      pure n
     else do
       old <- mineIs s p.id
-      needs "" "Una publicación dada de baja no se cambia" (old.status /= PubClosed)
+      needs "" (say "Una publicación dada de baja no se cambia") (old.status /= PubClosed)
       let this = PublicationsId p.id
           added = [i | i <- is, let ProductsId k = i.id, k `notElem` map (.id) old.products]
-      needs "products" "Una publicación no cambia de tipo una vez que salió de borrador: para los de otro tipo, armá una nueva" (old.kind == kind || old.status == PubDraft && old.note == "")
-      needs "products" "Una publicación que está en el canal no cambia de moneda: para productos en otra moneda, armá una nueva" (old.currency == first.currency || old.status `notElem` [PubActive, PubPaused])
+      needs "products" (say "Una publicación no cambia de tipo una vez que salió de borrador: para los de otro tipo, armá una nueva") (old.kind == kind || old.status == PubDraft && old.note == "")
+      needs "products" (say "Una publicación que está en el canal no cambia de moneda: para productos en otra moneda, armá una nueva") (old.currency == first.currency || old.status `notElem` [PubActive, PubPaused])
       when (old.status `elem` [PubActive, PubPaused, InReview]) $ do
-        needs "products" "Activá antes los productos en borrador" (all ((/= Draft) . (.status)) added)
-        needs "products" "Uno de los productos no tiene ninguna sucursal activa" (old.terms.used == Online || all ((> 0) . (.working)) added)
+        needs "products" (say "Activá antes los productos en borrador") (all ((/= Draft) . (.status)) added)
+        needs "products" (say "Uno de los productos no tiene ninguna sucursal activa") (old.terms.used == Online || all ((> 0) . (.working)) added)
       _ <- update publications (\x -> [x.name .= val (S.strip p.name), x.short .= val (S.strip p.short), x.long .= val (S.strip p.long), x.kind .= tag kind, x.currency .= val first.currency]) (\x -> x.id .== val this)
       _ <- delete publicationProducts (\x -> x.publicationId .== val this)
       links this
       _ <- termsNow this
-      Access.note s "Cambió una publicación"
+      Access.note s (say "Cambió una publicación")
       pure p.id
 
 previewTerms :: Seat -> (Int, Terms) -> Tx Wrong Preview
@@ -143,7 +144,7 @@ previewTerms s (n, t) = do
 saveTerms :: Seat -> (Int, Terms) -> Tx Wrong ()
 saveTerms s (n, t0) = do
   old <- mineIs s n
-  needs "" "Una publicación dada de baja no se cambia" (old.status /= PubClosed)
+  needs "" (say "Una publicación dada de baja no se cambia") (old.status /= PubClosed)
   shop <- shopFor s.merchant
   let was = shopOf shop.web old.terms
       new = shopOf shop.web t0
@@ -153,7 +154,7 @@ saveTerms s (n, t0) = do
   forM_ (take 1 (cannotUse shop t is)) (\l -> refuse (Wrong {field = l.field, why = l.what}))
   _ <- update publications (\x -> [x.terms .= val (toJson t), x.termsOk .= val True]) (\x -> x.id .== val (PublicationsId n))
   _ <- termsNow (PublicationsId n)
-  Access.note s "Guardó las condiciones de uso de una publicación"
+  Access.note s (say "Guardó las condiciones de uso de una publicación")
 
 -- The version of the terms that is in force, which is kept if it is not the last
 -- one: they change by themselves when a lot or a branch does. A sale says its own.
@@ -181,13 +182,13 @@ onSale = select (do { b <- from publications; where_ (b.status .== tag PubActive
 addPhoto :: Seat -> (Int, Upload) -> Tx Wrong ()
 addPhoto s (n, u) = do
   p <- mineIs s n
-  needs "photo" "Subí un JPG, PNG o WebP" (image u)
-  needs "photo" "Hasta 10 fotos" (length p.photos < 10)
+  needs "photo" (say "Subí un JPG, PNG o WebP") (image u)
+  needs "photo" (say "Hasta 10 fotos") (length p.photos < 10)
   file <- saveFile u
   insert (Photos {id = fresh, publicationId = val (PublicationsId n), fileId = val file, width = val (widthOf u), position = val (length p.photos + 1)})
 
 ownPhoto :: Seat -> Int -> Tx Wrong PublicationsId
-ownPhoto s n = orWrong "Esa foto no está" (selectOne (do { x <- from Schema.photos; b <- from publications; where_ (x.id .== val (PhotosId n) .&& b.id .== x.publicationId .&& b.merchantId .== val s.merchant); pure (col b.id) }))
+ownPhoto s n = orWrong (say "Esa foto no está") (selectOne (do { x <- from Schema.photos; b <- from publications; where_ (x.id .== val (PhotosId n) .&& b.id .== x.publicationId .&& b.merchantId .== val s.merchant); pure (col b.id) }))
 
 movePhoto :: Seat -> (Int, Int) -> Tx Wrong ()
 movePhoto s (n, by) = do
@@ -205,20 +206,20 @@ setPub s (n, to') = do
   p <- mineIs s n
   now <- moment
   let this x = x.id .== val (PublicationsId n)
-      set changes what = update publications changes this >> Access.note s (what ++ " la publicación " ++ p.name)
+      set changes what = update publications changes this >> Access.note s (what [("name", As p.name)])
   case (p.status, to') of
     (PubDraft, InReview) -> case p.stops of
-       [] -> set (\x -> [x.status .= tag InReview, x.note .= val ""]) "Avisó que está lista"
+       [] -> set (\x -> [x.status .= tag InReview, x.note .= val ""]) (saying "Avisó que está lista la publicación {name}")
        l : _ -> refuse (wrong l.what)
-    (InReview, PubDraft) -> set (\x -> [x.status .= tag PubDraft]) "Volvió a borrador"
-    (PubActive, PubPaused) -> set (\x -> [x.status .= tag PubPaused, x.pausedAt .= val (Just now)]) "Pausó"
+    (InReview, PubDraft) -> set (\x -> [x.status .= tag PubDraft]) (saying "Volvió a borrador la publicación {name}")
+    (PubActive, PubPaused) -> set (\x -> [x.status .= tag PubPaused, x.pausedAt .= val (Just now)]) (saying "Pausó la publicación {name}")
     (PubPaused, PubActive) -> do
-       needs "" "Para reanudarla, tu cuenta tiene que estar aprobada" (s.status == Approved)
-       set (\x -> [x.status .= tag PubActive, x.pausedAt .= val Nothing]) "Reanudó"
+       needs "" (say "Para reanudarla, tu cuenta tiene que estar aprobada") (s.status == Approved)
+       set (\x -> [x.status .= tag PubActive, x.pausedAt .= val Nothing]) (saying "Reanudó la publicación {name}")
     (was, PubClosed) | was /= PubClosed -> do
        _ <- delete publicationProducts (\x -> x.publicationId .== val (PublicationsId n))
-       set (\x -> [x.status .= tag PubClosed]) "Dio de baja"
-    _ -> refuse (wrong "Esa publicación no puede pasar a ese estado")
+       set (\x -> [x.status .= tag PubClosed]) (saying "Dio de baja la publicación {name}")
+    _ -> refuse (wrong (say "Esa publicación no puede pasar a ese estado"))
 
 -- What a channel shows: what is active, whole, and has something to sell.
 benefits :: Tx e [Benefit]
@@ -230,7 +231,7 @@ benefits = do
     descending b.id
     pure ((,,,,) <$> col b.id <*> col m.id <*> col m.name <*> col m.zone <*> col m.logo)
   fmap concat $ forM found $ \(PublicationsId n, merchant, store, zone, logo) -> do
-    ps <- pubsOf (Seat {user = UsersId 0, name = "", email = "", member = MembersId 0, role = Viewer, merchant, store, country = "", currency = "", zone, mine = [], status = Approved, medium = ""}) (Just n)
+    ps <- pubsOf (Seat {user = UsersId 0, name = "", email = "", member = MembersId 0, role = Viewer, merchant, store, country = "", currency = "", zone, mine = [], status = Approved, medium = "", lang = Es}) (Just n)
     fmap concat $ forM ps $ \p -> do
       is <- itemsOf merchant (map (ProductsId . (.id)) p.products)
       offers <- forM [i | i <- is, i.status == Active, not (null i.lots)] $ \i -> do

@@ -15,6 +15,7 @@ import Domain
 import Lif.Clock
 import Lif.Money
 import Lif.Sql
+import Lif.Words
 import Periods (ofMonth)
 import Schema
 
@@ -120,7 +121,7 @@ numbers s asked' = do
     first <- sub (do { r <- from redemptions; where_ (r.codeId .== c.id); pure (earliest r.at) })
     pure ((,,,,,,,) <$> col x.at <*> tagged x.place <*> col x.currency <*> tagged c.status <*> col first <*> col c.amount <*> col c.balance <*> col c.expiresAt)
   branchNames' <- select (do { x <- from Schema.branches; where_ (x.merchantId .== val s.merchant); ascending x.id; pure ((,) <$> col x.id <*> col x.name) })
-  perBranch <- forM (map (\(i, name) -> (Just i, name)) branchNames' ++ [(Nothing, "Sin sucursal")]) $ \(i, name) -> do
+  perBranch <- forM (map (\(i, name) -> (Just i, As name)) branchNames' ++ [(Nothing, say "Sin sucursal")]) $ \(i, name) -> do
     rows <- select $ do
       r <- from redemptions
       c <- from Schema.codes
@@ -170,13 +171,13 @@ numbers s asked' = do
     , redemptions = redemptions', redemptionsBefore, reports = reports', reportsBefore, total = a.money, totalBefore = b.money, redeemed, redeemedBefore
     , redeemedOfSold = sums [(c, minus m r) | (_, _, c, _, _, Just m, Just r, _) <- here], worthHere = sums [(c, m) | (_, _, c, _, _, Just m, _, _) <- here]
     , series = map point (steps (place' span.since))
-    , whoBought = sortOn (\(_, n, _, _) -> negate n) [(if name == "web" then "Canal de beneficios" else name, sum [n | (w, _, n, _, _) <- who, w == name], sum [k | (w, _, _, k, _) <- who, w == name], sums [(c, m) | (w, c, _, _, m) <- who, w == name]) | name <- nub [w | (w, _, _, _, _) <- who]]
+    , whoBought = sortOn (\(_, n, _, _) -> negate n) [(if name == "web" then say "Canal de beneficios" else As name, sum [n | (w, _, n, _, _) <- who, w == name], sum [k | (w, _, _, k, _) <- who, w == name], sums [(c, m) | (w, c, _, _, m) <- who, w == name]) | name <- nub [w | (w, _, _, _, _) <- who]]
     , byBranch = [x | x@(_, n, k, _) <- perBranch, n + k > 0]
     , medianDays = days !! div (length days) 2, meanDays = if null days then Nothing else Just (div (sum days) (length days))
-    , speed = [(name, length [() | w <- waits, w >= low * 86400, w < high * 86400]) | (name, low, high) <- [("Menos de un día", 0, 1), ("De 1 a 7 días", 1, 7), ("De 7 a 30 días", 7, 30), ("De 30 a 90 días", 30, 90), ("90 días o más", 90, 100000)]]
+    , speed = [(name, length [() | w <- waits, w >= low * 86400, w < high * 86400]) | (name, low, high) <- [(say "Menos de un día", 0, 1), (say "De 1 a 7 días", 1, 7), (say "De 7 a 30 días", 7, 30), (say "De 30 a 90 días", 30, 90), (say "90 días o más", 90, 100000)]]
     , unredeemed = [(c, n, m) | (c, Here, n, _, m, _, _) <- open], soon = [(c, n, m) | (c, Here, _, _, _, n, m) <- open, n > 0], unreported = [(c, n, m) | (c, TheirSystem, n, _, m, _, _) <- open]
     , begun = sum [k | (_, Here, _, k, _, _, _) <- open], noPrice = fromMaybe 0 noPrice
-    , before = before.since ++ " a " ++ before.until })
+    , before = (before.since, before.until) })
   where
     sums xs = [(c, m) | c <- nub (map fst xs), let m = total' [n | (d, n) <- xs, d == c], not (isZero m)]
     total' = foldl plus zero

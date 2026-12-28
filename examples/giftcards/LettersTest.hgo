@@ -1,4 +1,4 @@
-module LettersTest (aPageSaysWhatItsTextSays, whatPeopleWriteIsNoHtml, theStaffReadsNoCodes) where
+module LettersTest (aPageSaysWhatItsTextSays, itIsInItsLanguage, whatPeopleWriteIsNoHtml, theStaffReadsNoCodes) where
 
 import Access
 import Api
@@ -11,15 +11,24 @@ import Lif.Test
 import Migrations
 import Staff (lettersOf)
 import Test.QuickCheck
+import Lif.Words
+import Words
 
 letterOf :: String -> String
-letterOf body = page trialSettings (Mail {to = "ana@example.com", subject = "Te pagamos $ 1.000", body})
+letterOf body = letterIn Es body
+
+letterIn :: Lang -> String -> String
+letterIn lang body = page trialSettings (Mail {to = "ana@example.com", subject = "Te pagamos $ 1.000", body = body ++ "\n\n-- \n" ++ inLang lang (doubts trialSettings)})
 
 aPageSaysWhatItsTextSays :: Property
 aPageSaysWhatItsTextSays = conjoin [counterexample w (S.isInfixOf w html) | w <- there] .&&. property (not (S.isInfixOf "- Neto" html))
   where
     html = letterOf "Es la STL-0007.\nLlega en dos días.\n\n- Neto: $ 1.000\n- Referencia: TRF: 9\n\nConfirmar que lo recibí: https://a.example/x?a=1&b=2\n¿Algo no cuadra?: https://a.example/y\n\n482913\n\nhttps://a.example"
     there = ["Es la STL-0007.<br>Llega en dos días.", ">Neto</td>", ">$ 1.000</td>", ">TRF: 9</td>", "href=\"https://a.example/x?a=1&amp;b=2\"", ">Confirmar que lo recibí</a>", ">¿Algo no cuadra?</a>", ">482913</p>", ">Abrir el portal</a>", "ayuda@example.com"]
+
+-- The page says which language it is, for who has it read aloud, and what it puts by itself is in it.
+itIsInItsLanguage :: Property
+itIsInItsLanguage = conjoin [counterexample (nameOf l) (S.isInfixOf ("<html lang=\"" ++ nameOf l ++ "\">") html && S.isInfixOf there html && S.isInfixOf ">ayuda@example.com</a>" html) | (l, there) <- [(Es, ">Abrir el portal<"), (Pt, ">Abrir o portal<"), (En, ">Open the portal<")], let html = letterIn l "https://a.example"]
 
 whatPeopleWriteIsNoHtml :: Property
 whatPeopleWriteIsNoHtml = property (not (S.isInfixOf "<script" html) && not (S.isInfixOf "<img" html) && S.isInfixOf "&lt;script&gt;" html)
@@ -28,10 +37,10 @@ whatPeopleWriteIsNoHtml = property (not (S.isInfixOf "<script" html) && not (S.i
 -- With mails that leave, what lets in whoever has it is not shown.
 theStaffReadsNoCodes :: Property
 theStaffReadsNoCodes = onDatabase migrations $ \db -> do
-  always db $ forM_ [(True, "482913"), (False, "un pago")] (\(private, body) -> letter Nothing private (Mail {to = "ana@example.com", subject = "x", body}))
+  always db $ forM_ [(True, "482913"), (False, "un pago")] (\(private, body) -> letter trialSettings Nothing private (Reader {address = "ana@example.com", lang = Es}) (As "x") (As body))
   hidden <- always db (sent trialSettings {sends = True})
   shown <- always db (sent trialSettings)
-  let said ms = [S.isInfixOf "482913" m.body | m <- ms.rows]
+  let said ms = [maybe False (S.isInfixOf "482913") m.body | m <- ms.rows]
   pure (said hidden === [False, False] .&&. said shown === [False, True])
 
 sent :: Settings -> Tx e (Listed Mailed)

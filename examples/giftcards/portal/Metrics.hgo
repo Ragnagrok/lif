@@ -8,7 +8,9 @@ import Data.Json (FromJson, ToJson)
 import qualified Data.String as S
 import Domain
 import Lif.Money
+import Lif.Words
 import Look
+import Speech
 import Vef
 import Vef.Html hiding (start)
 
@@ -38,79 +40,78 @@ update env msg m = case msg of
   Numbers' l -> (m {numbers = l}, [], Quiet)
 
 view :: Env -> Model -> Html Msg
-view env m = screen "Métricas" []
+view env m = screen (tell "Métricas") []
   (form [class_ "filters", onSubmit Again]
-    ([chosen Wrote f "last" "Período" "" [(show SixMonths, "Últimos 6 meses"), (show TwelveMonths, "Últimos 12 meses"), (show ThisMonth, "Este mes"), (show ThirtyDays, "Últimos 30 días"), ("", "Elegir las fechas")]]
-      ++ (if f # "last" == "" then [typed Wrote f "since" "Desde" "" [type_ "date"], typed Wrote f "until" "Hasta" "" [type_ "date"]] else [])
-      ++ [chosen Wrote f "by" "Agrupar" "" [("day", "Por día"), ("week", "Por semana"), ("month", "Por mes")]]
-      ++ [act Back "Volver a los últimos 6 meses" | f # "last" /= show SixMonths])
+    ([chosen Wrote f "last" (tell "Período") "" [(show SixMonths, tell "Últimos 6 meses"), (show TwelveMonths, tell "Últimos 12 meses"), (show ThisMonth, tell "Este mes"), (show ThirtyDays, tell "Últimos 30 días"), ("", tell "Elegir las fechas")]]
+      ++ (if f # "last" == "" then [typed Wrote f "since" (tell "Desde") "" [type_ "date"], typed Wrote f "until" (tell "Hasta") "" [type_ "date"]] else [])
+      ++ [chosen Wrote f "by" (tell "Agrupar") "" [("day", tell "Por día"), ("week", tell "Por semana"), ("month", tell "Por mes")]]
+      ++ [act Back (tell "Volver a los últimos 6 meses") | f # "last" /= show SixMonths])
     : once' m.numbers Again (cards env f))
   where f = m.form
 
 cards :: Env -> Form -> Numbers -> [Html Msg]
 cards env f n =
-  [p [class_ "hint"] [text ("Del " ++ dated n.since ++ " al " ++ dated n.until ++ ", hora de " ++ S.replace "_" " " (S.takeWhileEnd (/= '/') env.seat.zone) ++ ". La comparación es con " ++ before ++ ".")]]
-    ++ [notice "" [text "Por día se ven períodos de hasta 92 días: te lo mostramos por semana."] | f # "by" == "day", n.by /= "day"]
-    ++ (if n.codes == 0 && n.redemptions == 0 && n.reports == 0 then [empty' "Sin ventas en el período. Probá con un período más largo, por ejemplo los últimos 12 meses." []] else
-      [card "Ventas" ""
-        ([dl [class_ "stats"] ([stat "Ventas" (grouped n.sales) (trend n.sales n.salesBefore (grouped n.salesBefore)) ""] ++ (if null n.total then [stat "Total vendido" "$ 0" [] ""] else [stat ("Total vendido en " ++ c) (price c x) (cashTrend c x n.totalBefore) "Antes de la comisión" | (c, x) <- n.total]))]
-          ++ [notice "" [text ("De eso, " ++ sums n.noAgreement ++ " todavía no tienen comisión ni neto: se calculan cuando confirmemos tu acuerdo comercial.")] | not (null n.noAgreement)]
-          ++ [chosen Wrote f "show" "Ver en el gráfico" "" [("money", "Monto"), ("sales", "Ventas"), ("codes", "Códigos vendidos")]]
+  [p [class_ "hint"] [text (telling "Del {since} al {until}, hora de {place}. La comparación es con el período anterior, del {before} al {to}." [("since", Dated n.since), ("until", Dated n.until), ("place", As (S.replace "_" " " (S.takeWhileEnd (/= '/') env.seat.zone))), ("before", Dated (fst n.before)), ("to", Dated (snd n.before))])]]
+    ++ [notice "" [text (tell "Por día se ven períodos de hasta 92 días: te lo mostramos por semana.")] | f # "by" == "day", n.by /= "day"]
+    ++ (if n.codes == 0 && n.redemptions == 0 && n.reports == 0 then [empty' (tell "Sin ventas en el período. Probá con un período más largo, por ejemplo los últimos 12 meses.") []] else
+      [card (tell "Ventas") ""
+        ([dl [class_ "stats"] ([stat (tell "Ventas") (count n.sales) (trend n.sales n.salesBefore (count n.salesBefore)) ""] ++ (if null n.total then [stat (tell "Total vendido") (priced "" zero) [] ""] else [stat (telling "Total vendido en {currency}" [("currency", As c)]) (priced c x) (cashTrend c x n.totalBefore) (tell "Antes de la comisión") | (c, x) <- n.total]))]
+          ++ [notice "" [text (telling "De eso, {sum} todavía no tienen comisión ni neto: se calculan cuando confirmemos tu acuerdo comercial." [("sum", As (sums n.noAgreement))])] | not (null n.noAgreement)]
+          ++ [chosen Wrote f "show" (tell "Ver en el gráfico") "" [("money", tell "Monto"), ("sales", tell "Ventas"), ("codes", tell "Códigos vendidos")]]
           ++ (case f # "show" of
-                "sales" -> [columns "Ventas" by "" False [(q.label, [q.sales], plural q.sales "venta" "ventas") | q <- n.series] []]
+                "sales" -> [columns (tell "Ventas") by "" False [(q.label, [q.sales], telling "{n:1 venta|{n} ventas}" [("n", Count q.sales)]) | q <- n.series] []]
                 "codes" -> [codesSold]
-                _ -> [columns ("Monto vendido en " ++ c) by "" False [(q.label, [whole (of' q c)], price c (of' q c)) | q <- n.series] [] | (c, _) <- n.total])) | money]
-      ++ [ card "Clientes que te trajimos" "No sabemos quién recibe cada código, y una persona puede tener más de uno: por eso se cuentan códigos, no personas."
+                _ -> [columns (telling "Monto vendido en {currency}" [("currency", As c)]) by "" False [(q.label, [whole (of' q c)], priced c (of' q c)) | q <- n.series] [] | (c, _) <- n.total])) | money]
+      ++ [ card (tell "Clientes que te trajimos") (tell "No sabemos quién recibe cada código, y una persona puede tener más de uno: por eso se cuentan códigos, no personas.")
              ([ dl [class_ "stats"]
-                  ([stat "Códigos vendidos" (grouped n.codes) (trend n.codes n.codesBefore (grouped n.codesBefore)) "", stat "Empresas que compraron" (grouped n.buyers) (trend n.buyers n.buyersBefore (grouped n.buyersBefore)) ""]
-                    ++ [stat "Códigos ya usados" (grouped n.usedOfSold) [] here | n.soldHere > 0] ++ [stat "Códigos con uso informado" (grouped n.reportedOfSold) [] there | n.soldThere > 0]) ]
+                  ([stat (tell "Códigos vendidos") (count n.codes) (trend n.codes n.codesBefore (count n.codesBefore)) "", stat (tell "Empresas que compraron") (count n.buyers) (trend n.buyers n.buyersBefore (count n.buyersBefore)) ""]
+                    ++ [stat (tell "Códigos ya usados") (count n.usedOfSold) [] here | n.soldHere > 0] ++ [stat (tell "Códigos con uso informado") (count n.reportedOfSold) [] there | n.soldThere > 0]) ]
                ++ [codesSold | not money]
-               ++ (if null n.whoBought then [] else [h3 [] [text "Quién te compró"], grid (["Empresa o canal", "Ventas", "Códigos"] ++ ["Pagó" | money]) [(name, [text name, text (grouped k), text (grouped c)] ++ [text (sums ms) | money]) | (name, k, c, ms) <- n.whoBought]]))
-         , card "Canjes por sucursal" "Los que se hicieron en el período, sin importar cuándo se vendió el código."
-             ([chosen Wrote f "branch" "Sucursal" "" (("", "Todas las sucursales") : [(show b.id, b.name) | b <- env.seat.branches]) | not (null env.seat.branches)]
+               ++ (if null n.whoBought then [] else [h3 [] [text (tell "Quién te compró")], grid ([tell "Empresa o canal", tell "Ventas", tell "Códigos"] ++ [(tell "Pagó") | money]) [(told name, [text (told name), text (count k), text (count c)] ++ [text (sums ms) | money]) | (name, k, c, ms) <- n.whoBought]]))
+         , card (tell "Canjes por sucursal") (tell "Los que se hicieron en el período, sin importar cuándo se vendió el código.")
+             ([chosen Wrote f "branch" (tell "Sucursal") "" (("", tell "Todas las sucursales") : [(show b.id, b.name) | b <- env.seat.branches]) | not (null env.seat.branches)]
                ++ [ dl [class_ "stats"]
-                      ([stat "Canjes" (grouped n.redemptions) (trend n.redemptions n.redemptionsBefore (grouped n.redemptionsBefore)) here] ++ [stat ("Monto canjeado en " ++ c) (price c x) (cashTrend c x n.redeemedBefore) here | (c, x) <- n.redeemed, money]
-                        ++ [stat "Usos informados" (grouped n.reports) (trend n.reports n.reportsBefore (grouped n.reportsBefore)) there]) ]
-               ++ [grid (["Sucursal", "Canjes"] ++ ["Monto canjeado" | money] ++ ["Usos informados"]) [(name, [text name, text (grouped k)] ++ [text (if null ms then "" else sums ms) | money] ++ [text (grouped r)]) | (name, k, r, ms) <- n.byBranch] | f # "branch" == "", not (null n.byBranch)])
-         , card "Tasa y tiempo de canje" "Qué pasó hasta hoy con los códigos vendidos en el período. Lo más reciente siempre se ve más bajo: tuvo menos días para usarse."
+                      ([stat (tell "Canjes") (count n.redemptions) (trend n.redemptions n.redemptionsBefore (count n.redemptionsBefore)) here] ++ [stat (telling "Monto canjeado en {currency}" [("currency", As c)]) (priced c x) (cashTrend c x n.redeemedBefore) here | (c, x) <- n.redeemed, money]
+                        ++ [stat (tell "Usos informados") (count n.reports) (trend n.reports n.reportsBefore (count n.reportsBefore)) there]) ]
+               ++ [grid ([tell "Sucursal", tell "Canjes"] ++ [(tell "Monto canjeado") | money] ++ [tell "Usos informados"]) [(told name, [text (told name), text (count k)] ++ [text (if null ms then "" else sums ms) | money] ++ [text (count r)]) | (name, k, r, ms) <- n.byBranch] | f # "branch" == "", not (null n.byBranch)])
+         , card (tell "Tasa y tiempo de canje") (tell "Qué pasó hasta hoy con los códigos vendidos en el período. Lo más reciente siempre se ve más bajo: tuvo menos días para usarse.")
              ((if n.soldHere == 0 then [] else
                 [ dl [class_ "stats"]
-                    ([stat "Tasa de canje" (share n.usedOfSold n.soldHere) [] here]
-                      ++ [stat ("Canjeado de lo vendido en " ++ c) (share (whole x) (whole sold)) [span [class_ "hint"] [text (price c x)]] here | (c, x) <- n.redeemedOfSold, Just sold <- [lookup c n.worthHere], money]
-                      ++ [stat "Hasta el primer canje" (maybe "Sin canjes" days n.medianDays) [span [class_ "hint"] [text ("En promedio, " ++ days d)] | Just d <- [n.meanDays]] "La mitad tardó menos y la otra mitad, más"
-                         , stat "Usados del todo" (grouped n.spentAll) [] here, stat "Vencidos sin usar" (grouped n.overUnused) [] here ])
-                , columns "Tasa de canje" by " %" True [(q.label, [if q.here == 0 then 0 else quot (100 * q.used) q.here], if q.here == 0 then "Sin códigos vendidos" else share q.used q.here ++ ", " ++ grouped q.used ++ " de " ++ grouped q.here) | q <- n.series] []
-                , h3 [] [text "Cuánto tardan en usarse"], ranking [(t, k, plural k "código" "códigos") | (t, k) <- n.speed] ])
-               ++ [dl [class_ "stats"] [stat "Tasa de uso informado" ("Al menos " ++ share n.reportedOfSold n.soldThere) [] there] | n.soldThere > 0]) ])
-    ++ [ card "Plata sin canjear" "A hoy, sin importar el período: lo vendido que todavía no se usó."
-           ((if null n.unredeemed && null n.unreported then [empty' "No queda plata sin canjear." []] else
-              [dl [class_ "stats"] (concat [[stat ("Sin canjear, en " ++ c) (price c x) [] (plural k "código" "códigos")] ++ [stat ("Vence pronto, en " ++ c) (price c y) [] (plural j "código vence" "códigos vencen" ++ " en 30 días") | (c', j, y) <- n.soon, c' == c] | (c, k, x) <- n.unredeemed]
-                ++ [stat ("Sin uso informado, en " ++ c) (price c x) [] (plural k "código" "códigos" ++ ". No sabemos si ya se usaron") | (c, k, x) <- n.unreported])])
-             ++ [p [class_ "hint"] [text (plural n.begun "código ya tiene" "códigos ya tienen" ++ " un canje parcial.")] | n.begun > 0]
-             ++ [p [class_ "hint"] [text (plural n.noPrice "código vendido sin precio está" "códigos vendidos sin precio están" ++ " sin usar, como los descuentos: no suman plata.")] | n.noPrice > 0]) | money ]
+                    ([stat (tell "Tasa de canje") (share n.usedOfSold n.soldHere) [] here]
+                      ++ [stat (telling "Canjeado de lo vendido en {currency}" [("currency", As c)]) (share (whole x) (whole sold)) [span [class_ "hint"] [text (priced c x)]] here | (c, x) <- n.redeemedOfSold, Just sold <- [lookup c n.worthHere], money]
+                      ++ [stat (tell "Hasta el primer canje") (maybe (tell "Sin canjes") days n.medianDays) [span [class_ "hint"] [text (telling "En promedio, {days}" [("days", As (days d))])] | Just d <- [n.meanDays]] (tell "La mitad tardó menos y la otra mitad, más")
+                         , stat (tell "Usados del todo") (count n.spentAll) [] here, stat (tell "Vencidos sin usar") (count n.overUnused) [] here ])
+                , columns (tell "Tasa de canje") by " %" True [(q.label, [if q.here == 0 then 0 else quot (100 * q.used) q.here], if q.here == 0 then tell "Sin códigos vendidos" else telling "{share}, {n} de {total}" [("share", As (share q.used q.here)), ("n", Count q.used), ("total", Count q.here)]) | q <- n.series] []
+                , h3 [] [text (tell "Cuánto tardan en usarse")], ranking [(told t, k, telling "{n:1 código|{n} códigos}" [("n", Count k)]) | (t, k) <- n.speed] ])
+               ++ [dl [class_ "stats"] [stat (tell "Tasa de uso informado") (telling "Al menos {share}" [("share", As (share n.reportedOfSold n.soldThere))]) [] there] | n.soldThere > 0]) ])
+    ++ [ card (tell "Plata sin canjear") (tell "A hoy, sin importar el período: lo vendido que todavía no se usó.")
+           ((if null n.unredeemed && null n.unreported then [empty' (tell "No queda plata sin canjear.") []] else
+              [dl [class_ "stats"] (concat [[stat (telling "Sin canjear, en {currency}" [("currency", As c)]) (priced c x) [] (telling "{n:1 código|{n} códigos}" [("n", Count k)])] ++ [stat (telling "Vence pronto, en {currency}" [("currency", As c)]) (priced c y) [] (telling "{n:1 código vence|{n} códigos vencen} en 30 días" [("n", Count j)]) | (c', j, y) <- n.soon, c' == c] | (c, k, x) <- n.unredeemed]
+                ++ [stat (telling "Sin uso informado, en {currency}" [("currency", As c)]) (priced c x) [] (telling "{n:1 código. No sabemos si ya se usó|{n} códigos. No sabemos si ya se usaron}" [("n", Count k)]) | (c, k, x) <- n.unreported])])
+             ++ [p [class_ "hint"] [text (telling "{n:1 código ya tiene|{n} códigos ya tienen} un canje parcial." [("n", Count n.begun)])] | n.begun > 0]
+             ++ [p [class_ "hint"] [text (telling "{n:1 código vendido sin precio está|{n} códigos vendidos sin precio están} sin usar, como los descuentos: no suman plata." [("n", Count n.noPrice)])] | n.noPrice > 0]) | money ]
   where
     by = n.by
     money = env.seat.money
-    here = "En el portal"
-    there = "En tu sistema, sólo lo informado"
-    before = case S.splitOn " a " n.before of { [a, b] -> "el período anterior, del " ++ dated a ++ " al " ++ dated b; _ -> n.before }
-    codesSold = columns "Códigos vendidos" by "" False [(q.label, [q.codes], plural q.codes "código" "códigos") | q <- n.series] []
-    days d = if d == 0 then "Menos de un día" else plural d "día" "días"
+    here = tell "En el portal"
+    there = tell "En tu sistema, sólo lo informado"
+    codesSold = columns (tell "Códigos vendidos") by "" False [(q.label, [q.codes], telling "{n:1 código|{n} códigos}" [("n", Count q.codes)]) | q <- n.series] []
+    days d = if d == 0 then tell "Menos de un día" else telling "{n:1 día|{n} días}" [("n", Count d)]
     card title' about body = section [class_ "card"] (h2 [] [text title'] : [p [class_ "hint"] [text about] | about /= ""] ++ body)
     stat t v trend' about = div [class_ "stat"] [dt [] [text t], dd [] ([strong [] [text v]] ++ trend' ++ [span [class_ "hint"] [text about] | about /= ""])]
     of' q c = fromMaybe zero (lookup c q.amounts)
-    cashTrend c x olds = let was = fromMaybe zero (lookup c olds) in trend (whole x) (whole was) (price c was)
+    cashTrend c x olds = let was = fromMaybe zero (lookup c olds) in trend (whole x) (whole was) (priced c was)
 
 -- Against the period before: how much it changed, and what it was.
 trend :: Int -> Int -> String -> [Html msg]
 trend now was said
-  | was <= 0 = [span [class_ "hint"] [text "Sin comparación"]]
-  | now == was = [span [class_ "hint"] [text "Igual que antes"]]
-  | otherwise = [span [class_ (if d < 0 then "down" else "up")] [text ((if d < 0 then "▼ " else "▲ ") ++ (if d > 999 then "más de 10 veces" else show (abs d) ++ " %"))], span [class_ "hint"] [text ("Antes, " ++ said)]]
+  | was <= 0 = [span [class_ "hint"] [text (tell "Sin comparación")]]
+  | now == was = [span [class_ "hint"] [text (tell "Igual que antes")]]
+  | otherwise = [span [class_ (if d < 0 then "down" else "up")] [text ((if d < 0 then "▼ " else "▲ ") ++ (if d > 999 then tell "más de 10 veces" else show (abs d) ++ " %"))], span [class_ "hint"] [text (telling "Antes, {value}" [("value", As said)])]]
   where d = quot ((now - was) * 100) was
 
 share :: Int -> Int -> String
-share k n = (if n == 0 then "0" else if k > 0 && 100 * k < n then "menos de 1" else show (quot (100 * k) n)) ++ " %"
+share k n = if k > 0 && 100 * k < n then tell "menos de 1 %" else (if n == 0 then "0" else show (quot (100 * k) n)) ++ " %"
 
 -- Without the cents, for what is drawn and compared.
 whole :: Money -> Int
@@ -122,19 +123,19 @@ columns :: String -> String -> String -> Bool -> [(String, [Int], String)] -> [S
 columns t by unit lighter qs names = figure [class_ "chart"]
   ([ figcaption [] ([h3 [] [text t]] ++ [ul [class_ "legend"] [li [class_ ("series-" ++ show i)] [text x] | (i, x) <- zip [1 :: Int ..] names] | not (null names)])
    , div [class_ "plot"]
-       [ div [class_ "axis", aria "hidden" "true"] [span [] [text (grouped top ++ unit)], span [] [text "0"]]
+       [ div [class_ "axis", aria "hidden" "true"] [span [] [text (count top ++ unit)], span [] [text "0"]]
        , ul [class_ "columns"] [li [tabindex 0, class_ (if lighter && k == length qs - 1 then "lighter" else ""), aria "label" (named label' ++ ": " ++ about)]
            [ div [class_ "column"] [div [class_ ("fill series-" ++ show i), style "height" (tenths (quot (v * 1000) top))] [] | (i, v) <- zip [1 :: Int ..] vs]
            , span [class_ "tip", aria "hidden" "true"] [strong [] [text (named label')], text about]
            , span [class_ "tick-label", aria "hidden" "true"] [text (if mod k every == 0 then short label' else "")] ] | (k, (label', vs, about)) <- zip [0 ..] qs] ]
-   , details [] [summary [] [text "Ver como tabla"], grid ["Período", t] [(label', [text (named label'), text about]) | (label', _, about) <- qs]] ])
+   , details [] [summary [] [text (tell "Ver como tabla")], grid [tell "Período", t] [(label', [text (named label'), text about]) | (label', _, about) <- qs]] ])
   where
     top = if unit == " %" then 100 else nice (foldl max 1 [v | (_, vs, _) <- qs, v <- vs])
     every = max 1 (quot (length qs + 11) 12)
     tenths h = show (quot (max 0 h) 10) ++ "." ++ show (mod (max 0 h) 10) ++ "%"
-    month l = fromMaybe "" (lookup (S.take 2 (S.drop 5 l)) (zip ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"] ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]))
-    short l = if by == "month" then month l else S.drop 8 l ++ "/" ++ S.take 2 (S.drop 5 l)
-    named l = case by of { "month" -> month l ++ " " ++ S.take 4 l; "week" -> "Semana del " ++ dated l; _ -> dated l }
+    month l = fromMaybe "" (lookup (S.take 2 (S.drop 5 l)) (zip ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"] (words (tell "ene feb mar abr may jun jul ago sep oct nov dic"))))
+    short l = if by == "month" then month l else S.take 5 (dated l)
+    named l = case by of { "month" -> month l ++ " " ++ S.take 4 l; "week" -> telling "Semana del {day}" [("day", Dated l)]; _ -> dated l }
 
 -- The first round number that is not under it.
 nice :: Int -> Int

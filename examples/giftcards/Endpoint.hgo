@@ -11,6 +11,7 @@ import Data.Time (Time, parse)
 import Domain (May)
 import Lif.Clock (startOf)
 import Lif.Money
+import Lif.Words
 import qualified Network.HTTP
 import Network.HTTP.Server (Request, header, pathValue, queryParam)
 import Words
@@ -26,7 +27,7 @@ data Field = Field {place :: Place, name, like, about :: String, must :: Bool, s
 data Sent = Sent {body :: [(String, Json)], request :: Request}
 
 -- Some fields, and what they are when they are read. What is wrong is said of all at once.
-data Takes a = Takes {fields :: [Field], taken :: Sent -> Either [(String, Said)] a}
+data Takes a = Takes {fields :: [Field], taken :: Sent -> Either [(String, Say)] a}
 
 instance Functor Takes where
   fmap f t = Takes {fields = t.fields, taken = fmap f . t.taken}
@@ -40,7 +41,7 @@ instance Applicative Takes where
     (Right g, Right x) -> Right (g x)}
 
 -- How a value is written, for who reads the reference, and how it is read.
-data Reads a = Reads {like :: String, reads :: Json -> Either Said a}
+data Reads a = Reads {like :: String, reads :: Json -> Either Say a}
 
 -- One that may be left out, with one of its values, as null is.
 may :: Place -> String -> Reads a -> Json -> String -> Takes (Maybe a)
@@ -81,16 +82,16 @@ sentAs place name s = case place of
   InHeader -> maybe JNull JString (header name s.request)
   InQuery -> maybe JNull (\t -> if t == "" then JNull else JString t) (queryParam name s.request)
 
-required :: Said
-required = Said "Es obligatorio." "It is required." "É obrigatório."
+required :: Say
+required = say "Es obligatorio."
 
 -- Values --------------------------------------------------------------
 
 written :: Int -> Reads String
 written n = Reads {like = "texto, hasta " ++ show n, reads = \case
   JString t | S.length t <= n -> Right t
-            | otherwise -> Left (Said ("Hasta " ++ show n ++ " caracteres.") ("Up to " ++ show n ++ " characters.") ("Até " ++ show n ++ " caracteres."))
-  _ -> Left (Said "Tiene que ser un texto." "It has to be text." "Tem que ser um texto.")}
+            | otherwise -> Left (saying "Hasta {n} caracteres." [("n", Count n)])
+  _ -> Left (say "Tiene que ser un texto.")}
 
 -- A text that has something in it.
 filled :: Int -> Reads String
@@ -100,7 +101,7 @@ filled n = let r = written n in r {reads = \x -> r.reads x >>= \t -> if S.strip 
 whole :: Int -> Int -> Reads Int
 whole low high = Reads {like = "número entero", reads = \x -> case number x of
   Just n | n >= low, n <= high -> Right n
-  _ -> Left (Said ("Un número entero de " ++ show low ++ " a " ++ show high ++ ".") ("A whole number from " ++ show low ++ " to " ++ show high ++ ".") ("Um número inteiro de " ++ show low ++ " a " ++ show high ++ "."))}
+  _ -> Left (saying "Un número entero de {low} a {high}." [("low", Count low), ("high", Count high)])}
   where
     number = \case
       JString t -> read t
@@ -111,12 +112,12 @@ flag = Reads {like = "true o false", reads = \case
   JBool b -> Right b
   JString "true" -> Right True
   JString "false" -> Right False
-  _ -> Left (Said "Tiene que ser true o false." "It has to be true or false." "Tem que ser true ou false.")}
+  _ -> Left (say "Tiene que ser true o false.")}
 
 amount :: Reads Money
 amount = Reads {like = "importe, como \"1500.50\"", reads = \x -> case exact x of
   Just m -> Right m
-  Nothing -> Left (Said "Mayor que 0 y con hasta 2 decimales." "More than 0, with up to 2 decimals." "Maior que 0 e com até 2 decimais.")}
+  Nothing -> Left (say "Mayor que 0 y con hasta 2 decimales.")}
   where
     exact = \case
       JString t -> cents t
@@ -131,23 +132,23 @@ idOf prefix n = prefix ++ "_" ++ show n
 ref :: String -> Reads Int
 ref prefix = Reads {like = "id, " ++ prefix ++ "_…", reads = \case
   JString t | S.length t <= 30, Just n <- S.stripPrefix (prefix ++ "_") t >>= read -> Right n
-            | S.length t > 30 -> Left (Said "Hasta 30 caracteres." "Up to 30 characters." "Até 30 caracteres.")
-  _ -> Left (Said ("No es un id: empieza con " ++ prefix ++ "_.") ("It is no id: they begin with " ++ prefix ++ "_.") ("Não é um id: começa com " ++ prefix ++ "_."))}
+            | S.length t > 30 -> Left (saying "Hasta {n} caracteres." [("n", Count 30)])
+  _ -> Left (saying "No es un id: empieza con {prefix}_." [("prefix", As prefix)])}
 
 choice :: [(String, a)] -> Reads a
 choice names = Reads {like = S.intercalate ", " (map fst names), reads = \case
   JString t | Just a <- lookup t names -> Right a
-  _ -> let all' = S.intercalate ", " (map fst names) in Left (Said ("Tiene que ser uno de: " ++ all' ++ ".") ("It has to be one of: " ++ all' ++ ".") ("Tem que ser um de: " ++ all' ++ "."))}
+  _ -> Left (saying "Tiene que ser uno de: {names}." [("names", As (S.intercalate ", " (map fst names)))])}
 
 many :: Int -> Reads a -> Reads [a]
 many most one = Reads {like = "lista de " ++ one.like, reads = \case
   JArray xs | length xs <= most -> traverse one.reads xs
-  _ -> Left (Said ("Una lista, de hasta " ++ show most ++ ".") ("A list, of up to " ++ show most ++ ".") ("Uma lista, de até " ++ show most ++ "."))}
+  _ -> Left (saying "Una lista, de hasta {n}." [("n", Count most)])}
 
 day :: Reads String
 day = Reads {like = "día, como 2026-11-05", reads = \case
   JString t | Just _ <- startOf "UTC" t -> Right t
-  _ -> Left (Said "Un día, como 2026-11-05." "A day, as 2026-11-05." "Um dia, como 2026-11-05.")}
+  _ -> Left (say "Un día, como 2026-11-05.")}
 
 data Instant = OnDay String | At Time
 
@@ -156,22 +157,22 @@ instant :: Reads Instant
 instant = Reads {like = "día, como 2026-11-05, o instante ISO 8601", reads = \case
   JString t | Just _ <- startOf "UTC" t -> Right (OnDay t)
             | Right at <- parse "2006-01-02T15:04:05Z07:00" (S.replace " " "+" t) -> Right (At at)
-  _ -> Left (Said "Un día, como 2026-11-05, o un instante ISO 8601." "A day, as 2026-11-05, or an ISO 8601 instant." "Um dia, como 2026-11-05, ou um instante ISO 8601.")}
+  _ -> Left (say "Un día, como 2026-11-05, o un instante ISO 8601.")}
 
 -- What a till wants to keep, as it is.
 anObject :: Int -> Reads Json
 anObject most = Reads {like = "objeto, de hasta " ++ show (quot most 1024) ++ " KB", reads = \case
   x@(JObject _) | S.length (encode x) <= most -> Right x
-  _ -> Left (Said ("Un objeto, de hasta " ++ show (quot most 1024) ++ " KB.") ("An object, of up to " ++ show (quot most 1024) ++ " KB.") ("Um objeto, de até " ++ show (quot most 1024) ++ " KB."))}
+  _ -> Left (saying "Un objeto, de hasta {n} KB." [("n", Count (quot most 1024))])}
 
 -- An object with fields of its own, that are read as those of the body.
 inside :: Takes a -> Reads a
 inside t = Reads {like = "objeto: " ++ S.intercalate ", " (map (.name) t.fields), reads = \case
   JObject body -> case t.taken (Sent {body, request = Network.HTTP.request "GET" "/"}) of
     Right a -> Right a
-    Left ((f, Said es en pt) : _) -> Left (Said (f ++ ": " ++ es) (f ++ ": " ++ en) (f ++ ": " ++ pt))
+    Left ((f, why) : _) -> Left (Joined ": " [As f, why])
     Left [] -> Left required
-  _ -> Left (Said "Tiene que ser un objeto." "It has to be an object." "Tem que ser um objeto.")}
+  _ -> Left (say "Tiene que ser un objeto.")}
 
 -- What it does ---------------------------------------------------------
 
@@ -184,8 +185,8 @@ scopeName s = if s == Reading then "read" else "write"
 -- Why it was not done.
 data Failure
   = Refused Refusal -- a code that is not redeemed
-  | Invalid [(String, Said)]
-  | Against Wrong -- a rule of the business, which is written in Spanish
+  | Invalid [(String, Say)]
+  | Against Wrong -- a rule of the business
   | Missing
 
 data Reply
@@ -208,17 +209,13 @@ endpoint pattern title scope role takes sample about go = Endpoint
       Left wrongs -> pure (Left (Invalid wrongs))
       Right a -> go s a }
 
-bodyOf :: Request -> Either [(String, Said)] [(String, Json)]
+bodyOf :: Request -> Either [(String, Say)] [(String, Json)]
 bodyOf r = if S.strip r.body == "" then Right [] else case decode r.body of
   Right (JObject xs) -> Right xs
-  _ -> Left [("body", Said "Tiene que ser un objeto JSON." "It has to be a JSON object." "Tem que ser um objeto JSON.")]
-
--- For what is said in the answer itself.
-inLanguage :: Takes Lang
-inLanguage = Takes {fields = [], taken = \s -> Right (languageOf s.request)}
+  _ -> Left [("body", say "Tiene que ser un objeto JSON.")]
 
 showing :: [String] -> Endpoint -> Endpoint
 showing names e = e {shows = names}
 
 languageOf :: Request -> Lang
-languageOf r = langOf (S.intercalate "," [t | Just t <- [queryParam "lang" r, header "X-Locale" r, header "Accept-Language" r]])
+languageOf r = fromMaybe Es (langOf (S.intercalate "," [t | Just t <- [queryParam "lang" r, header "X-Locale" r, header "Accept-Language" r]]))
