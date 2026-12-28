@@ -1,7 +1,7 @@
 -- Amounts of money, exact: ten-thousandths of the currency's unit. Nothing of
 -- Postgres is here, so a page can use it too.
 module Lif.Money
-  ( Money, units, zero, isZero, plus, minus, times, percent, total, amount, parseAmount, shown
+  ( Money, units, zero, isZero, plus, minus, times, percent, exchanged, total, amount, parseAmount, shown
   ) where
 
 import Data.Char (isDigit)
@@ -43,6 +43,10 @@ total = foldl plus zero
 -- a half away from zero.
 percent :: Int -> Money -> Money
 percent points (Money a) = Money (signum a * div (abs a * points + 500000) 1000000 * 100)
+
+-- What it is in another currency, of which one is so many of this, to the hundredth.
+exchanged :: Money -> Money -> Money
+exchanged (Money rate) (Money a) = Money (signum a * fromIntegral (div (toInteger (abs a) * 200 + toInteger rate) (2 * toInteger rate)) * 100)
 
 -- As it travels, and as Postgres's numeric is: 35000.0000
 amount :: Money -> String

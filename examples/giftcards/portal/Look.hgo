@@ -294,6 +294,10 @@ plural n one many = grouped n ++ " " ++ (if n == 1 then one else many)
 grouped :: Int -> String
 grouped n = shown (units n)
 
+-- 1250 is 12,5 %.
+points :: Int -> String
+points n = S.dropWhileEnd (== ',') (S.dropWhileEnd (== '0') (show (quot n 100) ++ "," ++ S.takeEnd 2 ("0" ++ show (mod n 100)))) ++ " %"
+
 picture :: Int -> String -> Html msg
 picture n about = img [src ("/archivos/" ++ show n), alt about, attribute "loading" "lazy"] []
 

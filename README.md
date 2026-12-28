@@ -67,5 +67,4 @@ hago run -i . tries/Till.hgo                        # the counter, on an empty d
 hago run -i . tries/Money.hgo                       # 1200 things in any order, and the sums made again after each
 hago run -i . tries/Web.hgo http://localhost:8080   # the calls and the API, on the demonstration
 node tries/portal.cjs http://localhost:8080         # the portal, in a browser, with Playwright
-node tries/portal-staff.cjs http://localhost:8080   # and what the platform's staff does
 ```

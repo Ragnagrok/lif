@@ -5,6 +5,7 @@ module Answers (portalOf, staffOf, channelOf) where
 import Access
 import Account
 import Api
+import Banks
 import Catalog
 import Control.Monad
 import Counter
@@ -33,10 +34,9 @@ seated may go = Only (\w -> maybe False (\s -> can s.role may) w.seat) (\w a -> 
   Just s -> go s a
   Nothing -> error "Only lets in those with a seat")
 
-portalOf :: DB -> Settings -> [(String, String)] -> Portal (Answer Who)
-portalOf db set bill = Portal
+portalOf :: DB -> Settings -> Portal (Answer Who)
+portalOf db set = Portal
   { me = Signed (\w () -> always db (me w))
-  , invitation = Anyone (\t -> always db (invitation set t))
   , confirmMail = Signed (\w c -> join <$> transaction db (confirmMail set w c))
   , sendMailCode = Signed mailCode
   , setLang = Signed (\w l -> when (l `elem` ["es", "en", "pt"]) (always db (() <$ update users (\u -> [u.lang .= val l]) (\u -> u.id .== val w.user))))
@@ -47,7 +47,7 @@ portalOf db set bill = Portal
   , saveContact = writing EditMerchant saveContact
   , deleteContact = writing EditMerchant deleteContact
   , setKind = writing ChooseKinds (setKind set)
-  , agreement = reading SeePayouts (\s () -> agreement s)
+  , agreement = reading SeePayouts (\s () -> fmap agreedOnly <$> agreement s)
   , branches = reading SeeCatalog (\s () -> branchList s)
   , saveBranch = writing EditBranches saveBranch
   , deleteBranch = writing EditBranches deleteBranch
@@ -62,7 +62,7 @@ portalOf db set bill = Portal
   , renewKey = seated HandleKeys (\s n -> token letterDigits 40 >>= \t -> transaction db (renewKey t s n))
   , deleteKey = writing HandleKeys deleteKey
   , banks = reading SeeBank (\s () -> bankList s.merchant)
-  , addBank = seated EditBank (\s b -> seal set.secret (encode b {proof = Nothing}) >>= \sealed -> transaction db (addBank s sealed b))
+  , addBank = seated EditBank (\s b -> seal set.secret (sealing b.details) >>= \sealed -> transaction db (addBank s sealed b))
   , withdrawBank = writing EditBank withdrawBank
   , history = reading SeeHistory events
   , products = reading SeeCatalog (\s () -> productsOf s Nothing)
@@ -97,8 +97,8 @@ portalOf db set bill = Portal
   , reports = reading Domain.Export reportsOf
   , sales = reading SeeNumbers salesOf
   , numbers = reading SeeNumbers numbers
-  , payouts = reading SeePayouts (\s () -> payoutsOf (Just s.merchant) Nothing)
-  , payout = reading SeePayouts (\s n -> payoutPage s bill n)
+  , payouts = reading SeePayouts payoutsAsked
+  , payout = reading SeePayouts payoutPage
   , sendInvoice = writing HandlePayouts sendInvoice
   , received = writing HandlePayouts received
   , complain = writing HandlePayouts (complain set)
@@ -140,47 +140,41 @@ portalOf db set bill = Portal
     marked _ [] = []
     marked seen (c : cs) = (c, unfit c == Nothing && not (S.toLower c `elem` seen)) : marked (S.toLower c : seen) cs
 
-firstOf :: [a] -> Maybe a
-firstOf = \case
-  x : _ -> Just x
-  [] -> Nothing
+-- What is proposed does not rule yet, so its percentages are not told.
+agreedOnly :: Agreement -> Agreement
+agreedOnly a = if a.confirmed then a else a {cardPoints = 0, voucherPoints = 0}
 
 staffOf :: DB -> Settings -> Staff (Answer Who)
 staffOf db set = Staff
-  { waits = reading (\() -> Staff.waits)
-  , clients = reading Staff.clients
-  , client = reading (Staff.client set)
-  , newClient = Only (.staff) (\w c -> do
-      code <- token letterDigits 8
-      t <- token letterDigits 40
-      transaction db (Staff.newClient set code t w c))
-  , inviteAdmin = inviting (Staff.inviteAdmin set)
-  , does = writing (\w -> Staff.does set w.user)
-  , judgeBank = writing (\w -> Staff.judgeBank set w.user)
-  , waitingPubs = Only (.staff) (\w () -> either (const []) id <$> transaction db (Staff.waitingPubs set w))
+  { clients = reading (\() -> Staff.clients)
+  , does = writing (Staff.does set)
+  , judgeBank = writing (Staff.judgeBank set)
+  , wholeBank = opening (Staff.wholeBank set)
+  , loadBank = Only (.staff) (\_ (n, b) -> seal set.secret (sealing b.details) >>= \sealed -> transaction db (Staff.loadBank set sealed n b))
+  , waitingPubs = Only (.staff) (\_ () -> either (const []) id <$> transaction db Staff.waitingPubs)
   , judgePub = writing (Staff.judgePub set)
   , seenPub = writing (Staff.seenPub set)
-  , allPayouts = reading Staff.allPayouts
-  , acceptInvoice = writing (\w n -> Staff.onPayout set w "Aprobó la factura de" n (acceptInvoice set n))
-  , pay = writing (\w (n, x) -> Staff.onPayout set w "Pagó" n (pay set (n, x)))
-  , rejectPayout = writing (\w (n, why) -> Staff.onPayout set w "Anuló" n (rejectPayout set (n, why)))
-  , solveIssue = writing (\w n -> Staff.onPayout set w "Resolvió el aviso de" n (solveIssue set n))
+  , allPayouts = reading (\() -> payoutsOf Nothing Nothing)
+  , acceptInvoice = writing (acceptInvoice set)
+  , payTo = opening (Staff.payTo set)
+  , pay = writing (pay set)
+  , attachProof = writing (attachProof set)
+  , rejectPayout = writing (rejectPayout set)
+  , solveIssue = writing (solveIssue set)
+  , companies = reading (\() -> companiesOf Nothing)
+  , saveCompany = writing saveCompany
   , closePeriods = Only (.staff) (\_ day -> do
       all' <- always db Staff.everyone
       concat <$> forM all' (\m -> map formattedPayout <$> always db (closePeriod set day m)))
-  , mail = reading (Staff.lettersOf set Nothing)
-  , deeds = reading (Staff.deedsOf Nothing)
-  , colleagues = Only (.staff) (\w () -> always db (Staff.colleagues w))
-  , addColleague = inviting (Staff.addColleague set)
-  , removeColleague = writing Staff.removeColleague
+  , mail = reading (\() -> Staff.mailsSent set)
   }
   where
     reading :: (a -> Tx () b) -> Answer Who a b
     reading go = Only (.staff) (\_ a -> always db (go a))
-    writing :: (Who -> a -> Tx Wrong ()) -> Answer Who a Done
-    writing go = Only (.staff) (\w a -> transaction db (go w a))
-    inviting :: (String -> Who -> a -> Tx Wrong ()) -> Answer Who a Done
-    inviting go = Only (.staff) (\w a -> token letterDigits 40 >>= \t -> transaction db (go t w a))
+    writing :: (a -> Tx Wrong ()) -> Answer Who a Done
+    writing = opening
+    opening :: (a -> Tx Wrong b) -> Answer Who a (Either Wrong b)
+    opening go = Only (.staff) (\_ a -> transaction db (go a))
 
 -- Who buys is only a name here: a real channel has its own accounts.
 channelOf :: DB -> Settings -> Channel (Answer String)

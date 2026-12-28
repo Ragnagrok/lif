@@ -10,28 +10,27 @@ import Domain
 import Look
 import Vef
 import Vef.Html hiding (start)
-import Vef.Http (Error, Server, postJson)
+import Vef.Http (Error, postJson)
 import Vef.Url
 
 data Which = SignIn | NewAccount | Invited
   deriving (Eq, Show, ToJson, FromJson)
 
-data Model = Model {which :: Which, form :: Form, to :: Loading (Maybe Invitation)}
+data Model = Model {which :: Which, form :: Form}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Msg = Wrote String String | Send | Answered (Either Error Done) | To (Loading (Maybe Invitation))
+data Msg = Wrote String String | Send | Answered (Either Error Done)
 
-start :: Server -> Url -> (Model, [Cmd Msg])
-start server url = case url.path of
-  ["crear-cuenta"] -> (Model {which = NewAccount, form = formOf [("country", "UY"), ("invite", param "invitacion" url)], to = Waiting}, [])
-  ["invitacion"] -> (Model {which = Invited, form = formOf [("token", param "t" url)], to = Waiting}, [ask server portal.invitation (param "t" url) To])
-  _ -> (Model {which = SignIn, form = blank, to = Waiting}, [])
+start :: Url -> Model
+start url = case url.path of
+  ["crear-cuenta"] -> Model {which = NewAccount, form = formOf [("country", "UY"), ("invite", param "invitacion" url)]}
+  ["invitacion"] -> Model {which = Invited, form = formOf [("token", param "t" url)]}
+  _ -> Model {which = SignIn, form = blank}
 
 -- And whether they are in.
 update :: Msg -> Model -> (Model, [Cmd Msg], Bool)
 update msg m = case msg of
   Wrote k v -> (m {form = wrote k v f}, [], False)
-  To i -> (m {to = i}, [], False)
   Send -> (m {form = sent f}, [perform (Answered <$> send)], False)
   Answered r -> case answered (loaded r) f of
     Right () -> (m, [], True)
@@ -40,7 +39,7 @@ update msg m = case msg of
     f = m.form
     send = case m.which of
       SignIn -> postJson "/sesion" (LogIn {email = f # "email", password = f # "password"})
-      Invited -> postJson "/invitacion" (Accept {token = f # "token", password = f # "password", terms = on' f "terms"})
+      Invited -> postJson "/invitacion" (Accept {token = f # "token", password = f # "password"})
       NewAccount -> postJson "/cuenta" (SignUp
         { kinds = [k | k <- [minBound .. maxBound], on' f (show k)], merchant = f # "merchant", country = f # "country", zone = maybe "" (.zone) (country (f # "country")), vat = read (f # "vat")
         , name = f # "name", email = f # "email", phone = f # "phone", password = f # "password", invite = f # "invite", heard = f # "heard", terms = on' f "terms" })
@@ -62,15 +61,9 @@ view brand m = div [class_ "door"]
             [t "email" "Email" "" [type_ "email", attribute "autocomplete" "username", autofocus True], password "" "current-password", ending f "Entrar" []]
         , p [] [text "¿Todavía no vendés acá? ", goes ["crear-cuenta"] "Creá tu cuenta"] ]
       Invited ->
-        case m.to of
-          Got (Just i) ->
-            [ h1 [] [text ("Sumate a " ++ i.store)]
-            , p [] [text ("Hola, " ++ i.name ++ ". " ++ (if i.role == "" then "Vas a llevar la plataforma. " else "Entrás como " ++ i.role ++ ". ") ++ (if i.known then "Ya tenés cuenta: escribí la contraseña que usás." else "Elegí una contraseña para entrar."))]
-            , form [onSubmit Send, novalidate True]
-                ([password (if i.known then "" else "Al menos 8 caracteres, con un número") (if i.known then "current-password" else "new-password")] ++ [ticked Wrote f "terms" ("Acepto los Términos y Condiciones en nombre de " ++ i.store) | i.terms] ++ [ending f "Entrar" []]) ]
-          Got Nothing -> [h1 [] [text "Esta invitación ya no vale"], p [] [text "Puede que ya la hayas usado, o que te hayan mandado otra después. Pedí que te la manden de nuevo, o entrá si ya tenés cuenta."], goesMain ["entrar"] "Entrar"]
-          Lost why -> [h1 [] [text "Sumate al equipo"], notice "bad" [text why]]
-          Waiting -> [h1 [] [text "Sumate al equipo"], p [role "status", class_ "waiting"] [text "Cargando…"]]
+        [ h1 [] [text "Sumate al equipo"]
+        , p [] [text "Elegí una contraseña. Si ya tenés cuenta con este email, escribí la que usás."]
+        , form [onSubmit Send, novalidate True] [password "Al menos 8 caracteres, con un número" "new-password", ending f "Entrar" []] ]
       NewAccount ->
         [ h1 [] [text "Vendé gift cards, vouchers y descuentos"]
         , form [onSubmit Send, novalidate True]

@@ -1,7 +1,6 @@
 module LettersTest (aPageSaysWhatItsTextSays, whatPeopleWriteIsNoHtml, theStaffReadsNoCodes) where
 
 import Access
-import Api
 import Control.Monad
 import qualified Data.String as S
 import Letters
@@ -9,7 +8,7 @@ import Lif.Mail
 import Lif.Sql hiding (page, to)
 import Lif.Test
 import Migrations
-import Staff (lettersOf)
+import Staff (mailsSent)
 import Test.QuickCheck
 
 letterOf :: String -> String
@@ -29,10 +28,7 @@ whatPeopleWriteIsNoHtml = property (not (S.isInfixOf "<script" html) && not (S.i
 theStaffReadsNoCodes :: Property
 theStaffReadsNoCodes = onDatabase migrations $ \db -> do
   always db $ forM_ [(True, "482913"), (False, "un pago")] (\(private, body) -> letter Nothing private (Mail {to = "ana@example.com", subject = "x", body}))
-  hidden <- always db (sent trialSettings {sends = True})
-  shown <- always db (sent trialSettings)
-  let said ms = [S.isInfixOf "482913" m.body | m <- ms.rows]
+  hidden <- always db (mailsSent trialSettings {sends = True})
+  shown <- always db (mailsSent trialSettings)
+  let said ms = [S.isInfixOf "482913" b | (_, _, b, _) <- ms]
   pure (said hidden === [False, False] .&&. said shown === [False, True])
-
-sent :: Settings -> Tx e (Listed Mailed)
-sent set = lettersOf set Nothing (Search {text = "", which = "", page = 0})

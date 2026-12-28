@@ -92,7 +92,7 @@ happens db s ids step what luck = do
       | n < 12 -> ("closed: " ++) . show <$> always db (closePeriod set today s.merchant)
       | n < 14 -> on' "invoice" (\i -> sendInvoice s (i, Upload {name = "f.pdf", type_ = "application/pdf", content = base64Encode ("%PDF-1.4 " ++ show s.merchant ++ show step), width = 0}))
       | n < 15 -> on' "accept" (acceptInvoice set)
-      | n < 16 -> on' "pay" (\i -> pay set (i, "TRF"))
+      | n < 16 -> on' "pay" (\i -> pay set (Paying {id = i, reference = "TRF", rate = Nothing, proof = Nothing}))
       | n < 17 -> on' "received" (received s)
       | n < 18 -> on' "reject" (\i -> rejectPayout set (i, "un error"))
       | otherwise -> either (.why) (const "a new agreement") <$> transaction db (agree set s.merchant (Agreement {cardPoints = mod luck 3001, voucherPoints = mod (luck * 7) 3001, every = Month, days = 10, confirmed = True, since = ""}))
@@ -120,15 +120,16 @@ silence db s = do
   i <- always db $ do
     now <- moment
     (PayoutsId i) <- insertGet (Payouts {id = fresh, merchantId = val s.merchant, number = val 9000, kind = tag PaymentOrder, currency = val "USD", every = tag Month, since = val "2026-01-01", until = val "2026-01-31", gross = val zero, commission = val zero, status = tag Paid, note = val "", payBy = val Nothing, invoice = val Nothing, reference = val "", proof = val Nothing
-      , paidAt = val (Just now), receivedAt = val Nothing, receivedBy = val "", assumedFrom = val (Just now), issue = val "", issueOpen = val False, reminded = val False, createdAt = val now}) (\p -> col p.id)
+      , paidAt = val (Just now), receivedAt = val Nothing, receivedBy = val "", assumedFrom = val (Just now), issue = val "", issueOpen = val False, reminded = val False, createdAt = val now
+      , accountId = val Nothing, paidCurrency = val Nothing, rate = val Nothing, paidAmount = val Nothing, solvedAt = val Nothing, overdueTold = val False}) (\p -> col p.id)
     pure i
-  let today = always db (dayAt s.zone <$> moment)
+  let today = always db (dayAt buenosAires <$> moment)
       after days = do
         now <- today
         -- so many working days ago: the last day from which as many have gone by
         let since = head [d | n <- [0 .. 40], let d = addDays now (-n), workingDays days d <= now]
-        always db (change i (\x -> [x.assumedFrom .= val (startOf s.zone =<< since)]))
-        always db (assume set (PayoutsId i)) >> always db (assume set (PayoutsId i))
+        always db (change i (\x -> [x.assumedFrom .= val (startOf buenosAires =<< since)]))
+        replicateM_ 2 (always db (assume (PayoutsId i) >> remind set (PayoutsId i)))
         always db (payoutsOf (Just s.merchant) (Just i)) >>= \ps -> pure (any (\p -> p.received /= "") ps)
       asked' = always db (sql [T "select count(*) from lif_mail where subject like '%STL-9000%' and address = (select u.email from users u join members m on m.user_id = u.id where m.merchant_id = ", P (put s.merchant), T ")"])
   rs <- mapM after [1, 4, 5, 9, 10]

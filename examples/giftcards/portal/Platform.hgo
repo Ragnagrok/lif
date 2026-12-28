@@ -1,56 +1,123 @@
--- For those who run the platform: what waits for them, the merchants, what they want to
--- publish, what they are paid, the mails that went out, who did what and who they are.
+-- For those who run the platform: the merchants, what they want to publish,
+-- what they are paid and the mails that went out.
 module Platform (Model, Msg, start, update, view) where
 
 import Api
+import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust)
 import qualified Data.String as S
-import Desk
 import Domain
-import Dossier
+import Lif.Money
 import Look
 import Vef
 import Vef.Html hiding (start)
+import Vef.Http (Server)
 import Vef.Url
+
+data Which = Clients | Pubs | Pays | Mails
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Model = Model {which :: Which, form :: Form, open :: Maybe (Int, String), problem :: String, clients :: Loading [Client], pubs :: Loading [(String, Pub)], payouts :: Loading [Payout], mails :: Loading [(String, String, String, String)], closed :: Loading [String]}
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Again
+  | Clients' (Loading [Client])
+  | Pubs' (Loading [(String, Pub)])
+  | Pays' (Loading [Payout])
+  | Mails' (Loading [(String, String, String, String)])
+  | Open (Maybe (Int, String)) [(String, String)]
+  | Do Int StaffDoes
+  | Judge Int
+  | JudgePub Int
+  | See Int
+  | Accept' Int
+  | Solve Int
+  | Pay' Int
+  | Reject Int
+  | Close
+  | Closed' (Loading [String])
+  | Did (Loading Done)
+
+start :: Server -> Url -> (Model, [Cmd Msg])
+start server url = (m, load server m)
+  where m = Model {which = case url.path of { [_, "publicaciones"] -> Pubs; [_, "liquidaciones"] -> Pays; [_, "correos"] -> Mails; _ -> Clients }, form = blank, open = Nothing, problem = "", clients = Waiting, pubs = Waiting, payouts = Waiting, mails = Waiting, closed = Waiting}
+
+load :: Server -> Model -> [Cmd Msg]
+load server m = case m.which of
+  Clients -> [ask server staff.clients () Clients']
+  Pubs -> [ask server staff.waitingPubs () Pubs']
+  Pays -> [ask server staff.allPayouts () Pays']
+  Mails -> [ask server staff.mail () Mails']
+
+update :: Server -> Msg -> Model -> (Model, [Cmd Msg], News)
+update server msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f}, [], Quiet)
+  Again -> (m, load server m, Quiet)
+  Clients' l -> (m {clients = l}, [], Quiet)
+  Pubs' l -> (m {pubs = l}, [], Quiet)
+  Pays' l -> (m {payouts = l}, [], Quiet)
+  Mails' l -> (m {mails = l}, [], Quiet)
+  Open o kvs -> (m {open = o, form = formOf kvs, problem = ""}, [], Quiet)
+  Do n what -> to staff.does (n, what)
+  Judge n -> to staff.judgeBank (n, f # "why")
+  JudgePub n -> to staff.judgePub (n, f # "why")
+  See n -> to staff.seenPub (n, f # "why")
+  Accept' n -> to staff.acceptInvoice n
+  Solve n -> to staff.solveIssue n
+  Pay' n -> to staff.pay (Paying {id = n, reference = f # "reference", rate = Nothing, proof = Nothing})
+  Reject n -> to staff.rejectPayout (n, f # "why")
+  Close -> (m {closed = Waiting, form = sent f}, [ask server staff.closePeriods (f # "day") Closed'], Quiet)
+  Closed' l -> (m {closed = l, form = f {sending = False}, open = Nothing}, load server m, Say (case l of { Got [] -> "No había nada para cerrar"; Got xs -> "Se armaron " ++ S.intercalate ", " xs; Lost why -> why; Waiting -> "" }))
+  Did r -> case answered r f of
+    Right () -> (m {open = Nothing, problem = "", form = blank}, load server m, Say "Hecho")
+    Left f' -> (m {form = f', problem = maybe "" (.why) f'.wrong}, toWrong f', Quiet)
+  where
+    f = m.form
+    to c x = (m, [ask server c x Did], Quiet)
 
 view :: Model -> Html Msg
 view m = case m.which of
-  Start -> screen "Plataforma" [act Again "Actualizar"] (once' m.waits Again (\w ->
-    let rows' = [ ("Cuentas para revisar", w.accounts, goesTo "comercios" "waiting"), ("Datos fiscales para verificar", w.taxes, goesTo "comercios" "waiting"), ("Cuentas bancarias para verificar", w.banks, goesTo "comercios" "waiting")
-                , ("Publicaciones para revisar", w.pubs, goesTo "publicaciones" ""), ("Facturas para aprobar", w.invoices, goesTo "liquidaciones" "Invoiced"), ("Liquidaciones para pagar", w.toPay, goesTo "liquidaciones" "toPay")
-                , ("Pagos vencidos", w.late, goesTo "liquidaciones" "late"), ("Reclamos abiertos", w.issues, goesTo "liquidaciones" "issue") ]
-     in [ if all (\(_, n, _) -> n == 0) rows' then empty' "No hay nada esperando." [] else ul [class_ "steps"] [li [] [span [] [text (what ++ ": "), strong [] [text (show n)]], link to' [class_ "button"] [text "Ver"]] | (what, n, to') <- rows', n > 0]
-        , p [class_ "hint"] [text "Cada mañana, si algo espera, les llega un mail con esto a todos los del equipo."] ]))
-  Clients -> screen "Comercios" [main' (Open (Just (0, "new")) [("name", ""), ("country", "UY")]) "Nuevo comercio" | not (isJust m.open)] (trouble m
-    : doing m 0 "new" Make "Crearlo e invitar"
-        [ t "name" "Nombre del comercio" "" [], chosen Wrote f "country" "País" "" [(c.code, c.name) | c <- countries]
-        , fieldset [class_ "field ticks", id_ "kinds", tabindex (-1)]
-            ([legend [] [text "Qué va a ofrecer"]] ++ [label [class_ "tick"] [input [type_ "checkbox", checked (on' f (show k)), onCheck (\b -> Wrote (show k) (if b then "1" else ""))] [], span [] [text (snd (kindNames k))]] | k <- [GiftCard, Voucher, Discount]]
-              ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "kinds"])
-        , div [class_ "pair"] [t "admin" "Quién lo va a administrar" "" [], t "email" "Su email" "Ahí le llega la invitación, y acepta los Términos al entrar" [type_ "email"]] ]
-    ++ [searching m "Nombre, razón social, número fiscal o email" [("", "Todos"), ("waiting", "Los que esperan algo"), (show Reviewing, "En revisión"), (show Approved, "Aprobados"), (show Suspended, "Suspendidos"), (show Closed, "De baja")]]
-    ++ once' m.clients Again (\l -> if null l.rows then [empty' "No hay ninguno así." []] else
-         [ grid ["Comercio", "País", "Vende", "Estado", "Espera", "Desde"] [(show c.id, [goes ["plataforma", "comercios", show c.id] c.name, text (maybe c.country (.name) (country c.country)), span [] (map slip c.kinds), clientMark c.status, if null c.waits then nothing else mark "warn" (S.intercalate ", " c.waits), text (dated c.since)]) | c <- l.rows]
-         , pager 30 m.page' l.count To ]))
-  One n section' -> dossier m n section'
-  Pubs -> screen "Publicaciones" [] (trouble m : once' m.pubs Again (\ps -> if null ps then [empty' "No hay nada para revisar." []] else map pub ps))
-  Pays -> screen "Liquidaciones" [act (Open (Just (0, "close")) [("day", "")]) "Cerrar períodos" | not (isJust m.open)] (trouble m
-    : doing m 0 "close" Close' "Cerrarlos" [t "day" "Como si fuera el día" "Se cierran los períodos que terminaron antes" [type_ "date"]]
-    ++ [searching m "Comercio o referencia" [("", "Todas"), ("toPay", "Para pagar"), ("late", "Vencidas"), (show Invoiced, "Con factura para aprobar"), ("issue", "Con reclamo"), (show Pending, "Esperan la factura"), (show Paid, "Pagadas"), (show Rejected, "Anuladas")]]
-    ++ once' m.payouts Again (\l -> if null l.rows then [empty' "No hay ninguna así." []] else map (payout m) l.rows ++ [pager 30 m.page' l.count To]))
-  Mails -> screen "Correos enviados" [act Again "Actualizar"] (searching m "Email o asunto" [] : once' m.mails Again (\l -> if null l.rows then [empty' "No hay ninguno así." []] else mails l.rows ++ [pager 30 m.page' l.count To]))
-  Team -> screen "Equipo de la plataforma" [main' (Open (Just (0, "join")) [("name", ""), ("email", "")]) "Sumar a alguien" | not (isJust m.open)] (trouble m
-    : doing m 0 "join" Join' "Sumarlo" [div [class_ "pair"] [t "name" "Nombre" "" [], t "email" "Email" "Si ya tiene cuenta entra con ella; si no, le llega una invitación" [type_ "email"]]]
-    ++ once' m.team Again (\cs ->
-         [grid ["Nombre", "Email", "Estado", ""] [(show c.id, [text (c.name ++ (if c.you then " (vos)" else "")), text c.email, if c.waiting then mark "warn" "Invitación pendiente" else mark "good" "Activo", if c.you then nothing else if opened m c.id "leave" then div [class_ "row"] [button [type_ "button", class_ "danger", disabled m.busy, onClick (Leave' c.id)] [text "Sacarlo del equipo"], act (Open Nothing []) "Cancelar"] else small' (Open (Just (c.id, "leave")) []) "Sacar"]) | c <- cs]]))
-  Deeds -> screen "Historial" [] (searching m "Comercio, persona o qué hizo" [("staff", "Lo que hizo el equipo"), ("", "Todo")]
-    : once' m.deeds Again (\l -> if null l.rows then [empty' "No hay nada así." []] else [deeds True l.rows, pager 30 m.page' l.count To]))
+  Clients -> screen "Comercios" [] (trouble : once' m.clients Again (map client))
+  Pubs -> screen "Publicaciones para revisar" [] (trouble : once' m.pubs Again (\ps -> if null ps then [empty' "No hay nada para revisar." []] else map pub ps))
+  Pays -> screen "Liquidaciones" [act (Open (Just (0, "close")) []) "Cerrar períodos"] (trouble
+    : [form [onSubmit Close, novalidate True, class_ "change"] [typed Wrote f "day" "Como si fuera el día" "Se cierran los períodos que terminaron antes" [type_ "date"], ending f "Cerrarlos" [act (Open Nothing []) "Cancelar"]] | m.open == Just (0, "close")]
+    ++ once' m.payouts Again (map payout))
+  Mails -> screen "Correos enviados" [act Again "Actualizar"] (once' m.mails Again (\ms -> [article [class_ "lot"] [header [] [h3 [] [text subject], span [class_ "hint"] [text (to ++ ", " ++ dated at')]], pre [class_ "terms"] [text body]] | (to, subject, body, at') <- ms]))
   where
     f = m.form
-    t = typed Wrote f
-    goesTo path' which' = (at ["plataforma", path']) {query = [("ver", which') | which' /= ""]}
+    trouble = div [role "alert"] [notice "bad" [text m.problem] | m.problem /= "", not (isJust m.open)]
+    because n what label' done = [form [onSubmit done, novalidate True, class_ "change"] [typed Wrote f "why" label' "" [], ending f "Confirmar" [act (Open Nothing []) "Cancelar"]] | m.open == Just (n, what)]
+    client c = article [class_ "lot", keyed (show c.id)]
+      ([ header [] [h3 [] [text c.name], case c.status of { Approved -> mark "good" "Aprobado"; Reviewing -> mark "warn" "En revisión"; Suspended -> mark "bad" "Suspendido"; Closed -> mark "" "De baja" }, span [] (map slip c.kinds)]
+       , facts ([("Razón social", text c.legalName), (maybe "Identificación" (.tax) (country c.country), text c.taxId), ("Datos fiscales", case c.taxStatus of { Verified -> mark "good" "Verificados"; Checking -> mark "warn" "Por verificar"; ToCorrect -> mark "" "Se pidió corregirlos" })]
+           ++ [("Le falta", text (S.intercalate ", " c.missing)) | not (null c.missing)]
+           ++ [("Acuerdo", text ("Gift cards " ++ show (quot a'.cardPoints 100) ++ " %, vouchers " ++ show (quot a'.voucherPoints 100) ++ " %, a " ++ plural a'.days "día" "días" ++ (if a'.confirmed then "" else ". Falta confirmarlo"))) | Just a' <- [c.agreement]]
+           ++ [("Suspendido por", text c.statusNote) | c.status == Suspended])
+       , div [class_ "row"]
+           ([main' (Do c.id Approve) "Aprobar" | c.status `elem` [Reviewing, Suspended]] ++ [small' (Open (Just (c.id, "suspend")) []) "Suspender" | c.status == Approved]
+             ++ (if c.taxStatus == Checking then [small' (Do c.id TaxOk) "Datos fiscales verificados", small' (Open (Just (c.id, "tax")) []) "Pedir que los corrija"] else [])
+             ++ [ small' (Do c.id (SetKeys (not c.keysOn))) (if c.keysOn then "Quitarle las claves" else "Habilitar claves"), small' (Do c.id (SetAsks (not c.asksOn))) (if c.asksOn then "Dejar de pedir datos" else "Habilitar pedir datos")
+                , small' (Open (Just (c.id, "agree")) (maybe [("cards", "12"), ("vouchers", "12"), ("days", "30"), ("every", "Month")] (\a' -> [("cards", show (quot a'.cardPoints 100)), ("vouchers", show (quot a'.voucherPoints 100)), ("days", show a'.days), ("every", show a'.every)]) c.agreement)) "Acuerdo comercial" ]) ]
+        ++ because c.id "suspend" "Motivo de la suspensión" (Do c.id (Suspend (f # "why"))) ++ because c.id "tax" "Qué hay que corregir" (Do c.id (TaxWrong (f # "why")))
+        ++ [ form [onSubmit (Do c.id (Agree (Agreement {cardPoints = 100 * whole "cards", voucherPoints = 100 * whole "vouchers", every = fromMaybe Month (read (f # "every")), days = whole "days", confirmed = True, since = ""}))), novalidate True, class_ "change"]
+               [ div [class_ "pair"] [typed Wrote f "cards" "Comisión de gift cards (%)" "" [attribute "inputmode" "numeric"], typed Wrote f "vouchers" "Comisión de vouchers (%)" "" [attribute "inputmode" "numeric"]]
+               , div [class_ "pair"] [chosen Wrote f "every" "Se liquida" "" [("Month", "Cada mes"), ("Fortnight", "Cada quincena"), ("Week", "Cada semana")], typed Wrote f "days" "Plazo de pago, en días" "" [attribute "inputmode" "numeric"]], ending f "Confirmar el acuerdo" [act (Open Nothing []) "Cancelar"] ]
+           | m.open == Just (c.id, "agree") ]
+        ++ concat [[div [class_ "row"] ([text (b.bank ++ ", " ++ b.currency ++ ", termina en " ++ b.ending ++ ", de " ++ b.holder)] ++ [mark "warn" "Otro titular" | b.otherHolder] ++ [act (Judge b.id) "Está bien", small' (Open (Just (b.id, "bank")) []) "Rechazarla"])] ++ because b.id "bank" "Por qué no sirve" (Judge b.id) | b <- c.banks, b.status == ToVerify])
     pub (store, x) = article [class_ "lot", keyed (show x.id)]
       ([ header [] [h3 [] [text (store ++ ": " ++ x.name)], slip x.kind, if x.status == InReview then mark "warn" "Para revisar" else if x.seen == "" then nothing else mark "good" x.seen]
-       , div [] [p [] [text x'] | x' <- [x.short, x.long], x' /= ""], ul [] [li [] [text (withOffer q.name q.offer)] | q <- x.products], div [class_ "thumbs"] [picture ph.file "" | ph <- x.photos], details [] [summary [] [text "Condiciones de uso"], termsOf x.termsText]
-       , div [class_ "row"] (if x.status == InReview then [does' m (JudgePub x.id) "Aprobar", act (Open (Just (x.id, "pub")) [("why", "")]) "Devolver"] else [quick m (See x.id) "Mostrarla en el canal" | not (S.isPrefixOf "Visible" x.seen)] ++ [small' (Open (Just (x.id, "hide")) [("why", "")]) "Ocultarla"]) ]
-        ++ because m x.id "pub" "Qué hay que corregir" "Lo lee el comercio en la publicación" (JudgePub x.id) "Devolverla" ++ because m x.id "hide" "Por qué no se muestra" "" (See x.id) "Ocultarla")
+       , div [] [p [] [text t] | t <- [x.short, x.long], t /= ""], ul [] [li [] [text (withOffer q.name q.offer)] | q <- x.products], div [class_ "thumbs"] [picture ph.file "" | ph <- x.photos], details [] [summary [] [text "Condiciones de uso"], termsOf x.termsText]
+       , div [class_ "row"] (if x.status == InReview then [main' (JudgePub x.id) "Aprobar", act (Open (Just (x.id, "pub")) []) "Devolver"] else [act (See x.id) "Mostrarla en el canal" | not (S.isPrefixOf "Visible" x.seen)] ++ [small' (Open (Just (x.id, "hide")) []) "Ocultarla"]) ]
+        ++ because x.id "pub" "Qué hay que corregir" (JudgePub x.id) ++ because x.id "hide" "Por qué no se muestra" (See x.id))
+    payout x = article [class_ "lot", keyed (show x.id)]
+      ([ header [] [h3 [] [text (x.merchant ++ ", STL-" ++ S.drop 4 (rdm x.number))], span [class_ "hint"] [text (x.period ++ ", " ++ (if x.kind == PaymentOrder then "orden de pago" else "con factura"))], mark (if x.status == Paid then "good" else "") (show' x)]
+       , facts [("Neto", text (price x.currency x.net)), ("Se paga antes del", text (if x.payBy == "" then "Cuando llegue la factura" else dated x.payBy))] ]
+        ++ [notice "warn" [strong [] [text "Avisó que algo no cuadra: "], text x.issue, div [class_ "row"] [act (Solve x.id) "Ya está resuelto"]] | x.issueOpen]
+        ++ [p [] [a [href ("/archivos/" ++ show n)] [text "Ver la factura"]] | Just n <- [x.invoice]]
+        ++ [div [class_ "row"] ([main' (Accept' x.id) "Aprobar la factura" | x.status == Invoiced] ++ [main' (Open (Just (x.id, "pay")) []) "Marcar como pagada" | x.status `elem` [Accepted, OnTheWay]] ++ [small' (Open (Just (x.id, "no")) []) "Anularla" | x.status `notElem` [Paid, Rejected]])]
+        ++ [form [onSubmit (Pay' x.id), novalidate True, class_ "change"] [typed Wrote f "reference" "Referencia de la transferencia" "" [], ending f "Confirmar el pago" [act (Open Nothing []) "Cancelar"]] | m.open == Just (x.id, "pay")]
+        ++ because x.id "no" "Motivo" (Reject x.id))
+    whole k = fromMaybe (-1) (read (S.strip (f # k)))
+    show' x = case x.status of { Pending -> "Espera la factura"; Invoiced -> "Factura para aprobar"; Accepted -> "Para pagar"; OnTheWay -> "Para pagar"; Paid -> "Pagada"; Rejected -> "Anulada" }

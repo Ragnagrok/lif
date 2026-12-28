@@ -1,0 +1,42 @@
+-- A document to keep or to print, as an invoice or an order of payment, made of its
+-- parts. A table says its columns again in each page, and each page has its number.
+--
+--   document "Orden 7" [Title "Orden 7", Facts [("Para", "Café Aurora")], Table [Column "Qué" 3 AtLeft, Column "Monto" 1 AtRight] rows, Sums [("Neto", "$ 900")]]
+module Lif.Pdf (Part (..), Column (..), Side (..), document) where
+
+import Data.ByteString (ByteString)
+import Data.Vector (Vector, fromList)
+
+data Part
+  = Title String | Heading String
+  | Says String | Small String -- a paragraph
+  | Facts [(String, String)] -- what each thing is, and its value
+  | Table [Column] [[String]]
+  | Sums [(String, String)] -- at the right, and the last is the one that counts
+  | Rule | Space
+  deriving (Eq, Show)
+
+-- What is over it, how wide it is beside the others, and where its texts go.
+data Column = Column String Int Side
+  deriving (Eq, Show)
+
+data Side = AtLeft | AtRight
+  deriving (Eq, Show)
+
+-- A4, with this title, which is also at the foot. It has the letters of the languages of
+-- the west of Europe: any other is a question mark.
+document :: String -> [Part] -> ByteString
+document title parts = goWrite title (fromList (map fromList (concatMap part parts)))
+  where
+    part = \case
+      Title t -> [["title", t]]
+      Heading t -> [["heading", t]]
+      Says t -> [["text", t]]
+      Small t -> [["small", t]]
+      Facts kvs -> ["facts" : concat [[k, v] | (k, v) <- kvs]]
+      Sums kvs -> ["sums" : concat [[k, v] | (k, v) <- kvs]]
+      Rule -> [["rule"]]
+      Space -> [["space"]]
+      Table columns rows -> ("columns" : concat [[show w, if side == AtRight then "r" else "l", t] | Column t w side <- columns]) : map ("row" :) rows
+
+foreign import go "github.com/Ragnagrok/lif/pdf.Write" goWrite :: String -> Vector (Vector String) -> ByteString

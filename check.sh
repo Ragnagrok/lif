@@ -101,7 +101,7 @@ portal() {
   hago run -i . tries/Web.hgo "http://localhost:$port"
   if [ -n "${PLAYWRIGHT:-}" ] || [ -d ../../node_modules/playwright ]; then
     node tries/portal.cjs "http://localhost:$port"
-    node tries/portal-staff.cjs "http://localhost:$port"
+    node tries/portal-money.cjs "http://localhost:$port"
   fi
 }
 failed=
