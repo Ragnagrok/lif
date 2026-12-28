@@ -121,6 +121,11 @@ func told(err error) error {
 		switch pe.Code {
 		case "40001", "40P01":
 			return errors.New("!" + pe.Message)
+		case "0A000":
+			// a table changed after the statement was prepared; pgx has forgotten it by now
+			if strings.HasPrefix(pe.Message, "cached plan") {
+				return errors.New("!" + pe.Message)
+			}
 		}
 		if pe.ConstraintName != "" {
 			return errors.New(pe.Message + " (" + pe.ConstraintName + ")")
@@ -130,17 +135,18 @@ func told(err error) error {
 }
 
 func Commit(ctx context.Context, tx Tx) error {
+	conn := tx.Conn()
 	err := tx.Commit(ctx)
-	if lost(ctx, err) {
+	if lost(ctx, conn, err) {
 		return fmt.Errorf("the connection was lost while the transaction ended, and it may have been done or not: %w", err)
 	}
 	return told(err)
 }
 
 // The connection was lost, with nothing said by Postgres.
-func lost(ctx context.Context, err error) bool {
+func lost(ctx context.Context, conn *pgx.Conn, err error) bool {
 	var pe *pgconn.PgError
-	return err != nil && ctx.Err() == nil && !errors.As(err, &pe) && !errors.Is(err, pgx.ErrTxCommitRollback)
+	return err != nil && ctx.Err() == nil && !errors.As(err, &pe) && conn.IsClosed()
 }
 
 func Rollback(tx Tx) { _ = tx.Rollback(context.Background()) }
@@ -150,29 +156,36 @@ func Wait(try int) {
 	time.Sleep(time.Duration(rand.Int64N(int64(min(try, 10)) * int64(4*time.Millisecond))))
 }
 
-// Run gives the rows, each value "=" and its text, or "" for NULL.
+// Run gives the rows, each value "=" and its text, or "" for NULL. A statement is
+// prepared the first time that a connection has it, so Postgres reads it once.
 func Run(ctx context.Context, tx Tx, sql string, args []string) ([][]string, error) {
-	params := make([][]byte, len(args))
+	params := make([]any, len(args)+1)
+	params[0] = pgx.QueryResultFormats{pgx.TextFormatCode}
 	for i, a := range args {
 		if strings.HasPrefix(a, "=") {
-			params[i] = []byte(a[1:])
+			params[i+1] = a[1:]
 		}
 	}
-	res := tx.Conn().PgConn().ExecParams(ctx, sql, params, nil, nil, nil).Read()
-	if lost(ctx, res.Err) {
-		return nil, errors.New("!" + res.Err.Error()) // none of the transaction was done
-	}
-	if res.Err != nil {
-		return nil, told(res.Err)
-	}
-	rows := make([][]string, len(res.Rows))
-	for i, r := range res.Rows {
-		rows[i] = make([]string, len(r))
-		for j, v := range r {
-			if v != nil {
-				rows[i][j] = "=" + string(v)
+	res, err := tx.Query(ctx, sql, params...)
+	rows := [][]string{}
+	if err == nil {
+		for res.Next() {
+			values := res.RawValues()
+			row := make([]string, len(values))
+			for j, v := range values {
+				if v != nil {
+					row[j] = "=" + string(v)
+				}
 			}
+			rows = append(rows, row)
 		}
+		err = res.Err()
+	}
+	if lost(ctx, tx.Conn(), err) {
+		return nil, errors.New("!" + err.Error()) // none of the transaction was done
+	}
+	if err != nil {
+		return nil, told(err)
 	}
 	return rows, nil
 }

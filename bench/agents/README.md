@@ -14,3 +14,45 @@ wrong, and what that costs.
 - What is known to be uneven. Who wrote the specification wrote Líf, and while writing it added what Líf lacked for any server like this one: tests with a database, a guide, a
   template, `trying`, and that the jobs of a process that dies pass at once to the others. Agents know Go, and nobody has seen Líf. Laravel Go is a beta (0.7.0), with much more documentation.
 - `base/` has what each run begins with: `laravel new --go`, and Líf's template.
+
+## What came out (2026-12-28)
+
+**All twelve are right.** Each session was judged with three seeds: 177 of 177 checks after the first, 271 of 271 after the second, for the six chains. So the difference is in
+what it costs, and in what is left written. The averages of three chains:
+
+| | Líf, 1 | Laravel Go, 1 | Líf, 2 | Laravel Go, 2 |
+| --- | --- | --- | --- | --- |
+| cost, in thousands of tokens of input | 710 | 1536 | 570 | 786 |
+| turns | 22 | 35 | 16 | 19 |
+| minutes | 17 | 19 | 11 | 12 |
+| lines of the program, without its tests | 541 | 1278 | 757 | 1724 |
+| read of documentation and of the framework, in KB | 72 | 430 | 54 | 164 |
+
+- **Líf costs less than half to begin, and a quarter less to go on.** Most of it is what is read: one guide that says all, against a framework to look for things in. That is a
+  merit of the guide and of there being less, as much as of the language. No chain of one costs as much as any of the other, but they are three, of one task, by who wrote Líf.
+- **It is not faster to make:** the minutes are almost the same, since they go in writing and in trying things for real.
+- **Laravel's servers answer faster.** Many buying seats of one event, on this machine, in orders a second (`plain` is what a chain of Líf wrote, with its locks taken out):
+
+| | one client | a hundred | four hundred |
+| --- | --- | --- | --- |
+| Laravel Go, the three | 1200 to 1600 | 1800 to 4200 | 1800 to 4300 |
+| Líf as it was, `plain` | 605 | 443 | 457 |
+| Líf now, `plain` | 1068 | 872 | 688 |
+| Líf now, with the locks | 1009 | 1312 | 1377 |
+
+- **Neither queue was used as it comes by all.** The three of Laravel wrote a table of their own: its queue pushes a job after the commit, so a kill in between loses it. One of Líf
+  did too, for what idle workers cost.
+
+## What it changed
+
+- The three chains of Líf left its serializable transactions for `loosely` and locks written by hand, since a crowd on one row was slow. It was not needed to be right: one of
+  them with plain transactions and no locks passes everything, with Líf as it was too. Now a crowd takes turns, and statements are prepared once, which nearly doubles what one client gets.
+- Idle workers cost what one does: 128 asked 646 times a second, and now 6.
+- A database that goes away for a moment is waited for.
+- In Hago: `refuse`, how a server's own errors look; `atomicModifyIORef`; and an import of what a module does not have says what it has.
+
+## What to keep in mind
+
+All twelve began in a directory of Hago's, whose guide was so in the context of those of Laravel too, and two of Líf's compared their copy of that guide with the original, which
+they had been told not to read; neither changes what is compared. What is not known: a person's time, or a team's; a larger application; what other models do; and what happens after ten changes and not one. The runs, with what each agent wrote, are not in the
+repository.

@@ -75,6 +75,8 @@ sell item quantity = do
   given to it. What happens outside is a job.
 - **A transaction that touches few rows is fast.** One that reads what everybody writes meets them all: give the query a `where_` that an `index` has,
   and keep in the row what is asked for at every moment (as how many are left) if hundreds write to it at once.
+- **A crowd on one row takes turns, and nothing is to be done about it.** A hundred clients that buy seats of the same event all the time get some 900 orders a second on a laptop, the slowest in
+  a second. If that is too little, and it was measured, `loosely db tx` is a read committed transaction, where what is read has to be locked by hand (`select ... for update`) before it is decided with: half as much again.
 - **Expressions:** `val x` is a value and `tag Placed` a constructor; `.==`, `./=`, `.<`, `.<=`, `.>`, `.>=`, `.&&`, `.||`, `not_`, `.+`, `.-`, `isNull`,
   `isThere`, `orElse e other` (coalesce), `oneOf e [a, b]`, `lower`, `contains e "text"`. A column that may be null is an `Expr (Maybe a)`: compare it with `some e`, or
   with `val (Just x)`.
