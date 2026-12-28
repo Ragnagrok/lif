@@ -211,7 +211,7 @@ reads all its results: some 8 ms for each thousand.
 Two rounds of each, in turns, on a machine that others were using, with `fsync` off. The last row is what telling costs. With a million jobs waiting, the first page is made in 0.1 s and the list of jobs in 0.3 s: Postgres read the whole table,
 in 2.5 s, until it was told not to.
 
-`tries/QueueTest.hgo` and `tries/WatchTest.hgo` are 35 tests. Of the sixteen mistakes planted in the queue, the page and the alarms, four went unseen the first time: three have a test now, and the fourth, to look
+`tries/QueueTest.hgo` and `tries/WatchTest.hgo` are 35 tests. Of the fourteen mistakes planted in the queue, the page and the alarms, four went unseen the first time: three have a test now, and the fourth, to look
 only each second, is seen by measuring and not by a test.
 
 Not there: the steps of a flow that ended, which go with it; `enqueue` does not say the number of the job.
