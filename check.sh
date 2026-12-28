@@ -66,7 +66,7 @@ n=lif_check_$$
 for t in queue crowd away till money demo; do database "${n}_$t"; done
 
 # The parts do not depend on each other, and go at once: each says all when it ends
-flows() { hago test -i . tries/FlowTest.hgo; }
+flows() { hago test -i . tries/FlowTest.hgo && hago test -i . tries/SheetTest.hgo; }
 # an application of someone else, and Schema.hgo is the one that the migrations make
 applications() {
   for app in "$tmp/app" examples/boxoffice; do

@@ -1,0 +1,57 @@
+-- Sheets of a spreadsheet: what a person sends, as Excel or any other writes it, and
+-- what a program gives them, which Excel opens.
+module Lif.Sheet (Cell (..), Unreadable (..), rowsOf, book, csv, letterOf) where
+
+import Data.ByteString (ByteString)
+import qualified Data.Csv as Csv
+import qualified Data.String as S
+import Data.Vector (Vector, fromList, toList)
+
+-- Why there are no rows: it is a book of an Excel of before 2007, it is no sheet or not
+-- whole, or it is larger than what is read.
+data Unreadable = OldBook | Broken | TooLarge
+  deriving (Eq, Show)
+
+-- The rows of a text with separators (commas, semicolons or tabs, in UTF-8, UTF-16 or
+-- what Windows wrote before) or of the first sheet of an .xlsx, all as texts. The first of
+-- the list is the row 1: one that is empty is there too, as [].
+rowsOf :: ByteString -> Either Unreadable [[String]]
+rowsOf b = case goRead b of
+  Right rs -> Right (map toList (toList rs))
+  Left "old" -> Left OldBook
+  Left "large" -> Left TooLarge
+  Left _ -> Left Broken
+
+foreign import go "github.com/Ragnagrok/lif/sheet.Read" goRead :: ByteString -> Either String (Vector (Vector String))
+
+-- A number is as 1500.50, and a day as 2026-12-28 or 2026-12-28 14:05. An empty text is an empty cell.
+data Cell = Text String | Number String | Day String
+  deriving (Eq, Show)
+
+-- An .xlsx with one sheet, of this name. The first row is its heading.
+book :: String -> [[Cell]] -> ByteString
+book title rows = goWrite title (fromList (map (fromList . map cell) rows))
+  where
+    cell = \case
+      Text t -> tagged "t" t
+      Number n -> tagged "n" n
+      Day d -> tagged "d" d
+    tagged k t = if t == "" then "" else k ++ t
+
+foreign import go "github.com/Ragnagrok/lif/sheet.Write" goWrite :: String -> Vector (Vector String) -> ByteString
+
+-- The same as a text that Excel opens as it is where numbers have a comma. What would be
+-- a formula there is a text: a cell of someone else's could do something.
+csv :: [[Cell]] -> String
+csv rows = "\xFEFF" ++ Csv.encodeWith Csv.Semicolon (map (map cell) rows)
+  where
+    cell = \case
+      Number n -> S.replace "." "," n
+      Day d -> d
+      Text t -> if S.any (`S.elem` "=+-@\t\r") (S.take 1 t) then "'" ++ t else t
+
+-- A column as it is named there: the first is A, and the one after Z is AA.
+letterOf :: Int -> String
+letterOf n
+  | n <= 26 = S.take 1 (S.drop (n - 1) "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+  | otherwise = letterOf (div (n - 1) 26) ++ letterOf (mod (n - 1) 26 + 1)

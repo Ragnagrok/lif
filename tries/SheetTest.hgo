@@ -1,0 +1,37 @@
+-- Sheets, as they come and as they go: hago test -i . tries/SheetTest.hgo
+module SheetTest (readsAnotherProgramsBook, readsWhatItWrites, readsEachWayOfText, keepsTheRowNumbers, saysWhatItCannotRead, writesNoFormula, namesColumns) where
+
+import qualified Data.ByteString as B
+import Data.ByteString (encodeUtf8)
+import Lif.Sheet
+import Test.QuickCheck
+
+foreign import go embed "codes.xlsx" another :: B.ByteString
+
+-- Its first sheet is hidden, one row is empty, and a text has two styles.
+readsAnotherProgramsBook :: Property
+readsAnotherProgramsBook = rowsOf another === Right [["Monto", "Código"], ["1500.5", "REGALO2026A"], [], ["0.3", "1234567890123"], ["", "REGALO2026 ñ"], ["", "<&> \"x\""]]
+
+readsWhatItWrites :: Property
+readsWhatItWrites = rowsOf (book "Códigos: [1]" [[Text "Código", Text "Monto"], [Text "=A1 & <b>", Number "10000.50"], [], [Text " x ", Number "7"], [Day "2026-12-28", Day "1900-03-01 12:00"]])
+  === Right [["Código", "Monto"], ["=A1 & <b>", "10000.5"], [], [" x ", "7"], ["46384", "61.5"]]
+
+readsEachWayOfText :: Property
+readsEachWayOfText = conjoin
+  [ rowsOf (encodeUtf8 ("\xFEFF" ++ "Código;Monto\r\nAÑO1;1,5\r\n")) === Right [["Código", "Monto"], ["AÑO1", "1,5"]]
+  , rowsOf (B.pack [67, 243, 100, 105, 103, 111, 13, 10, 65, 209, 79, 49, 13, 10]) === Right [["Código"], ["AÑO1"]]
+  , rowsOf (B.pack ([255, 254] ++ concat [[c, 0] | c <- [65, 9, 66, 10, 243, 9, 67]])) === Right [["A", "B"], ["ó", "C"]]
+  , rowsOf (encodeUtf8 "a,\"b;b\"\n\"dos\nlíneas\",c") === Right [["a", "b;b"], ["dos\nlíneas", "c"]]
+  , rowsOf (encodeUtf8 "") === Right [] ]
+
+keepsTheRowNumbers :: Property
+keepsTheRowNumbers = rowsOf (encodeUtf8 "\nCódigo\n\n\nA1\n\"B\n2\"\n\nC3") === Right [[], ["Código"], [], [], ["A1"], ["B\n2"], [], ["C3"]]
+
+saysWhatItCannotRead :: Property
+saysWhatItCannotRead = map rowsOf [B.pack [0xd0, 0xcf, 0x11, 0xe0, 0xa1], B.take 900 another, B.pack [1, 0, 2]] === [Left OldBook, Left Broken, Left Broken]
+
+writesNoFormula :: Property
+writesNoFormula = csv [[Text "Nombre", Text "Monto"], [Text "=1+1", Number "-3.50"], [Text "a;b", Text ""]] === "\xFEFF" ++ "Nombre;Monto\n'=1+1;-3,50\n\"a;b\";\n"
+
+namesColumns :: Property
+namesColumns = map letterOf [1, 26, 27, 52, 703] === ["A", "Z", "AA", "AZ", "AAA"]
