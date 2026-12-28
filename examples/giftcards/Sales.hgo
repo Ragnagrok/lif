@@ -54,11 +54,11 @@ buy code sealed buyer b = once (wrong "Esa referencia ya se usó para otra compr
     [] -> refuse (wrong "Se agotó")
   forM_ b.person (\person -> when (isJust asks) (whole asks person))
   points <- if not (paid (kindOf offer)) then pure Nothing else
-    selectOne (do { a <- from agreements; where_ (a.merchantId .== val merchant .&& a.confirmed); pure (col (if kindOf offer == GiftCard then a.cardPoints else a.voucherPoints)) })
+    selectOne (do { a <- from agreements; where_ (a.merchantId .== val merchant); pure (col (if kindOf offer == GiftCard then a.cardPoints else a.voucherPoints)) })
   order <- insertGet (Orders {id = fresh, channel = val "web", buyer = val buyer, reference = val (buyer ++ "/" ++ b.reference), at = val now}) (\o -> col o.id)
   sale@(SalesId n) <- insertGet (Sales
     { id = fresh, orderId = val order, merchantId = val merchant, productId = val p, lotId = val l.id, kind = tag (kindOf offer), place = tag l.place, currency = val currency
-    , amount = val price', points = val points, at = val now, payoutId = val Nothing, recalculatedAt = val Nothing }) (\x -> col x.id)
+    , amount = val price', points = val points, at = val now, payoutId = val Nothing }) (\x -> col x.id)
   let worth = if paid (kindOf offer) then Just price' else Nothing
       ends = goodUntil zone l.expiry now
   case l.kind of

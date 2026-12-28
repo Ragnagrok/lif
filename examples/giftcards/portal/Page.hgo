@@ -2,7 +2,6 @@
 -- menu, with what each role has.
 module Page (program, Model, Msg) where
 
-import Accounts
 import Api
 import Books
 import Bulk
@@ -16,7 +15,6 @@ import Home
 import Look
 import Market
 import Office
-import Paid
 import Platform
 import Publishing
 import Redeemed
@@ -31,7 +29,7 @@ data Screen
   = Blank | Nowhere
   | Entering' Entering.Model | Confirming Form
   | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Publishing' Publishing.Model
-  | Books' Books.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
+  | Books' Books.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
   deriving (ToJson, FromJson)
 
 data Model = Model {url :: Url', who :: Loading (Maybe Me), screen' :: Screen, toast :: String, told :: Int, menu :: Bool}
@@ -44,7 +42,7 @@ data Msg
   = Moved Url
   | Who (Either Error Me)
   | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InPublishing Publishing.Msg
-  | InBooks Books.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InPlatform Platform.Msg | InMarket Market.Msg
+  | InBooks Books.Msg | InOffice Office.Msg | InPlatform Platform.Msg | InMarket Market.Msg
   | Wrote String String
   | Confirm'
   | SendCode String
@@ -79,12 +77,12 @@ outside url = take 1 url.path `elem` [["entrar"], ["crear-cuenta"], ["invitacion
 open :: Server -> Url -> Model -> (Model, [Cmd Msg])
 open server url m0 = case url.path of
   "canal" : _ -> put Market' InMarket (Market.start server url)
-  _ | outside url -> (m {screen' = Entering' (Entering.start url)}, [])
+  _ | outside url -> put Entering' InEntering (Entering.start server url)
   _ -> case m.who of
     Got (Just me) | not me.confirmed, not me.staff -> (m {screen' = Confirming blank}, [focus "code"])
                   | "plataforma" : _ <- url.path, me.staff -> put Platform' InPlatform (Platform.start server url)
                   | Just seat <- me.merchant -> inside (Env {server, person = me, seat})
-                  | me.staff -> (m, [goToInstead (at ["plataforma", "comercios"])])
+                  | me.staff -> (m, [goToInstead (at ["plataforma"])])
                   | otherwise -> (m {screen' = Nowhere}, [])
     Got Nothing -> (m, [goToInstead (at ["entrar"])])
     _ -> (m {screen' = Blank}, [])
@@ -100,8 +98,7 @@ open server url m0 = case url.path of
       "catalogo" : _ | may env SeeCatalog -> put Selling' InSelling (Selling.start env url)
       "publicaciones" : _ | may env SeeCatalog -> put Publishing' InPublishing (Publishing.start env url)
       x : _ | x `elem` ["ventas", "metricas"], may env SeeNumbers -> put Books' InBooks (Books.start env url)
-            | x == "liquidaciones", may env SeePayouts -> put Paid' InPaid (Paid.start env url)
-            | x == "banco", may env SeeBank -> put Accounts' InAccounts (Accounts.start env)
+            | x == "liquidaciones", may env SeePayouts -> put Books' InBooks (Books.start env url)
             | x == "exportaciones" -> put Books' InBooks (Books.start env url)
             | Just _ <- find (\(path', _, _) -> path' == [x]) (office env) -> put Office' InOffice (Office.start env url)
       _ -> (m {screen' = Nowhere}, [])
@@ -125,8 +122,6 @@ step server msg m = case msg of
   InSelling x | Selling' s <- m.screen' -> withEnv (\env -> news Selling' InSelling (Selling.update env x s))
   InPublishing x | Publishing' s <- m.screen' -> withEnv (\env -> news Publishing' InPublishing (Publishing.update env x s))
   InBooks x | Books' s <- m.screen' -> withEnv (\env -> news Books' InBooks (Books.update env x s))
-  InPaid x | Paid' s <- m.screen' -> withEnv (\env -> news Paid' InPaid (Paid.update env x s))
-  InAccounts x | Accounts' s <- m.screen' -> withEnv (\env -> news Accounts' InAccounts (Accounts.update env x s))
   InOffice x | Office' s <- m.screen' -> withEnv (\env -> news Office' InOffice (Office.update env x s))
   Wrote k v | Confirming f <- m.screen' -> (m {screen' = Confirming (wrote k v f)}, [])
   Confirm' | Confirming f <- m.screen' -> (m {screen' = Confirming (sent f)}, [ask server portal.confirmMail (f # "code") Confirmed])
@@ -203,14 +198,16 @@ look m = div []
             ++ [select [aria "label" "Comercio", class_ "store", value (maybe "" (show . (.id)) me.merchant), onInput Change] [option [value (show n)] [text name'] | (n, name') <- me.others] | length me.others > 1]
             ++ [p [class_ "store"] [text s.name] | Just s <- [me.merchant], length me.others <= 1]
             ++ concat [group name' items | (name', items) <- maybe [] (\seat -> groups (Env {server = noServer, person = me, seat})) me.merchant, not (null items)]
-            ++ (if me.staff then group "Plataforma" [(["plataforma", "comercios"], "Comercios"), (["plataforma", "publicaciones"], "Publicaciones"), (["plataforma", "liquidaciones"], "Liquidaciones"), (["plataforma", "correos"], "Correos")] else [])
+            ++ (if me.staff then group "Plataforma" [(["plataforma"], "Lo que espera"), (["plataforma", "comercios"], "Comercios"), (["plataforma", "publicaciones"], "Publicaciones"), (["plataforma", "liquidaciones"], "Liquidaciones"), (["plataforma", "correos"], "Correos"), (["plataforma", "equipo"], "Equipo"), (["plataforma", "historial"], "Historial")] else [])
             ++ [div [class_ "me"] [span [] [text me.name], span [class_ "hint"] [text (maybe "" (roleName' . (.role)) me.merchant)], small' Leave "Salir"]])
       , main_ [class_ "sheet"]
-          ([notice "bad" [strong [] [text "Tu cuenta está suspendida. "], text s.statusNote] | Just s <- [me.merchant], s.status == Suspended] ++ [inner me])
+          ([notice "bad" [strong [] [text "Tu cuenta está suspendida. "], text s.statusNote] | Just s <- [me.merchant], s.status == Suspended]
+            ++ [notice "warn" [strong [] [text "Revisamos tu cuenta, y para aprobarla falta esto: "], text s.statusNote] | Just s <- [me.merchant], s.status == Reviewing, s.statusNote /= ""] ++ [inner me])
       ]
     group name' items = [h2 [] [text name'] | name' /= ""] ++ [ul [] [li [] [link (at to) ([class_ "till-link" | to == ["canjear"]] ++ [aria "current" "page" | here to items]) [text t]] | (to, t) <- items]]
     -- the longest of them that the address begins with
-    here to items = to == path' || (to /= [] && take (length to) path' == to && not (any (\(other, _) -> other == path' && other /= to) items))
+    here to items = begins to && not (any (\(other, _) -> length other > length to && begins other) items)
+    begins to = to == path' || (to /= [] && take (length to) path' == to)
     groups env =
       [ ("", [([], "Inicio")] ++ [(["canjear"], "Canjear") | may env Redeem] ++ [(["canjes"], "Canjes")])
       , ("Vender", if may env SeeCatalog then [(["catalogo"], "Catálogo"), (["publicaciones"], "Publicaciones")] else [])
@@ -227,9 +224,10 @@ look m = div []
          Selling' s -> InSelling <$> Selling.view env s
          Publishing' s -> InPublishing <$> Publishing.view env s
          Books' s -> InBooks <$> Books.view env s
-         Paid' s -> InPaid <$> Paid.view env s
-         Accounts' s -> InAccounts <$> Accounts.view env s
          Office' s -> InOffice <$> Office.view env s
          _ -> nowhere
       _ -> nowhere
-    nowhere = screen "Esta página no está" [] [p [] [text "Puede que tu rol no la vea, o que la dirección haya cambiado."], goesAct [] "Ir al inicio"]
+    nowhere = case m.who of
+      Got (Just me) | me.closed /= "", Nothing <- me.merchant -> screen ("La cuenta de " ++ me.closed ++ " está de baja") [] [p [] [text "Ya no se puede entrar a este comercio. Lo que tenga para cobrar se paga igual. Si no sabés por qué, respondé el mail que te mandamos."]]
+      _ -> missing
+    missing = screen "Esta página no está" [] [p [] [text "Puede que tu rol no la vea, o que la dirección haya cambiado."], goesAct [] "Ir al inicio"]

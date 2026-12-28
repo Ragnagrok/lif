@@ -35,13 +35,19 @@ when_ zone = formatIn zone "2006-01-02 15:04"
 maybeWhen :: String -> Maybe Time -> String
 maybeWhen zone = maybe "" (when_ zone)
 
-noteAs :: MerchantsId -> String -> String -> Tx e ()
-noteAs merchant who what = do
-  now <- moment
-  insert (History {id = fresh, merchantId = val merchant, who = val who, what = val what, at = val now})
-
+-- What was done and by whom, as the merchant reads it. Who it was is kept too, since what the
+-- platform does is signed by the brand.
 note :: Seat -> String -> Tx e ()
-note s = noteAs s.merchant s.name
+note s = noted s.merchant (if s.user == UsersId 0 then Nothing else Just s.user) s.name
+
+-- What the program does by itself.
+noteAs :: MerchantsId -> String -> String -> Tx e ()
+noteAs merchant = noted merchant Nothing
+
+noted :: MerchantsId -> Maybe UsersId -> String -> String -> Tx e ()
+noted merchant user who what = do
+  now <- moment
+  insert (History {id = fresh, merchantId = val merchant, who = val who, what = val what, at = val now, userId = val user})
 
 orWrong :: String -> Tx Wrong (Maybe a) -> Tx Wrong a
 orWrong why t = t >>= maybe (refuse (wrong why)) pure

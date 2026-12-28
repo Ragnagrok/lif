@@ -1,10 +1,8 @@
-// Who tries the portal in a browser, for the files beside this one: each is
-//   require('./people.cjs')(({ trial, buy }) => [trial('what it is', async person => { ... }), ...]);
-// and is run as node tries/FILE.cjs http://localhost:PORT [DIRECTORY FOR PICTURES]. ONLY=text
-// does those whose name has it. PLAYWRIGHT says where its package is, if it is not installed
-// here. Each trial is of its own people, and they all go at once.
+// Someone at a browser, for the trials of the portal: what they can do, by the words of the
+// page. PLAYWRIGHT says where its package is, if it is not installed here. Each trial is of
+// its own people, and they all go at once.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
-const { mkdirSync } = require('fs');
+const { writeFileSync, mkdirSync } = require('fs');
 const [,, at, pictures] = process.argv;
 let failed = 0;
 
@@ -44,7 +42,6 @@ module.exports = async trials => {
   };
 
   const trial = async (what, go) => {
-    if (process.env.ONLY && !what.includes(process.env.ONLY)) return;
     const people = [];
     try {
       await go(async (...a) => { const p = await person(...a); people.push(p); return p; });
@@ -65,10 +62,11 @@ module.exports = async trials => {
     await fill();
     await someone.page.locator('.buying button[type=submit]').click();
     await someone.see('Listo, es tuyo.');
-    return someone.page.locator('.buying .code').innerText();
+    const code = someone.page.locator('.buying .code');
+    return await code.count() ? code.innerText() : '';
   };
 
-  await Promise.all(trials({ trial, buy }));
+  await trials({ person, trial, buy, pictures });
   await browser.close();
   console.log(failed ? failed + ' failed' : 'all well');
   process.exit(failed ? 1 : 0);

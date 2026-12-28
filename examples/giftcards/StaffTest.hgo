@@ -1,0 +1,226 @@
+module StaffTest
+  ( aPersonDecides, aClosedAccountIsShut, aSuspensionIsLifted, aCurpIsNoRfc, aValueIsCorrectedUnsold, aNameIsChangedAlways, itGoesBackToDraft, theFirstAdminAcceptsTheTerms
+  , whoRunsThePlatform, theMorningSaysWhatWaits, whatIsLateComesFirst, whoDidItIsKept ) where
+
+import Access
+import Account
+import Api
+import Catalog
+import Control.Monad
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Lif.Safe
+import Lif.Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Payouts (closePeriod, payoutsOf)
+import Sales (buy)
+import Schema
+import qualified Staff
+import Test.QuickCheck
+
+number :: Seat -> Int
+number s = let MerchantsId n = s.merchant in n
+
+staffDoes :: DB -> Seat -> StaffDoes -> IO String
+staffDoes db s what = why <$> transaction db (Staff.does set (UsersId 0) (number s, what))
+
+there :: String -> Maybe a -> IO a
+there what = must what . maybe (Left what) Right
+
+-- To someone, the last first.
+subjects :: DB -> String -> IO [String]
+subjects db email = always db (select (do { l <- from letters; where_ (l.address .== val email); descending l.id; pure (col l.subject) }))
+
+past :: DB -> Seat -> IO [Deed]
+past db s = (.rows) <$> always db (Staff.deedsOf (Just (number s)) (Search {text = "", which = "", page = 0}))
+
+file :: DB -> Seat -> IO ClientPage
+file db s = always db (Staff.client set (number s)) >>= there "no such merchant"
+
+-- With all that is asked for, and not approved yet.
+complete :: DB -> String -> String -> IO Seat
+complete db name taxId = do
+  code <- token letterDigits 8
+  mark <- token digits 10
+  user <- does db (signUp set "hash" "123456" code (SignUp {kinds = [Voucher], merchant = name, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True}))
+  who <- always db (whoIs "Portal" user Nothing) >>= there "nobody"
+  _ <- does db (confirmMail set who "123456")
+  s <- seatOf db user
+  does db (saveLogo set s photo)
+  () <$ does db (fill s taxId "Libros")
+  pure s
+
+fill :: Seat -> String -> String -> Tx Wrong ()
+fill s taxId description = profile s >>= \p -> saveProfile set s p {legalName = "UNO SA", taxId, address = "Colonia 1", city = "Montevideo", description}
+
+-- Nobody is approved without the person who asked for something seeing it.
+aPersonDecides :: Property
+aPersonDecides = onDatabase migrations $ \db -> do
+  s <- complete db "Una" "217654320019"
+  first <- (.client.status) <$> file db s
+  _ <- always db (() <$ update merchants (\m -> [m.status .= tag Reviewing]) (\m -> m.id .== val s.merchant))
+  asked <- staffDoes db s (AskChanges "Una foto del local")
+  before <- file db s
+  does db (fill s "217654320019" "Libros y juegos")
+  after <- file db s
+  ok <- staffDoes db s Approve
+  end <- file db s
+  mails <- subjects db s.email
+  pure (conjoin [first === Approved, asked === "", (before.client.status, before.statusNote, before.review) === (Reviewing, "Una foto del local", False), (after.client.status, after.review) === (Reviewing, True), ok === "", (end.client.status, end.statusNote, end.review) === (Approved, "", False)
+    , take 2 mails === ["Tu cuenta está aprobada", "Revisamos tu cuenta"]])
+
+aClosedAccountIsShut :: Property
+aClosedAccountIsShut = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  card <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 100)) Many)) (Units 5 Here) Forever
+  _ <- publish db s [card]
+  mute <- staffDoes db s (Close " ")
+  ok <- staffDoes db s (Close "Lo pidió")
+  who <- always db (whoIs "Portal" s.user Nothing)
+  page <- there "nobody" who >>= always db . me
+  bought <- transaction db (buy "K7MQ4XR9TPWD" Nothing "Lucía" (Buy {product = card, amount = Nothing, reference = "1", person = Nothing}))
+  again <- staffDoes db s Reopen
+  back <- file db s
+  pure (conjoin [mute === "Falta el motivo", ok === "", (page.closed, (.name) <$> page.merchant) === (s.store, Nothing), why bought === "Ese producto no está a la venta", again === "", (back.client.status, back.review) === (Reviewing, True)])
+
+aSuspensionIsLifted :: Property
+aSuspensionIsLifted = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- staffDoes db s (Suspend "No responde")
+  b <- staffDoes db s (Suspend "No responde")
+  c <- staffDoes db s Approve
+  mails <- subjects db s.email
+  pure ((a, b, c) === ("", "Sólo se suspende una cuenta aprobada", "") .&&. take 2 mails === ["Tu cuenta vuelve a estar activa", "Suspendimos tu cuenta"])
+
+aCurpIsNoRfc :: Property
+aCurpIsNoRfc = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  let with land number' = always db (() <$ update merchants (\m -> [m.country .= val land, m.taxId .= val number']) (\m -> m.id .== val s.merchant))
+  with "MX" "GODE561231HDFRRN04"
+  curp <- staffDoes db s TaxOk
+  with "MX" "GODE561231GR8"
+  rfc <- staffDoes db s TaxOk
+  pure ((curp, rfc) === ("Falta el RFC: con la CURP no se verifican sus datos fiscales", ""))
+
+-- What was sold was sold for what it said.
+aValueIsCorrectedUnsold :: Property
+aValueIsCorrectedUnsold = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  cut <- product' db s (plainProduct "Descuento" (Percent 14 "")) (Brought ["UNO1", "DOS2"]) Forever
+  _ <- publish db s [cut]
+  kind <- staffDoes db s (Correct cut (Off (units 15) "") "Era otro")
+  mute <- staffDoes db s (Correct cut (Percent 15 "") "")
+  wide <- staffDoes db s (Correct cut (Percent 115 "") "Era otro")
+  ok <- staffDoes db s (Correct cut (Percent 15 "") "Era del 15 %")
+  offer <- map (.offer) <$> always db (productsOf s (Just cut))
+  mail <- always db (select (do { l <- from letters; where_ (l.address .== val s.email); descending l.id; page 1 0; pure (col l.body) }))
+  _ <- purchase db cut Nothing
+  late <- staffDoes db s (Correct cut (Percent 20 "") "Era otro")
+  deeds <- past db s
+  pure (conjoin [kind === "Es otro tipo de valor: para eso, que cree un producto nuevo", mute === "Falta el motivo", property (wide /= ""), ok === "", offer === [Percent 15 ""], property (S.isPrefixOf "Ya vendió" late)
+    , counterexample (show mail) (all (\x -> any (S.isInfixOf x) mail) ["Antes: 14% off", "Ahora: 15% off", "Motivo: Era del 15 %", "revisá ahí"]), property (any (\d -> d.what == "Corrigió el valor de Descuento: 14% off → 15% off. Era del 15 %") deeds)])
+
+aNameIsChangedAlways :: Property
+aNameIsChangedAlways = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  card <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 100)) Many)) (Units 5 Here) Forever
+  _ <- publish db s [card]
+  _ <- purchase db card Nothing
+  ok <- staffDoes db s (Rename card " Tarjeta de regalo ")
+  same <- staffDoes db s (Rename card "Tarjeta de regalo")
+  names <- map (.name) <$> always db (productsOf s Nothing)
+  (other', _) <- merchant db
+  foreign' <- staffDoes db other' (Rename card "Otra")
+  pure ((ok, same, names, foreign') === ("", "Ya se llama así", ["Tarjeta de regalo"], "Ese producto no está"))
+
+itGoesBackToDraft :: Property
+itGoesBackToDraft = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  card <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 100)) Many)) (Units 5 Here) Forever
+  pub <- publish db s [card]
+  shown' <- staffDoes db s (ToDraft card)
+  paused <- staffDoes db s (PausePub pub)
+  ok <- staffDoes db s (ToDraft card)
+  status <- map (.status) <$> always db (productsOf s (Just card))
+  pure (conjoin [property (S.isPrefixOf "Está en una publicación" shown'), (paused, ok) === ("", ""), status === [Draft]])
+
+theFirstAdminAcceptsTheTerms :: Property
+theFirstAdminAcceptsTheTerms = onDatabase migrations $ \db -> do
+  let new email = Staff.newClient set "CODE1234" "a-token" runs (NewClient {name = "Nueva", country = "UY", kinds = [Discount], admin = "Eva", email})
+      come terms = Accept {token = "a-token", password = "secreto123", terms}
+  bad <- transaction db (new "eva")
+  n <- does db (new "eva@example.com")
+  asked <- always db (invitation set "a-token")
+  no <- transaction db (accept "hash" False (come False))
+  user <- does db (accept "hash" False (come True))
+  s <- seatOf db user
+  page <- file db s
+  again <- transaction db (accept "hash" False (come True))
+  let theirs = number s == n && page.terms
+  pure (conjoin [why bad === "Ese email no es válido", ((\i -> (i.store, i.role, i.known, i.terms)) <$> asked) === Just ("Nueva", "Administrador", False, True), why (() <$ no) === "Para seguir hay que aceptar los Términos y Condiciones", property theirs, property (why (() <$ again) /= "")])
+
+whoRunsThePlatform :: Property
+whoRunsThePlatform = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  -- who has an account comes in with it, and who does not is not of the team until they come
+  () <- does db (Staff.addColleague set "one" runs ("Ana", s.email))
+  () <- does db (Staff.addColleague set "two" runs ("Leo", "Leo@example.com"))
+  before <- always db (Staff.colleagues runs)
+  leo <- does db (accept "hash" False (Accept {token = "two", password = "secreto123", terms = False}))
+  who <- always db (whoIs "Portal" leo Nothing)
+  twice <- transaction db (Staff.addColleague set "three" runs ("Leo", "leo@example.com"))
+  itself <- transaction db (Staff.removeColleague (runs {user = leo}) (let UsersId n = leo in n))
+  () <- does db (Staff.removeColleague runs (let UsersId n = leo in n))
+  gone <- always db (whoIs "Portal" leo Nothing)
+  pure (conjoin [map (\c -> (c.email, c.waiting)) before === [(s.email, False), ("leo@example.com", True)], ((.staff) <$> who) === Just True, why twice === "Ya es del equipo", why itself === "No podés sacarte a vos: pedíselo a otra persona del equipo", ((.staff) <$> gone) === Just False])
+
+-- A merchant with a sale that is settled, and must have been paid yesterday.
+overdue :: DB -> IO (Seat, Payout)
+overdue db = do
+  (s, bs) <- merchant db
+  good <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 1000)) Many)) (Brought ["UNO1", "DOS2"]) Forever
+  _ <- publish db s [good]
+  _ <- purchase db good Nothing
+  always db (() <$ sql [T "update sales set at = at - interval '40 days'"])
+  _ <- always db (closePeriod set "2099-01-01" s.merchant)
+  always db (() <$ sql [T "update payouts set pay_by = now() - interval '1 day'"])
+  always db (payoutsOf (Just s.merchant) Nothing) >>= \case
+    x : _ -> pure (s, x)
+    [] -> error ("no payout" ++ show (length bs))
+
+theMorningSaysWhatWaits :: Property
+theMorningSaysWhatWaits = onDatabase migrations $ \db -> do
+  always db (moment >>= \now -> insert (Users {id = fresh, name = val "Romina", email = val "romina@example.com", password = val Nothing, lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}))
+  always db (Staff.morning set)
+  quiet <- subjects db "romina@example.com"
+  (s, x) <- overdue db
+  always db (Staff.morning set)
+  told <- always db (select (do { l <- from letters; where_ (l.address .== val "romina@example.com"); pure ((,) <$> col l.subject <*> col l.body) }))
+  w <- always db Staff.waits
+  pure (conjoin [quiet === [], map fst told === ["Hay pagos vencidos"], counterexample (show told) (all (\(_, b) -> S.isInfixOf (s.store ++ ", STL-0001: " ++ price "UYU" x.net) b && S.isInfixOf "- Liquidaciones para pagar: 1" b) told), (w.toPay, w.late, w.issues) === (1, 1, 0)])
+
+whatIsLateComesFirst :: Property
+whatIsLateComesFirst = onDatabase migrations $ \db -> do
+  (s, _) <- overdue db
+  (_, _) <- merchant db
+  let only which = map (.merchant) . (.rows) <$> always db (Staff.allPayouts (Search {text = "", which, page = 0}))
+      listed which text = (\l -> (l.count, map (.name) l.rows)) <$> always db (Staff.clients (Search {text, which, page = 0}))
+  late <- only "late"
+  paid <- only "Paid"
+  all' <- fst <$> listed "" ""
+  one <- listed "" (S.toUpper s.store)
+  waiting <- fst <$> listed "waiting" ""
+  pure ((late, paid, all', one, waiting) === ([s.store], [], 2, (1, [s.store]), 0))
+
+-- The merchant reads the brand, and the platform the person.
+whoDidItIsKept :: Property
+whoDidItIsKept = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  () <- does db (Staff.does set s.user (number s, SetZone "America/Buenos_Aires"))
+  wrong' <- staffDoes db s (SetZone "Marte/Olimpo")
+  deeds <- take 1 <$> past db s
+  theirs <- always db (events s 0)
+  pure (conjoin [map (\d -> (d.signed, d.who, d.what)) deeds === [("Regalos", "Ana", "Cambió la zona horaria: America/Montevideo → America/Buenos_Aires")], take 1 (map (.who) theirs.rows) === ["Regalos"], wrong' === "Esa zona horaria no existe"])

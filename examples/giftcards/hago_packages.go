@@ -9,7 +9,6 @@ package main
 import (
 	_ "github.com/Ragnagrok/lif"
 	_ "github.com/Ragnagrok/lif/clock"
-	_ "github.com/Ragnagrok/lif/pdf"
 	_ "github.com/Ragnagrok/lif/pg"
 	_ "github.com/Ragnagrok/lif/safe"
 	_ "github.com/Ragnagrok/vef/dom"

@@ -4,11 +4,10 @@
 module Payouts where
 
 import Access
-import Account
 import Api
 import Control.Monad
 import Data.List (nub, sortOn)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import qualified Data.String as S
 import Data.Time (Time, addSeconds)
 import Domain
@@ -79,46 +78,17 @@ closePeriod set today merchant = do
           new@(PayoutsId i) <- insertGet (Payouts
             { id = fresh, merchantId = val merchant, number = val n, kind = tag way, currency = val currency, every = tag every, since = val since, until = val until, gross = val gross, commission = val commission
             , status = tag (if way == PaymentOrder then OnTheWay else Pending), note = val "", payBy = val (if way == PaymentOrder then Just pay else Nothing), invoice = val Nothing, reference = val "", proof = val Nothing
-            , paidAt = val Nothing, receivedAt = val Nothing, receivedBy = val "", assumedFrom = val Nothing, issue = val "", issueOpen = val False, reminded = val False, createdAt = val now
-            , accountId = val Nothing, paidCurrency = val Nothing, rate = val Nothing, paidAmount = val Nothing, solvedAt = val Nothing, overdueTold = val False }) (\p -> col p.id)
+            , paidAt = val Nothing, receivedAt = val Nothing, receivedBy = val "", assumedFrom = val Nothing, issue = val "", issueOpen = val False, reminded = val False, createdAt = val now }) (\p -> col p.id)
           forM_ these (put' (Just new))
           let net = price currency (minus gross commission)
-              sums = [("Período", name), ("Bruto", price currency gross), ("Comisión", price currency commission), ("Neto", net)]
           if way == PaymentOrder
-            then tell merchant [Admin, Accounting] ("Tenés un pago de " ++ net ++ " en camino") ("Es la " ++ formattedPayout n ++ ", de tus gift cards. No tenés que hacer nada.\n\n" ++ table (sums ++ [("Te pagamos antes del", dated (dayAt zone pay))]) ++ "\n\n" ++ link set i)
-            else do
-              company <- companyFor merchant
-              tell merchant [Admin, Accounting] "Tu liquidación está lista" ("Es la " ++ formattedPayout n ++ ", de tus vouchers. Hacé tu factura por el neto y subila: te pagamos dentro de los " ++ show days ++ " días.\n\n" ++ table sums ++ "\n\n"
-                ++ maybe "Los datos para facturarnos llegan pronto: te los mostramos en la liquidación." (\c -> "Hacela a nombre de:\n\n" ++ table (billing c)) company ++ "\n\n" ++ link set i)
+            then tell merchant [Admin, Accounting] ("Tenés un pago de " ++ net ++ " en camino") ("Es por " ++ name ++ ": " ++ price currency gross ++ " menos " ++ price currency commission ++ " de comisión. Te pagamos antes del " ++ dayAt zone pay ++ ". No tenés que hacer nada.\n\n" ++ link set i)
+            else tell merchant [Admin, Accounting] "Tu liquidación está lista" ("Es por " ++ name ++ ". Hacé tu factura por el neto, " ++ net ++ ", y subila.\n\n" ++ link set i)
           pure [n]
     _ -> pure []
 
 link :: Settings -> Int -> String
 link set i = "Ver la liquidación: " ++ set.address ++ "/liquidaciones/" ++ show i
-
--- As a mail has a table: a line for each.
-table :: [(String, String)] -> String
-table rows = S.intercalate "\n" ["- " ++ k ++ ": " ++ v | (k, v) <- rows]
-
--- Who a merchant bills: the company of its country, or else the international one.
-companyFor :: MerchantsId -> Tx e (Maybe Company)
-companyFor merchant = do
-  land <- landOf merchant
-  found <- companiesOf (Just [land, ""])
-  pure (find (\c -> c.country == land) found <|> find (\_ -> True) found)
-
-landOf :: MerchantsId -> Tx e String
-landOf merchant = fromMaybe "" <$> selectOne (do { m <- from merchants; where_ (m.id .== val merchant); pure (col m.country) })
-
-companiesOf :: Maybe [String] -> Tx e [Company]
-companiesOf these = select $ do
-  c <- from companies
-  whenJust_ these (oneOf c.country)
-  ascending c.country
-  pure ((\country name taxName taxId address -> Company {country, name, taxName, taxId, address}) <$> col c.country <*> col c.name <*> col c.taxName <*> col c.taxId <*> col c.address)
-
-billing :: Company -> [(String, String)]
-billing c = [("Razón social", c.name), (c.taxName, c.taxId), ("Domicilio", c.address)]
 
 put' :: Maybe PayoutsId -> Due -> Tx e ()
 put' to' d = do
@@ -131,94 +101,45 @@ formattedPayout n = "STL-" ++ S.takeEnd (max 4 (S.length (show n))) ("0000" ++ s
 -- As they are read ------------------------------------------------------------
 
 payoutsOf :: Maybe MerchantsId -> Maybe Int -> Tx e [Payout]
-payoutsOf merchant one = payoutsWhere $ \p -> do
-  whenJust_ merchant (\x -> p.merchantId .== val x)
-  whenJust_ one (\n -> p.id .== val (PayoutsId n))
-
-payoutsWhere :: (Payouts Expr -> Query ()) -> Tx e [Payout]
-payoutsWhere which = do
+payoutsOf merchant one = do
   now <- moment
   select $ do
     p <- from payouts
     m <- from merchants
     where_ (m.id .== p.merchantId)
-    which p
+    whenJust_ merchant (\x -> p.merchantId .== val x)
+    whenJust_ one (\n -> p.id .== val (PayoutsId n))
     descending p.id
-    pure ((\(PayoutsId i) name zone number kind currency every since gross commission status ((note', payBy, reference, paidAt, receivedAt, receivedBy), (assumed, issue, issueOpen, invoice, proof, created), (solved, other, rate, paid)) -> Payout
+    pure ((\(PayoutsId i) name zone number kind currency every since gross commission status ((note', payBy, reference, paidAt, receivedAt, receivedBy), (assumed, issue, issueOpen, invoice, proof, created)) -> Payout
         { id = i, number, merchant = name, kind, currency, period = periodName every since, every, gross, commission, net = minus gross commission, status, note = note', payBy = maybe "" (dayAt zone) payBy
-        , late = maybe False (< now) payBy && status `elem` waiting, reference, paidAt = maybe "" (dayAt zone) paidAt
+        , late = maybe False (< now) payBy && status `elem` [OnTheWay, Accepted, Invoiced], reference, paidAt = maybe "" (dayAt zone) paidAt
         , received = maybe "" (\t -> if receivedBy == "" then "Lo dimos por recibido el " ++ dated (dayAt zone t) else "La confirmó " ++ receivedBy ++ " el " ++ dated (dayAt zone t)) receivedAt
-        , assumedOn = maybe "" (\t -> addDays (workingDays 10 (dayAt buenosAires t)) 1) assumed, issue, issueOpen, solved = maybe "" (dayAt zone) solved, invoice = file invoice, proof = file proof, created = dayAt zone created
-        , inAnother = (\currency amount rate -> InAnother {currency, amount, rate}) <$> other <*> paid <*> rate })
+        , assumedOn = maybe "" (\t -> addDays (workingDays 10 (dayAt zone t)) 1) assumed, issue, issueOpen, invoice = file invoice, proof = file proof, created = dayAt zone created })
       <$> col p.id <*> col m.name <*> col m.zone <*> col p.number <*> tagged p.kind <*> col p.currency <*> tagged p.every <*> col p.since <*> col p.gross <*> col p.commission <*> tagged p.status
-      <*> ((,,) <$> ((,,,,,) <$> col p.note <*> col p.payBy <*> col p.reference <*> col p.paidAt <*> col p.receivedAt <*> col p.receivedBy)
-               <*> ((,,,,,) <$> col p.assumedFrom <*> col p.issue <*> col p.issueOpen <*> col p.invoice <*> col p.proof <*> col p.createdAt)
-               <*> ((,,,) <$> col p.solvedAt <*> col p.paidCurrency <*> col p.rate <*> col p.paidAmount)))
+      <*> ((,) <$> ((,,,,,) <$> col p.note <*> col p.payBy <*> col p.reference <*> col p.paidAt <*> col p.receivedAt <*> col p.receivedBy)
+               <*> ((,,,,,) <$> col p.assumedFrom <*> col p.issue <*> col p.issueOpen <*> col p.invoice <*> col p.proof <*> col p.createdAt)))
   where file = fmap (\(FilesId f) -> f)
 
--- Those that the platform has to pay.
-waiting :: [PayoutStatus]
-waiting = [OnTheWay, Invoiced, Accepted]
-
--- Where the days of a payment are counted from: the platform's.
-buenosAires :: String
-buenosAires = "America/Argentina/Buenos_Aires"
-
-payoutsAsked :: Seat -> AskedPayouts -> Tx e Payouts'
-payoutsAsked s a = do
-  rows <- payoutsWhere (\p -> asked p >> page 50 (50 * a.page))
-  count <- fromMaybe 0 <$> selectOne (do { p <- from payouts; asked p; pure (col countAll) })
-  every <- select (do { p <- from payouts; where_ (p.merchantId .== val s.merchant); groupBy_ p.currency; ascending p.currency; pure ((,) <$> col p.currency <*> col (only (countOf p.id) (oneOf p.status (map show [Pending, Invoiced, Accepted, OnTheWay])))) })
-  accounts <- forM [c | (c, open) <- every, open > 0] (accountFor s.merchant)
-  land <- landOf s.merchant
-  pure (Payouts' {rows, count, currencies = map fst every, noAccount = if any isNothing accounts then Just (bankCurrency land) else Nothing})
-  where
-    asked p = do
-      where_ (p.merchantId .== val s.merchant)
-      -- the fortnights and the weeks that end in a month are of it
-      when (a.month /= "") (where_ (p.until .>= val (a.month ++ "-01") .&& p.until .<= val (a.month ++ "-31")))
-      whenJust_ a.kind (\k -> p.kind .== tag k)
-      whenJust_ a.status (\x -> p.status .== tag x)
-      whenJust_ a.reception (\r -> p.status .== tag Paid .&& (if r == Confirmed then isThere p.receivedAt else isNull p.receivedAt))
-      when (S.strip a.number /= "") (where_ (p.number .== val (fromMaybe 0 (read (S.filter (`S.elem` "0123456789") a.number)))))
-      when (a.currency /= "") (where_ (p.currency .== val a.currency))
-
-payoutPage :: Seat -> Int -> Tx e (Maybe PayoutPage)
-payoutPage s n = payoutsOf (Just s.merchant) (Just n) >>= \case
+payoutPage :: Seat -> [(String, String)] -> Int -> Tx e (Maybe PayoutPage)
+payoutPage s bill n = payoutsOf (Just s.merchant) (Just n) >>= \case
   payout : _ -> do
     dues <- duesOf s.merchant Nothing (Just (PayoutsId n))
-    canBill <- cannotBill s.merchant
-    bill <- if payout.kind == WithInvoice then companyFor s.merchant else pure Nothing
-    paidTo <- join <$> selectOne (do { p <- from payouts; where_ (p.id .== val (PayoutsId n)); pure (col p.accountId) })
-    account <- maybe (accountFor s.merchant payout.currency) (\b -> firstOf <$> banksWhere (\x -> x.id .== val b)) paidTo
-    land <- landOf s.merchant
-    days <- maybe 30 (\(_, d, _) -> d) <$> agreed s.merchant
+    tax <- selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (tagged m.taxStatus) })
+    account <- accountFor s.merchant payout.currency
     pure (Just (PayoutPage
-      { payout, lines = [PayoutLine {what = d.what, code = d.code, at = dayAt s.zone d.at, gross = d.amount, commission = commissionOf d} | d <- dues], bill, canBill = if payout.kind == WithInvoice then canBill else Nothing
-      , account = maybe "" (\k -> accountName k.bank) account, payIn = maybe (bankCurrency land) (.bank.currency) account, days }))
+      { payout, lines = [PayoutLine {what = d.what, code = d.code, at = dayAt s.zone d.at, gross = d.amount, commission = commissionOf d} | d <- dues], bill = if payout.kind == WithInvoice then bill else []
+      , canBill = if tax == Just Verified then Nothing else Just "Para facturar, tus datos fiscales tienen que estar verificados"
+      , account = fromMaybe "" account }))
   [] -> pure Nothing
 
-firstOf :: [a] -> Maybe a
-firstOf = find (const True)
-
--- Why a merchant cannot send an invoice yet.
-cannotBill :: MerchantsId -> Tx e (Maybe String)
-cannotBill merchant = do
-  found <- selectOne (do { m <- from merchants; where_ (m.id .== val merchant); pure ((,,) <$> tagged m.taxStatus <*> col m.country <*> col m.taxId) })
-  pure (case found of
-    Just (Verified, "MX", taxId) | S.length (S.filter (\c -> not (S.elem c " -")) taxId) == 18 -> Just "Para facturar en México hace falta tu RFC: con la CURP no se puede"
-    Just (Verified, _, _) -> Nothing
-    _ -> Just "Para facturar, tus datos fiscales tienen que estar verificados")
-
 -- The account it is paid to: in its currency, or else in the merchant's own.
-accountFor :: MerchantsId -> String -> Tx e (Maybe Kept)
+accountFor :: MerchantsId -> String -> Tx e (Maybe String)
 accountFor merchant currency = do
-  land <- landOf merchant
-  found <- banksWhere (\b -> b.merchantId .== val merchant .&& b.status .== tag BankVerified .&& oneOf b.currency [currency, bankCurrency land])
-  pure (firstOf (sortOn (\k -> k.bank.currency /= currency) found))
-
-accountName :: Bank -> String
-accountName b = b.bank ++ " terminada en " ++ b.ending ++ ", en " ++ b.currency
+  land <- fromMaybe "" <$> selectOne (do { m <- from merchants; where_ (m.id .== val merchant); pure (col m.country) })
+  found <- select (do { b <- from bankAccounts; where_ (b.merchantId .== val merchant .&& b.status .== tag BankVerified .&& oneOf b.currency [currency, bankCurrency land]); pure ((,,) <$> col b.currency <*> col b.bank <*> col b.ending) })
+  pure (case sortOn (\(c, _, _) -> c /= currency) found of
+    (c, bank, ending) : _ -> Just (bank ++ " terminada en " ++ ending ++ ", en " ++ c)
+    [] -> Nothing)
 
 -- What the merchant does -------------------------------------------------------
 
@@ -241,7 +162,8 @@ sendInvoice :: Seat -> (Int, Upload) -> Tx Wrong ()
 sendInvoice s (n, u) = do
   p <- mineOne s n
   needs "" "Sólo se sube la factura de una liquidación pendiente" (p.kind == WithInvoice && p.status `elem` [Pending, Invoiced])
-  cannotBill s.merchant >>= mapM_ (refuse . wrong)
+  tax <- selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (tagged m.taxStatus) })
+  needs "" "Para facturar, tus datos fiscales tienen que estar verificados" (tax == Just Verified)
   needs "file" "Subí un PDF, JPG, PNG o WebP" (image u || u.type_ == "application/pdf")
   same <- selectOne (do { x <- from payouts; f <- from files; where_ (x.merchantId .== val s.merchant .&& x.invoice .== some f.id .&& f.content .== val u.content .&& x.id ./= val (PayoutsId n) .&& x.status ./= tag Rejected); pure (col x.number) })
   forM_ same (\k -> refuse (Wrong {field = "file", why = "Es la misma factura de la " ++ formattedPayout k ++ ": cada liquidación lleva la suya"}))
@@ -266,7 +188,7 @@ complain set s (n, text) = do
   needs "issue" "Contanos qué pasó, entre 10 y 2.000 caracteres" (let k = S.length (S.strip text) in k >= 10 && k <= 2000)
   needs "" "Ese pago ya figura como recibido" (p.status == Paid && not p.received)
   needs "" "Ya nos avisaste: lo estamos revisando" (not p.issueOpen)
-  change n (\x -> [x.issue .= val (S.strip text), x.issueOpen .= val True, x.solvedAt .= val Nothing])
+  change n (\x -> [x.issue .= val (S.strip text), x.issueOpen .= val True])
   note s ("Avisó que algo no cuadra en la " ++ formattedPayout p.number)
   tellStaff (s.store ++ " avisó que algo no cuadra en la " ++ formattedPayout p.number) (S.strip text ++ "\n\nMientras no se resuelva, el pago no se da por recibido.\n\nVer la liquidación: " ++ set.address ++ "/plataforma/liquidaciones")
 
@@ -279,57 +201,15 @@ acceptInvoice set n = do
   change n (\x -> [x.status .= tag Accepted])
   tell p.merchant [Admin, Accounting] "Aprobamos tu factura" ("Te vamos a pagar " ++ price p.currency p.net ++ " por la " ++ formattedPayout p.number ++ ".\n\n" ++ link set n)
 
--- In the currency of the account: when it is not the payout's, at a rate.
-pay :: Settings -> Paying -> Tx Wrong ()
-pay set x = do
-  p <- stateOf x.id
-  needs "" "No está lista para pagar" (p.status `elem` [Accepted, OnTheWay])
-  needs "reference" "Falta la referencia de la transferencia" (S.strip x.reference /= "")
-  to <- orWrong "El comercio no tiene una cuenta verificada para esa moneda" (accountFor p.merchant p.currency)
-  other <- if to.bank.currency == p.currency then pure Nothing else case x.rate of
-    Just rate | rate > zero -> pure (Just (InAnother {currency = to.bank.currency, rate, amount = exchanged rate p.net}))
-    _ -> refuse (Wrong {field = "rate", why = "Falta el tipo de cambio: cuántos " ++ p.currency ++ " son un " ++ to.bank.currency})
-  proof <- forM x.proof proofOf
-  now <- moment
-  change x.id (\c -> [ c.status .= tag Paid, c.reference .= val (S.strip x.reference), c.paidAt .= val (Just now), c.assumedFrom .= val (Just now), c.proof .= val proof, c.accountId .= val (Just (BankAccountsId to.bank.id))
-    , c.paidCurrency .= val ((.currency) <$> other), c.rate .= val ((.rate) <$> other), c.paidAmount .= val ((.amount) <$> other) ])
-  tell p.merchant [Admin, Accounting] ("Te pagamos " ++ price p.currency p.net) ("Es la " ++ formattedPayout p.number ++ ". Según tu banco, puede tardar unos días hábiles en acreditarse.\n\n"
-    ++ table ([("Cuenta", accountName to.bank), ("Referencia", S.strip x.reference)] ++ concat [[("Monto transferido", price o.currency o.amount), ("Tipo de cambio", rateText p.currency o)] | Just o <- [other]])
-    ++ "\n\n¿Te llegó?\n\nConfirmar que lo recibí: " ++ address ++ "?recepcion=confirmar\n¿Algo no cuadra?: " ++ address ++ "?recepcion=avisar" ++ maybe "" (\(FilesId f) -> "\nVer comprobante de pago: " ++ set.address ++ "/archivos/" ++ show f) proof)
-  where address = set.address ++ "/liquidaciones/" ++ show x.id
-
-rateText :: String -> InAnother -> String
-rateText currency o = "1 " ++ o.currency ++ " = " ++ price currency o.rate
-
-proofOf :: Upload -> Tx Wrong FilesId
-proofOf u = do
-  needs "proof" "Subí un PDF, JPG, PNG o WebP" (image u || u.type_ == "application/pdf")
-  saveFile u
-
-attachProof :: Settings -> (Int, Upload) -> Tx Wrong ()
-attachProof set (n, u) = do
+pay :: Settings -> (Int, String) -> Tx Wrong ()
+pay set (n, reference) = do
   p <- stateOf n
-  needs "" "Todavía no está pagada" (p.status == Paid)
-  file@(FilesId f) <- proofOf u
-  change n (\c -> [c.proof .= val (Just file)])
-  tell p.merchant [Admin, Accounting] ("El comprobante de la " ++ formattedPayout p.number) ("Es de la transferencia de " ++ price p.currency p.net ++ ".\n\nVer comprobante de pago: " ++ set.address ++ "/archivos/" ++ show f)
-
-saveCompany :: Company -> Tx Wrong ()
-saveCompany c = do
-  needs "country" "Ese país no está" (c.country == "" || isJust (country c.country))
-  forM_ [("name", c.name), ("taxName", c.taxName), ("taxId", c.taxId), ("address", c.address)] (\(field, t) -> needs field "Falta este dato" (S.strip t /= ""))
-  _ <- delete companies (\x -> x.country .== val c.country)
-  insert (Companies {id = fresh, country = val c.country, name = val (S.strip c.name), taxName = val (S.strip c.taxName), taxId = val (S.strip c.taxId), address = val (S.strip c.address)})
-
--- What should have been paid and was not: told once, to those who pay.
-overdue :: Settings -> Tx e ()
-overdue set = do
+  needs "" "No está lista para pagar" (p.status `elem` [Accepted, OnTheWay])
+  needs "reference" "Falta la referencia de la transferencia" (S.strip reference /= "")
+  account <- orWrong "El comercio no tiene una cuenta verificada para esa moneda" (accountFor p.merchant p.currency)
   now <- moment
-  late <- payoutsWhere (\p -> where_ (not_ p.overdueTold .&& oneOf p.status (map show waiting) .&& p.payBy .< some (val now)))
-  unless (null late) $ do
-    _ <- update payouts (\p -> [p.overdueTold .= val True]) (\p -> oneOf p.id [PayoutsId x.id | x <- late])
-    tellStaff (if length late == 1 then "Hay una liquidación vencida" else "Hay " ++ show (length late) ++ " liquidaciones vencidas") ("Pasó la fecha en que había que pagarlas.\n\n" ++ table [(x.merchant ++ ", " ++ formattedPayout x.number, price x.currency x.net ++ ", el " ++ dated x.payBy) | x <- late]
-      ++ "\n\nVer las liquidaciones: " ++ set.address ++ "/plataforma/liquidaciones")
+  change n (\x -> [x.status .= tag Paid, x.reference .= val (S.strip reference), x.paidAt .= val (Just now), x.assumedFrom .= val (Just now)])
+  tell p.merchant [Admin, Accounting] ("Te pagamos " ++ price p.currency p.net) ("Es la " ++ formattedPayout p.number ++ ", a tu cuenta de " ++ account ++ ". Referencia: " ++ S.strip reference ++ ". Contanos si te llegó:\n\n" ++ link set n)
 
 -- What it had goes back to what is not paid, and into the next one.
 rejectPayout :: Settings -> (Int, String) -> Tx Wrong ()
@@ -347,7 +227,7 @@ solveIssue set n = do
   p <- stateOf n
   needs "" "No tiene ningún aviso abierto" p.issueOpen
   now <- moment
-  change n (\x -> [x.issueOpen .= val False, x.assumedFrom .= val (Just now), x.reminded .= val False, x.solvedAt .= val (Just now)])
+  change n (\x -> [x.issueOpen .= val False, x.assumedFrom .= val (Just now), x.reminded .= val False])
   tell p.merchant [Admin, Accounting] ("Resolvimos tu aviso de la " ++ formattedPayout p.number) ("Si te llegó, confirmalo. Si sigue sin cuadrar, volvé a avisarnos.\n\n" ++ link set n)
 
 -- A new agreement is for what is not settled, and for the payouts with an
@@ -373,7 +253,6 @@ agree set merchant a = do
       pure (col c.saleId)
     settled <- select (do { x <- from sales; p <- from payouts; where_ (x.merchantId .== val merchant .&& x.payoutId .== some p.id .&& oneOf p.status (map show [Accepted, OnTheWay, Paid])); pure (col x.id) })
     let kept' = nub (settled ++ [i | Just i <- fixed])
-    _ <- update sales (\x -> [x.recalculatedAt .= val (Just now)]) (\x -> mine' x .&& isThere x.points .&& x.points ./= some (val points) .&& not_ (oneOf x.id kept'))
     update sales (\x -> [x.points .= val (Just points)]) (\x -> mine' x .&& not_ (oneOf x.id kept'))
   forM_ open $ \(p@(PayoutsId n), number, status, gross, was) -> do
     dues <- duesOf merchant Nothing (Just p)
@@ -387,27 +266,15 @@ agree set merchant a = do
 unanswered :: Tx e [PayoutsId]
 unanswered = select (do { p <- from payouts; where_ (p.status .== tag Paid .&& isNull p.receivedAt .&& not_ p.issueOpen); pure (col p.id) })
 
--- Ten working days with no word is a yes, as the next one begins where the
--- platform is.
-assume :: PayoutsId -> Tx e ()
-assume payout = do
+-- Ten working days with no word is a yes, and at the fifth we ask again.
+assume :: Settings -> PayoutsId -> Tx e ()
+assume set payout = do
   now <- moment
-  open <- silent payout
-  forM_ open $ \(n, _, _, t, _) -> when (dayAt buenosAires now > workingDays 10 (dayAt buenosAires t)) $
-    change n (\x -> [x.receivedAt .= val (Just now), x.receivedBy .= val ""])
-
--- At the fifth we ask again, once.
-remind :: Settings -> PayoutsId -> Tx e ()
-remind set payout = do
-  now <- moment
-  open <- silent payout
-  forM_ open $ \(n, merchant, number, t, reminded) -> when (dayAt buenosAires now >= workingDays 5 (dayAt buenosAires t) && not reminded) $ do
-    change n (\x -> [x.reminded .= val True])
-    let address = set.address ++ "/liquidaciones/" ++ show n
-    tell merchant [Admin, Accounting] ("¿Te llegó el pago de la " ++ formattedPayout number ++ "?") ("Si no nos decís nada, el " ++ dated (addDays (workingDays 10 (dayAt buenosAires t)) 1) ++ " lo damos por recibido.\n\nConfirmar que lo recibí: " ++ address ++ "?recepcion=confirmar\n¿Algo no cuadra?: " ++ address ++ "?recepcion=avisar")
-
-silent :: PayoutsId -> Tx e (Maybe (Int, MerchantsId, Int, Time, Bool))
-silent payout = join <$> selectOne (do
-  p <- from payouts
-  where_ (p.id .== val payout .&& p.status .== tag Paid .&& isNull p.receivedAt .&& not_ p.issueOpen)
-  pure ((\(PayoutsId n) merchant number from' reminded -> (\t -> (n, merchant, number, t, reminded)) <$> from') <$> col p.id <*> col p.merchantId <*> col p.number <*> col p.assumedFrom <*> col p.reminded))
+  open <- selectOne (do { p <- from payouts; m <- from merchants; where_ (p.id .== val payout .&& m.id .== p.merchantId .&& p.status .== tag Paid .&& isNull p.receivedAt .&& not_ p.issueOpen); pure ((,,,,,) <$> col p.id <*> col p.merchantId <*> col p.number <*> col p.assumedFrom <*> col p.reminded <*> col m.zone) })
+  forM_ open $ \(PayoutsId n, merchant, number, from', reminded, zone) -> forM_ from' $ \t -> do
+    let today = dayAt zone now
+        paidOn = dayAt zone t
+    if today > workingDays 10 paidOn then change n (\x -> [x.receivedAt .= val (Just now), x.receivedBy .= val ""])
+      else when (today >= workingDays 5 paidOn && not reminded) $ do
+        change n (\x -> [x.reminded .= val True])
+        tell merchant [Admin, Accounting] ("¿Te llegó el pago de la " ++ formattedPayout number ++ "?") ("Confirmalo, o contanos si algo no cuadra.\n\n" ++ link set n)

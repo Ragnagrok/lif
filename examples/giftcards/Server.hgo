@@ -32,8 +32,7 @@ import Migrations
 import Network.HTTP.Call (callRoutes)
 import Network.HTTP.Server hiding (Handler, Settings)
 import qualified Network.HTTP.Server as Http
-import Papers
-import Payouts (assume, closePeriod, formattedPayout, overdue, payoutPage, remind, unanswered)
+import Payouts (assume, closePeriod, unanswered)
 import Rest
 import Schema hiding (files)
 import qualified Schema
@@ -72,15 +71,14 @@ main = do
 
 working :: DB -> Settings -> Maybe (String, String) -> IO ()
 working db set smtp = do
-  let handlers = mailsAs (page set) smtp : Exports.handler : doing closing closeOf : doing assuming (assume . PayoutsId) : doing reminding (remind set . PayoutsId) : Shop.handlers db set.secret
+  let handlers = mailsAs (page set) smtp : Exports.handler : doing closing closeOf : doing assuming (assume set . PayoutsId) : Shop.handlers db set.secret
   -- several at once: a shop that does not answer does not hold the mails
   _ <- forkIO (work db 3 handlers)
   keep db
     [ planned "close-periods" (daily 9) (\at -> Staff.everyone >>= mapM_ (\(MerchantsId n) -> enqueue closing (n, at)))
-    , planned "assume-received" (daily 3) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue assuming n)) -- 00:00 in Argentina
-    , planned "remind-received" (daily 12) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue reminding n))
-    , planned "tell-overdue" (daily 12) (\_ -> overdue set)
-    , planned "forget-people" (daily 6) (\_ -> () <$ forgetPeople)
+    , planned "assume-received" (daily 10) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue assuming n))
+    , planned "forget-people" (daily 6) (\_ -> forgetPeople >> Staff.forgetLetters)
+    , planned "staff-morning" (daily 12) (\_ -> Staff.morning set)
     , planned "sweep-coupons" (daily 7) (\_ -> Shop.sweep)
     ]
   where
@@ -99,21 +97,20 @@ closing = queue "close-period"
 assuming :: Queue Int
 assuming = queue "assume-received"
 
-reminding :: Queue Int
-reminding = queue "remind-received"
-
 -- The server -----------------------------------------------------------
 
 serving :: DB -> Settings -> String -> IO ()
 serving db set port = do
   shopRoutes <- fakeShop "UYU" "permiso-de-prueba" set.address
-  let calls = callRoutes (whoAsks db) (portalOf db set) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set)
-      all' = sessions db set ++ [fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
+  let calls = callRoutes (whoAsks db) (portalOf db set bill) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set)
+      all' = sessions db set ++ [fileRoute db, heard' db set] ++ rest db set ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
   listen ("localhost:" ++ port) >>= \case
     Left why -> putStrLn why >> exitWith (ExitFailure 1)
     Right l -> do
       putStrLn ("serving on " ++ set.address)
       serveOn defaultSettings {maxBody = 16000000} l [route "/" (guarded (routes all'))]
+  where
+    bill = [("Razón social", set.brand ++ " S.A."), ("RUT", "21 000000 0018"), ("Domicilio", "Calle de ejemplo 123, Montevideo"), ("Concepto", "Gift cards y vouchers vendidos en el período")]
 
 -- What the browser is told for every page.
 guarded :: Http.Handler -> Http.Handler
@@ -215,19 +212,6 @@ fileRoute db = route "GET /archivos/{id}" $ \r -> case read (pathValue "id" r) o
           sheet <- selectOne (do { x <- from exports; where_ (x.merchantId .== val s.merchant .&& x.fileId .== some (val (FilesId n)) .&& (x.userId .== val s.user .|| val (s.role == Admin))); pure (col x.id) })
           paper <- if not (can s.role SeePayouts) then pure Nothing else selectOne (do { x <- from payouts; where_ (x.merchantId .== val s.merchant .&& (x.invoice .== some (val (FilesId n)) .|| x.proof .== some (val (FilesId n)))); pure (col x.id) })
           pure (isJust sheet || isJust paper)
-
--- The order of payment of a payout, for who may see it.
-orderRoute :: DB -> Settings -> Route
-orderRoute db set = route "GET /liquidaciones/{id}/orden-de-pago.pdf" $ \r -> do
-  who <- whoAsks db r
-  case (who >>= (.seat), read (pathValue "id" r)) of
-    (Just s, Just n) | can s.role SeePayouts -> do
-       found <- always db ((,) <$> profile s <*> payoutPage s n)
-       pure $ case found of
-         (p, Just x) | x.payout.kind == PaymentOrder ->
-           withHeader "Cache-Control" "private, no-store" (withHeader "Content-Disposition" ("inline; filename=\"" ++ formattedPayout x.payout.number ++ ".pdf\"") (bytes "application/pdf" (paymentOrder set.brand p s.country x)))
-         _ -> notFound
-    _ -> pure notFound
 
 -- What the shop tells of an order.
 heard' :: DB -> Settings -> Route

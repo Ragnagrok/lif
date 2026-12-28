@@ -79,7 +79,7 @@ legend { padding: 0; margin-bottom: .375rem; }
 .ending { display: grid; gap: .75rem; }
 .row { display: flex; flex-wrap: wrap; gap: .625rem; align-items: center; }
 .filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; max-width: none !important; }
-.filters .field { flex: 0 1 11.5rem; } .filters .field:has(select) { flex-basis: 13rem; }
+.filters .field { flex: 0 1 11.5rem; } .filters .field:has(select) { flex-basis: 13rem; } .search .field:has(input) { flex-basis: 25rem; } .search .field:has(select) { flex-basis: 16rem; }
 .code { font-family: Mono, ui-monospace, monospace; font-variant-ligatures: none; }
 code.code { font-size: .9375rem; overflow-wrap: anywhere; }
 
@@ -236,6 +236,7 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 .lot { border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem 1.5rem; display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 .lot > header { display: flex; flex-wrap: wrap; gap: .375rem .875rem; align-items: center; }
 .lot.closed { background: var(--ground); }
+.letter { border-bottom: 1px solid var(--line); padding: .25rem 0; } .letter .hint { margin-left: .75rem; font-weight: 400; } .letter .terms { margin: .5rem 0 .75rem; }
 .change { padding-top: 1rem; border-top: 1px solid var(--line); }
 .coupons select { width: auto; min-width: 12rem; min-height: 2.25rem; padding-block: .25rem; }
 .kind-row { display: flex; flex-wrap: wrap; gap: .625rem; align-items: center; padding: .375rem 0; }
@@ -314,7 +315,6 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 /* Out of the way of what one is reading, where there is room */
 @media (min-width: 52.01rem) { .toast { left: auto; right: 1.5rem; transform: none; } }
 @media (max-width: 52rem) {
-  .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
   .shell { display: block; background: none; }
   .bar { display: flex; justify-content: space-between; align-items: center; padding: .5rem 1rem; position: sticky; top: 0; background: var(--stamp-deep); z-index: 5; }
   .side { display: none; position: static; height: auto; padding: 0 1rem 1.5rem; }
@@ -353,7 +353,3 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; } }
 @media (forced-colors: active) { .fill, .slip, .stub, .rack td, .price { forced-color-adjust: none; } }
-
-/* The agreement, and whether a payment arrived */
-.agreement, .reception { padding: 1.25rem 1.5rem; background: var(--ground); border-radius: 6px; }
-.agreement .facts { margin: 0; }

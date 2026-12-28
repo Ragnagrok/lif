@@ -4,7 +4,6 @@ module Account where
 
 import Access
 import Api
-import Banks
 import Control.Monad
 import qualified Crypto.Hash as Hash
 import Data.List (intercalate)
@@ -52,12 +51,12 @@ signUp set hash code inviteCode u = do
   needs "email" "Ya hay una cuenta con ese email: iniciá sesión" (isNothing taken)
   from' <- if S.strip u.invite == "" then pure Nothing else inviter u.invite
   now <- moment
-  user <- insertGet (Users {id = fresh, name = val (S.strip u.name), email = val email, password = val (Just hash), lang = val "es", staff = val False, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now}) (\x -> col x.id)
+  user <- insertGet (Users {id = fresh, name = val (S.strip u.name), email = val email, password = val (Just hash), lang = val "es", staff = val False, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}) (\x -> col x.id)
   merchant <- insertGet (Merchants
     { id = fresh, name = val (S.strip u.merchant), country = val c.code, currency = val c.currency, zone = val (if isZone u.zone then u.zone else c.zone), vat = val (show <$> u.vat)
     , legalName = val "", taxId = val "", taxStatus = tag Checking, taxNote = val "", address = val "", city = val "", category = val "", description = val "", logo = val Nothing
     , email = val email, phone = val (S.strip u.phone), web = val "", instagram = val "", facebook = val "", status = tag Reviewing, statusNote = val "", confirmed = val False
-    , inviteCode = val inviteCode, invitedBy = val from', heard = val u.heard, keysOn = val False, asksOn = val False, createdAt = val now }) (\m -> col m.id)
+    , inviteCode = val inviteCode, invitedBy = val from', heard = val u.heard, keysOn = val False, asksOn = val False, createdAt = val now, termsAt = val (Just now), reviewAt = val Nothing }) (\m -> col m.id)
   insertAll [MerchantKinds {merchantId = val merchant, kind = tag k} | k <- u.kinds]
   insert (MerchantCountries {merchantId = val merchant, country = val c.code})
   insert (Members {id = fresh, merchantId = val merchant, userId = val user, role = tag Admin, invitation = val Nothing, createdAt = val now})
@@ -143,6 +142,7 @@ branchesOf = \case
 me :: Who -> Tx e Me
 me who = do
   others <- seats who.user
+  closed <- fromMaybe "" <$> selectOne (do { m <- from members; t <- from merchants; where_ (m.merchantId .== t.id .&& m.userId .== val who.user .&& isNull m.invitation .&& t.status .== tag Closed); pure (col t.name) })
   merchant <- forM who.seat $ \s -> do
     kinds <- sells s.merchant
     all' <- branchNames s.merchant
@@ -158,7 +158,7 @@ me who = do
     pure (Here' {id = n, name = s.store, role = s.role, kinds, country = s.country, currency = s.currency, zone = s.zone, status = s.status, statusNote = note'
       , keysOn = keysOn || hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, invite})
   confirmed <- maybe (pure who.confirmed) (\s -> fromMaybe True <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.confirmed) })) who.seat
-  pure (Me {name = who.name, email = who.email, lang = who.lang, staff = who.staff, confirmed, merchant, others})
+  pure (Me {name = who.name, email = who.email, lang = who.lang, closed, staff = who.staff, confirmed, merchant, others})
 
 -- The merchant --------------------------------------------------------
 
@@ -189,16 +189,24 @@ lacks land kinds p = [(what, field) | (what, field, there) <- wanted, not there]
         ++ (if any paid kinds then [("Domicilio fiscal", "address", p.address /= "" && p.city /= "")] ++ [("Condición frente al IVA", "vat", isJust p.vat) | land == "AR"] else [])
         ++ [("Descripción", "description", p.description /= ""), ("Logo", "logo", isJust p.logo), ("Mail de contacto", "email", p.email /= ""), ("Celular de contacto", "phone", p.phone /= "")]
 
+-- With nothing missing it is approved at once, unless a person has to look at it: one asked for
+-- changes, or another account has the same number.
 approveIfReady :: Settings -> MerchantsId -> Tx e ()
 approveIfReady set merchant = do
-  found <- selectOne (do { m <- from merchants; where_ (m.id .== val merchant); pure ((,,,) <$> tagged m.status <*> col m.confirmed <*> col m.country <*> col m.name) })
-  forM_ found $ \(status, confirmed, land, name) -> when (status == Reviewing && confirmed) $ do
+  found <- selectOne (do { m <- from merchants; where_ (m.id .== val merchant); pure ((,,,,,,) <$> tagged m.status <*> col m.confirmed <*> col m.country <*> col m.name <*> col m.taxId <*> col m.statusNote <*> col (isThere m.reviewAt)) })
+  forM_ found $ \(status, confirmed, land, name, taxId, asked, waits) -> when (status == Reviewing && confirmed) $ do
     kinds <- sells merchant
     p <- profile (plainSeat merchant)
-    when (lacks land kinds p == []) $ do
-      _ <- update merchants (\m -> [m.status .= tag Approved, m.statusNote .= val ""]) (\m -> m.id .== val merchant)
-      noteAs merchant set.brand "Aprobó la cuenta"
-      tell merchant [Admin] "Tu cuenta está aprobada" ("La cuenta de " ++ name ++ " ya está aprobada: podés avisar que tus publicaciones están listas.\n\nIr al portal: " ++ set.address)
+    twin <- selectOne (do { m <- from merchants; where_ (m.taxId .== val taxId .&& m.country .== val land .&& m.id ./= val merchant); pure (col m.name) })
+    when (lacks land kinds p == []) $ if asked == "" && isNothing twin then do
+       _ <- update merchants (\m -> [m.status .= tag Approved, m.statusNote .= val "", m.reviewAt .= val Nothing]) (\m -> m.id .== val merchant)
+       noteAs merchant set.brand "Aprobó la cuenta"
+       tell merchant [Admin] "Tu cuenta está aprobada" ("La cuenta de " ++ name ++ " ya está aprobada: podés avisar que tus publicaciones están listas.\n\nIr al portal: " ++ set.address)
+      else unless waits $ do
+        now <- moment
+        _ <- update merchants (\m -> [m.reviewAt .= val (Just now)]) (\m -> m.id .== val merchant)
+        let MerchantsId n = merchant
+        tellStaff (name ++ " espera que revisen su cuenta") ((if asked == "" then "Tiene el mismo número fiscal que " ++ fromMaybe "" twin ++ "." else "Le habíamos pedido: " ++ asked) ++ "\n\nVer el comercio: " ++ set.address ++ "/plataforma/comercios/" ++ show n)
 
 -- To read what is a merchant's, for the platform.
 plainSeat :: MerchantsId -> Seat
@@ -394,7 +402,7 @@ invite set t s m = do
   needs "email" "Ese email no es válido" (goodEmail email)
   now <- moment
   known <- selectOne (do { u <- from users; where_ (u.email .== val email); pure (col u.id) })
-  user <- maybe (insertGet (Users {id = fresh, name = val (S.strip m.name), email = val email, password = val Nothing, lang = val "es", staff = val False, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now}) (\u -> col u.id)) pure known
+  user <- maybe (insertGet (Users {id = fresh, name = val (S.strip m.name), email = val email, password = val Nothing, lang = val "es", staff = val False, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}) (\u -> col u.id)) pure known
   already <- selectOne (do { x <- from members; where_ (x.userId .== val user .&& x.merchantId .== val s.merchant); pure (col x.id) })
   needs "email" "Ya está en tu equipo" (isNothing already)
   member <- insertGet (Members {id = fresh, merchantId = val s.merchant, userId = val user, role = tag m.role, invitation = val (Just (Hash.sha256 t)), createdAt = val now}) (\x -> col x.id)
@@ -424,20 +432,46 @@ inviteAgain set t s (n, address) = do
   _ <- update members (\m -> [m.invitation .= val (Just (Hash.sha256 t))]) (\m -> m.id .== val (MembersId n))
   sendInvitation set s email t
 
--- Who is invited comes in, with a new password or the one it had.
+-- Who is invited comes in, with a new password or the one it had. The first Administrator of
+-- a merchant that the platform made accepts the terms for it.
 accept :: String -> Bool -> Accept -> Tx Wrong UsersId
 accept hash knows a = do
-  (member, user, password) <- orWrong "La invitación ya no vale: pedí que te la manden de nuevo" (selectOne (do { m <- from members; u <- from users; where_ (m.invitation .== some (val (Hash.sha256 a.token)) .&& u.id .== m.userId); pure ((,,) <$> col m.id <*> col u.id <*> col u.password) }))
+  mine <- selectOne (do { m <- from members; t <- from merchants; where_ (m.invitation .== some (val (Hash.sha256 a.token)) .&& t.id .== m.merchantId); pure ((,,,) <$> col m.id <*> col m.userId <*> col t.id <*> col (isNull t.termsAt .&& m.role .== tag Admin)) })
+  ours <- selectOne (do { u <- from users; where_ (u.invitation .== some (val (Hash.sha256 a.token))); pure (col u.id) })
+  user <- orWrong "La invitación ya no vale: pedí que te la manden de nuevo" (pure (((\(_, u, _, _) -> u) <$> mine) <|> ours))
+  password <- join <$> selectOne (do { u <- from users; where_ (u.id .== val user); pure (col u.password) })
   case password of
     Nothing -> do
       forM_ (goodPassword a.password) (\why -> refuse (Wrong {field = "password", why}))
       () <$ update users (\u -> [u.password .= val (Just hash)]) (\u -> u.id .== val user)
     Just _ -> needs "password" "Es la contraseña que ya usás, y no coincide" knows
-  _ <- update members (\m -> [m.invitation .= val Nothing]) (\m -> m.id .== val member)
+  now <- moment
+  case mine of
+    Just (member, _, merchant, wants) -> do
+      when wants $ do
+        needs "terms" "Para seguir hay que aceptar los Términos y Condiciones" a.terms
+        () <$ update merchants (\m -> [m.termsAt .= val (Just now)]) (\m -> m.id .== val merchant)
+      () <$ update members (\m -> [m.invitation .= val Nothing]) (\m -> m.id .== val member)
+    Nothing -> () <$ update users (\u -> [u.invitation .= val Nothing, u.staff .= val True]) (\u -> u.id .== val user)
   pure user
 
 passwordOf :: Accept -> Tx e (Maybe String)
-passwordOf a = join <$> selectOne (do { m <- from members; u <- from users; where_ (m.invitation .== some (val (Hash.sha256 a.token)) .&& u.id .== m.userId); pure (col u.password) })
+passwordOf a = join <$> selectOne (do { u <- from users; where_ (u.invitation .== hash); pure (col u.password) }) >>= \case
+  Just p -> pure (Just p)
+  Nothing -> join <$> selectOne (do { m <- from members; u <- from users; where_ (m.invitation .== hash .&& u.id .== m.userId); pure (col u.password) })
+  where hash = some (val (Hash.sha256 a.token))
+
+invitation :: Settings -> String -> Tx e (Maybe Invitation)
+invitation set t = do
+  mine <- selectOne $ do
+    m <- from members
+    u <- from users
+    x <- from merchants
+    where_ (m.invitation .== hash .&& u.id .== m.userId .&& x.id .== m.merchantId)
+    pure ((\store role name known terms -> Invitation {store, role = roleName role, name, known, terms}) <$> col x.name <*> tagged m.role <*> col u.name <*> col (isThere u.password) <*> col (isNull x.termsAt .&& m.role .== tag Admin))
+  ours <- selectOne (do { u <- from users; where_ (u.invitation .== hash); pure ((\name known -> Invitation {store = set.brand, role = "", name, known, terms = False}) <$> col u.name <*> col (isThere u.password)) })
+  pure (mine <|> ours)
+  where hash = some (val (Hash.sha256 t))
 
 other :: Seat -> Int -> Tx Wrong String
 other s n = do
@@ -468,12 +502,14 @@ removeMember s n = do
 -- Keys ----------------------------------------------------------------
 
 keyList :: Seat -> Tx e [Key]
-keyList s = select $ do
-  k <- from apiKeys
-  where_ (k.merchantId .== val s.merchant)
-  ascending k.id
-  pure ((\(ApiKeysId i) name prefix used created writes -> Key {id = i, name, prefix, used = maybeWhen s.zone used, created = dayAt s.zone created, writes, works = True})
-    <$> col k.id <*> col k.name <*> col k.prefix <*> col k.usedAt <*> col k.createdAt <*> col k.writes)
+keyList s = do
+  now <- moment
+  select $ do
+    k <- from apiKeys
+    where_ (k.merchantId .== val s.merchant)
+    ascending k.id
+    pure ((\(ApiKeysId i) name prefix used created writes ends -> Key {id = i, name, prefix, used = maybeWhen s.zone used, created = dayAt s.zone created, ends = maybe "" (dayAt s.zone) ends, expired = maybe False (< now) ends, writes, works = True})
+      <$> col k.id <*> col k.name <*> col k.prefix <*> col k.usedAt <*> col k.createdAt <*> col k.writes <*> col k.endsAt)
 
 keysAllowed :: Seat -> Tx Wrong ()
 keysAllowed s = do
@@ -486,7 +522,7 @@ createKey secret s name = do
   needs "name" "Ponele un nombre que diga qué sistema la usa" (S.strip name /= "")
   now <- moment
   let key = "gck_" ++ secret
-  insert (ApiKeys {id = fresh, memberId = val s.member, merchantId = val s.merchant, name = val (S.strip name), prefix = val (S.take 9 key), hash = val (Hash.sha256 key), writes = val True, usedAt = val Nothing, createdAt = val now})
+  insert (ApiKeys {id = fresh, memberId = val s.member, merchantId = val s.merchant, name = val (S.strip name), prefix = val (S.take 9 key), hash = val (Hash.sha256 key), writes = val True, usedAt = val Nothing, createdAt = val now, endsAt = val Nothing})
   note s ("Creó la clave " ++ name)
   pure key
 
@@ -508,57 +544,50 @@ deleteKey s n = do
 -- The bank ------------------------------------------------------------
 
 bankList :: MerchantsId -> Tx e [Bank]
-bankList merchant = map (.bank) <$> banksWhere (\b -> b.merchantId .== val merchant)
-
--- Each with its merchant, and what is sealed of it.
-data Kept = Kept {merchant :: MerchantsId, bank :: Bank, sealed :: String, proof :: Maybe Int}
-
-banksWhere :: (BankAccounts Expr -> Expr Bool) -> Tx e [Kept]
-banksWhere which = select $ do
-  b <- from bankAccounts
-  m <- from merchants
-  where_ (m.id .== b.merchantId .&& which b)
-  descending b.id
-  pure ((\merchant legal sealed proof (BankAccountsId i) country currency holder bank ending status note' byStaff -> Kept {merchant, sealed, proof = (\(FilesId f) -> f) <$> proof, bank = Bank {id = i, country, currency, holder, bank, ending, status, note = note', byStaff, otherHolder = plain holder /= plain legal}})
-    <$> col b.merchantId <*> col m.legalName <*> col b.details <*> col b.proof <*> col b.id <*> col b.country <*> col b.currency <*> col b.holder <*> col b.bank <*> col b.ending <*> tagged b.status <*> col b.note <*> col b.byStaff)
+bankList merchant = do
+  legal <- selectOne (do { m <- from merchants; where_ (m.id .== val merchant); pure (col m.legalName) })
+  select $ do
+    b <- from bankAccounts
+    where_ (b.merchantId .== val merchant)
+    descending b.id
+    pure ((\(BankAccountsId i) country currency holder bank ending status note' byStaff -> Bank {id = i, country, currency, holder, bank, ending, status, note = note', byStaff, otherHolder = Just (plain holder) /= fmap plain legal})
+      <$> col b.id <*> col b.country <*> col b.currency <*> col b.holder <*> col b.bank <*> col b.ending <*> tagged b.status <*> col b.note <*> col b.byStaff)
 
 -- A name as a bank writes it, which may be without the dots and the accents.
 plain :: String -> String
 plain = unwords . words . S.filter (\c -> not (S.elem c ".,")) . S.map (\c -> fromMaybe c (lookup c (zip (S.unpack "ÁÉÍÓÚÜ") (S.unpack "AEIOUU")))) . S.toUpper
 
--- What is wrong with it, as the form has its fields.
 wrongAccount :: NewBank -> Maybe Wrong
 wrongAccount n
-  | lookup n.country bankCountries == Nothing = at "country" "Elegí el país del banco"
   | S.strip n.holder == "" = at "holder" "Falta el titular"
   | S.strip n.bank == "" = at "bank" "Falta el banco"
-  | Just (field, why) <- wrongDetail n.country n.details = at field why
-  | Just u <- n.proof, not (u.type_ `elem` ["application/pdf", "image/jpeg", "image/png"]) = at "proof" "Subí un PDF, JPG o PNG"
-  | otherwise = Nothing
-  where at field why = Just (Wrong {field, why})
+  | otherwise = case n.country of
+    "AR" | not (cbu account) -> at "account" "El CBU no es válido: revisá los 22 números"
+         | not (cuit (digitsOf n.taxId)) -> at "taxId" "El CUIT o CUIL no es válido"
+    "MX" | not (clabe account) -> at "account" "La CLABE no es válida: revisá los 18 números"
+         | S.length n.taxId `notElem` [12, 13] -> at "taxId" "Va el RFC del titular: la CURP no sirve para cobrar"
+    "PE" | length (digitsOf account) /= 20 -> at "account" "El CCI tiene 20 números"
+    "US" | not (routing n.more) -> at "more" "El routing number no es válido"
+    c | c `elem` ["ES", "CR"], not (iban account) -> at "account" "El IBAN no es válido"
+      | c `elem` ["ES", "FR"], n.swift == "" -> at "swift" "Falta el SWIFT/BIC"
+    _ | S.length account < 5 -> at "account" "Falta el número de cuenta"
+      | otherwise -> Nothing
+  where
+    account = S.replace " " "" n.account
+    at field why = Just (Wrong {field, why})
 
 addBank :: Seat -> String -> NewBank -> Tx Wrong ()
 addBank s sealed n = do
   forM_ (wrongAccount n) refuse
-  retireBanks s.merchant (bankCurrency n.country) [(ToVerify, Withdrawn)]
-  putBank s.merchant sealed ToVerify False n
-  note s ("Cargó una cuenta de " ++ n.bank)
-  tell s.merchant [Admin] "Se cargó una cuenta bancaria" (s.name ++ " cargó una cuenta de " ++ n.bank ++ " en " ++ bankCurrency n.country ++ ". Si no fue alguien de tu equipo, escribinos enseguida.")
-
-putBank :: MerchantsId -> String -> BankStatus -> Bool -> NewBank -> Tx Wrong ()
-putBank merchant sealed status byStaff n = do
+  needs "country" "Elegí el país del banco" (isJust (country n.country))
   now <- moment
+  let currency = bankCurrency n.country
   file <- forM n.proof saveFile
-  insert (BankAccounts {id = fresh, merchantId = val merchant, country = val n.country, currency = val (bankCurrency n.country), holder = val (S.strip n.holder), bank = val (S.strip n.bank), details = val sealed
-    , ending = val (endingOf n), status = tag status, note = val "", byStaff = val byStaff, proof = val file, createdAt = val now})
-
-endingOf :: NewBank -> String
-endingOf n = S.takeEnd 4 (number (fromMaybe "" (lookup "account" n.details)))
-
--- Those of a currency that were one thing are another.
-retireBanks :: MerchantsId -> String -> [(BankStatus, BankStatus)] -> Tx e ()
-retireBanks merchant currency changes = forM_ changes $ \(from', to) ->
-  update bankAccounts (\b -> [b.status .= tag to]) (\b -> b.merchantId .== val merchant .&& b.currency .== val currency .&& b.status .== tag from')
+  _ <- update bankAccounts (\b -> [b.status .= tag Withdrawn]) (\b -> b.merchantId .== val s.merchant .&& b.currency .== val currency .&& b.status .== tag ToVerify)
+  insert (BankAccounts {id = fresh, merchantId = val s.merchant, country = val n.country, currency = val currency, holder = val (S.strip n.holder), bank = val (S.strip n.bank), details = val sealed
+    , ending = val (S.takeEnd 4 (S.replace " " "" n.account)), status = tag ToVerify, note = val "", byStaff = val False, proof = val file, createdAt = val now})
+  note s ("Cargó una cuenta de " ++ n.bank)
+  tell s.merchant [Admin] "Se cargó una cuenta bancaria" (s.name ++ " cargó una cuenta de " ++ n.bank ++ " en " ++ currency ++ ". Si no fue alguien de tu equipo, escribinos enseguida.")
 
 withdrawBank :: Seat -> Int -> Tx Wrong ()
 withdrawBank s n = do

@@ -4,7 +4,6 @@ module Merchant where
 import Access
 import Account
 import Api
-import Banks
 import Catalog
 import Control.Monad
 import Domain
@@ -12,13 +11,16 @@ import Lif.Money
 import Lif.Safe
 import Lif.Sql
 import Publications
-import Payouts
 import Sales
 import Schema
 import qualified Staff
 
 set :: Settings
 set = trialSettings
+
+-- Who does what the platform does, and is nobody.
+runs :: Who
+runs = Who {user = UsersId 0, name = "Romina", email = "romina@example.com", lang = "es", staff = True, confirmed = True, seat = Nothing}
 
 must :: Show e => String -> Either e a -> IO a
 must what = either (\e -> error (what ++ ": " ++ show e)) pure
@@ -45,7 +47,7 @@ merchant db = do
   s <- seatOf db user
   () <- does db (() <$ update merchants (\m -> [m.status .= tag Approved, m.taxStatus .= tag Verified, m.legalName .= val "UNO SA", m.web .= val "https://uno.example.com", m.asksOn .= val True]) (\m -> m.id .== val s.merchant) :: Tx Wrong ())
   let MerchantsId n = s.merchant
-  does db (Staff.does set (n, Agree (Agreement {cardPoints = 1000, voucherPoints = 1250, every = Month, days = 10, confirmed = True, since = ""})))
+  does db (Staff.does set (UsersId 0) (n, Agree (Agreement {cardPoints = 1000, voucherPoints = 1250, every = Month, days = 10, confirmed = True, since = ""})))
   bs <- forM ["Centro", "Pocitos"] $ \name -> does db (saveBranch s (Branch {id = 0, name, address = name ++ " 1", city = "Montevideo", country = "UY", spot = "", phone = "", notes = "", active = True}))
   s' <- seatOf db user
   pure (s', bs)
@@ -73,35 +75,11 @@ publish db s ids = do
   p <- does db (mineIs s n)
   does db (saveTerms s (n, p.terms))
   does db (setPub s (n, InReview))
-  does db (Staff.judgePub set (n, ""))
-  does db (Staff.seenPub set (n, ""))
+  does db (Staff.judgePub set runs (n, ""))
+  does db (Staff.seenPub set runs (n, ""))
   pure n
 
 purchase :: DB -> Int -> Maybe Money -> IO Bought
 purchase db product amount = do
   code <- token letterDigits 12
   does db (buy code Nothing "Lucía" (Buy {product, amount, reference = code, person = Nothing}))
-
--- An account that is verified, in a bank of a country.
-account :: DB -> Seat -> String -> [(String, String)] -> IO ()
-account db s land details = do
-  sealed <- seal set.secret (sealing details)
-  let b = NewBank {country = land, holder = "UNO SA", bank = "Banco Uno", details, proof = Nothing}
-  does db (addBank s sealed b)
-  bs <- always db (bankList s.merchant)
-  forM_ [x.id | x <- bs, x.status == ToVerify] (\i -> does db (Staff.judgeBank set (i, "")))
-
-uruguayan, elsewhere' :: [(String, String)]
-uruguayan = [("account", "001234567 00001"), ("taxId", "217654320019")]
-elsewhere' = [("account", "12345678"), ("swift", "abcdefgh")]
-
--- What was sold until now is of a month that ended, and is settled.
-settled :: DB -> Seat -> IO [Payout]
-settled db s = do
-  ns <- always db (closePeriod set "2027-06-01" s.merchant)
-  ps <- always db (payoutsOf (Just s.merchant) Nothing)
-  pure [p | p <- ps, p.number `elem` ns]
-
--- The mails to somebody that say something in their subject.
-lettersOf :: DB -> String -> IO [String]
-lettersOf db about = always db (select (do { l <- from letters; where_ (contains l.subject about); ascending l.id; pure (col l.body) }))

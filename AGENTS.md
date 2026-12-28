@@ -188,7 +188,6 @@ handlers = [flowing trials trial]               -- for work, with the others
 - `Lif.Safe`: `hashPassword`, `checkPassword`, `token letterDigits 20`, `seal` and `unseal`, `signIn`, `signedIn`, `signOut`, and `limited db key most seconds`.
 - `Lif.Mail`: `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`, or `mailsAs page (Just (url, from))`, whose `page :: Mail -> String` gives the HTML that goes beside the text. `Lif.Clock`: days in a zone. `Lif.Money`: exact amounts.
 - `Lif.Sheet`: `rowsOf bytes` is the rows of an `.xlsx`, or of a CSV as Excel writes it (whichever its separator and its encoding), or why it cannot be read; `book title rows` is an `.xlsx`, and `csv rows` a text that Excel opens.
-- `Lif.Pdf`: `document title parts` is an A4 document of its parts (`Title`, `Says`, `Facts`, `Table columns rows`, `Sums`), as an invoice is; it is bytes, for `bytes "application/pdf"` or a file.
 - **Tests:** `onDatabase migrations (\db -> ...)` of `Lif.Test` gives each property tables of its own, and they are gone when it ends; `drain db handlers` does the jobs there are. What happens at once is tried with
   `mapConcurrently`.
 
