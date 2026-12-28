@@ -261,7 +261,7 @@ stockText = \case
 freeCodes :: Seat -> LotsId -> Expiry -> [String] -> Tx e ()
 freeCodes s l expiry values = insertAll
   [ Codes {id = fresh, lotId = val l, merchantId = val s.merchant, value = val v, status = tag Free, amount = val Nothing, balance = val Nothing, expiresAt = val fixed, usedAt = val Nothing, saleId = val Nothing, asks = val Nothing
-    , person = val Nothing, wrong = val 0, lockedUntil = val Nothing, verifiedUntil = val Nothing, verifiedFor = val ""} | v <- values ]
+    , person = val Nothing, forgottenAt = val Nothing, wrong = val 0, lockedUntil = val Nothing, verifiedUntil = val Nothing, verifiedFor = val ""} | v <- values ]
   where fixed = case expiry of { On t -> Just t; _ -> Nothing }
 
 -- The codes of a lot that makes them when they are sold, all at once: for a sheet.

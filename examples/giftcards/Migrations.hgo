@@ -446,6 +446,8 @@ migrations =
         nullable (foreignId "joins" "publications") -- the one it is to be added to when it is active
         nullable (json "wanted") -- where it is used, as was said with its first codes, for the terms of its publication
       add "products" $ among "step" [minBound .. maxBound :: Creation]
+  , migration "2026_12_29_forgotten_money" $
+      add "codes" (nullable (timestamp "forgotten_at")) -- when the data of its person went
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

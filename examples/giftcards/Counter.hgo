@@ -41,7 +41,7 @@ spelt value code = oneOf (lower value) (clean code : [S.toLower (apart (clean co
 -- A code with all that decides whether it is redeemed.
 data Item = Item
   { id :: CodesId, value :: String, merchant :: MerchantsId, store :: String, status :: CodeStatus, balance :: Maybe Money, amount :: Maybe Money, expires, used :: Maybe Time
-  , asks :: Maybe Asks, person :: Maybe String, wrong :: Int, locked, verified :: Maybe Time, verifiedFor :: String, product :: ProductsId, name :: String, offer :: Offer, currency :: String, place :: Place }
+  , asks :: Maybe Asks, person :: Maybe String, forgottenAt :: Maybe Time, wrong :: Int, locked, verified :: Maybe Time, verifiedFor :: String, product :: ProductsId, name :: String, offer :: Offer, currency :: String, place :: Place }
 
 item :: String -> Tx e (Maybe Item)
 item code = selectOne $ do
@@ -51,7 +51,7 @@ item code = selectOne $ do
   m <- from merchants
   where_ (spelt c.value code .&& l.id .== c.lotId .&& p.id .== l.productId .&& m.id .== c.merchantId)
   pure (Item <$> col c.id <*> col c.value <*> col c.merchantId <*> col m.name <*> tagged c.status <*> col c.balance <*> col c.amount <*> col c.expiresAt <*> col c.usedAt
-    <*> maybeAsks c.asks <*> col c.person <*> col c.wrong <*> col c.lockedUntil <*> col c.verifiedUntil <*> col c.verifiedFor <*> col p.id <*> col p.name <*> readOffer p <*> col p.currency <*> tagged l.place)
+    <*> maybeAsks c.asks <*> col c.person <*> col c.forgottenAt <*> col c.wrong <*> col c.lockedUntil <*> col c.verifiedUntil <*> col c.verifiedFor <*> col p.id <*> col p.name <*> readOffer p <*> col p.currency <*> tagged l.place)
   where maybeAsks e = refine (maybe (Just Nothing) (fmap Just . fromJson')) (col e)
 
 -- What it is, if it is this merchant's and somebody bought it.
@@ -107,7 +107,7 @@ tryCode s t = do
   pure (Found
     { code = i.value, product = i.name, offer = offerText i.currency i.offer, notes = offerNotes i.offer, expires = maybe "" (dayAt s.zone) i.expires, currency = i.currency, kind = kindOf i.offer, amount = i.amount, balance = i.balance
     , use = case i.offer of { Card _ u -> Just u; _ -> Nothing }
-    , asks = (\a -> Asking {documents = a.documents, country = a.country, fullName = a.fullName, filled = isJust i.person, verified = verifiedBy s t.branch now i, left = most - i.wrong, locked = lockedAt s now i}) <$> i.asks })
+    , asks = (\a -> Asking {documents = a.documents, country = a.country, fullName = a.fullName, filled = isJust i.person, forgotten = isJust i.forgottenAt, verified = verifiedBy s t.branch now i, left = most - i.wrong, locked = lockedAt s now i}) <$> i.asks })
 
 -- Tries at a document, before an hour with none.
 most :: Int
@@ -124,6 +124,10 @@ here s branch = let UsersId u = s.user in show u ++ "/" ++ maybe "" show branch
 verifiedBy :: Seat -> Maybe Int -> Time -> Item -> Bool
 verifiedBy s branch now i = maybe False (> now) i.verified && i.verifiedFor == here s branch
 
+-- With no data of its person: they never gave it, or it went.
+lacking :: Item -> Refusal
+lacking i = if isJust i.forgottenAt then DataGone else DataMissing
+
 free' :: Seat -> Time -> Item -> Tx Refusal ()
 free' s now i = forM_ i.locked (\t -> refuseWhen (t > now) (Locked (lockedAt s now i) (minutesTo t)))
   where minutesTo t = length (takeWhile (\k -> addSeconds (fromIntegral (60 * k)) now < t) [0 .. 60])
@@ -136,7 +140,7 @@ verify secret s v = do
   now <- moment
   refuseWhen (isNothing i.asks) NotAsked
   free' s now i
-  sealed <- maybe (refuse DataMissing) pure i.person
+  sealed <- maybe (refuse (lacking i)) pure i.person
   person <- case unseal secret sealed >>= Json.decode of
     Right p -> pure (p :: Person)
     Left why -> broken ("the data of who has a code: " ++ why)
@@ -165,7 +169,7 @@ confirm metadata s c = if c.key == "" then act else once Repeated (let UsersId u
       now <- moment
       when (isJust i.asks) $ do
         free' s now i
-        refuseWhen (isNothing i.person) DataMissing
+        refuseWhen (isNothing i.person) (lacking i)
         refuseWhen (not (verifiedBy s c.branch now i)) NotVerified
       taken <- case (i.offer, i.balance) of
         (Card _ use, Just balance) -> do
@@ -358,7 +362,7 @@ forgetPeople :: Tx e Int
 forgetPeople = do
   now <- moment
   let month = val (Just (addSeconds (-30 * 86400) now))
-  update codes (\c -> [c.person .= val Nothing]) (\c -> isThere c.person .&& (c.usedAt .< month .|| c.expiresAt .< month))
+  update codes (\c -> [c.person .= val Nothing, c.forgottenAt .= val (Just now)]) (\c -> isThere c.person .&& (c.usedAt .< month .|| c.expiresAt .< month))
 
 -- In words, and as the API says it --------------------------------------------
 
@@ -379,6 +383,7 @@ refusalOf = \case
   TooMuch _ -> (422, "AMOUNT_EXCEEDS_BALANCE")
   NoParts -> (422, "PARTIAL_REDEMPTION_NOT_ALLOWED")
   DataMissing -> (422, "BENEFICIARY_DATA_MISSING")
+  DataGone -> (422, "BENEFICIARY_DATA_MISSING")
   NotVerified -> (422, "BENEFICIARY_NOT_VERIFIED")
   NotAsked -> (422, "BENEFICIARY_NOT_REQUIRED")
   Locked _ _ -> (429, "BENEFICIARY_VERIFICATION_LOCKED")

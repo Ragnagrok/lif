@@ -8,6 +8,7 @@ import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
+import Help (messages)
 import Lif.Money
 import Look
 import Vef
@@ -15,7 +16,7 @@ import Vef.Html hiding (start)
 import Vef.Url
 import Words (refusalText)
 
-data Model = Model {form :: Form, found :: Maybe Found, refused :: String, no :: Maybe Refusal, checkedAs :: Maybe Verified', done :: Maybe Redemption, key :: String, day :: Loading Today, atHome :: Bool}
+data Model = Model {form :: Form, found :: Maybe Found, refused, about :: String, no :: Maybe Refusal, checkedAs :: Maybe Verified', done :: Maybe Redemption, key :: String, day :: Loading Today, atHome :: Bool}
   deriving (ToJson, FromJson)
 
 data Msg
@@ -42,7 +43,7 @@ lastIn :: Env -> String
 lastIn env = "sucursal/" ++ show env.seat.id
 
 fresh :: Bool -> Form -> Loading Today -> Model
-fresh atHome form day = Model {form, found = Nothing, refused = "", no = Nothing, checkedAs = Nothing, done = Nothing, key = "", day, atHome}
+fresh atHome form day = Model {form, found = Nothing, refused = "", about = "", no = Nothing, checkedAs = Nothing, done = Nothing, key = "", day, atHome}
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = let (m', cs) = update' env msg m in (m', cs, Quiet)
@@ -57,13 +58,14 @@ update' env msg m = case msg of
   -- it was lost, and is asked for again
   Day' Waiting -> (m {day = Waiting}, [today m])
   Day' d -> (m {day = d}, [])
-  Wrote "branch" v -> let now = m {form = wrote "branch" v f, refused = "", no = Nothing} in (now, [perform_ (remember (lastIn env) v), today now])
-  Wrote k v -> (m {form = wrote k v f, refused = "", no = Nothing}, [])
+  Wrote "branch" v -> let now = m {form = wrote "branch" v f, refused = "", about = "", no = Nothing} in (now, [perform_ (remember (lastIn env) v), today now])
+  Wrote k v -> (m {form = wrote k v f, refused = "", about = "", no = Nothing}, [])
   Try'
     | S.strip (f # "code") == "" -> (m {refused = "Escribí el código, o leelo con el lector"}, [focus "code"])
-    | otherwise -> (m {form = sent f, found = Nothing, done = Nothing, checkedAs = Nothing, refused = "", no = Nothing}, [ask env.server portal.tryCode (Try {code = f # "code", branch}) Tried])
+    | otherwise -> (m {form = sent f, found = Nothing, done = Nothing, checkedAs = Nothing, refused = "", about = "", no = Nothing}, [ask env.server portal.tryCode (Try {code = f # "code", branch}) Tried])
   Tried r -> case r of
     Got (Right x) -> (m' {found = Just x, form = (wrote "document" "" (wrote "amount" (maybe "" written x.balance) f)) {sending = False}}, [focus (if isJust x.asks then "document" else if parts x then "amount" else "redeem")])
+    Lost why -> (m' {refused = "No pudimos validar el código. Verificá que sea correcto.", about = why ++ "."}, [focus "code"])
     _ -> (failed r, [focus "code"])
   Check -> (m {form = sent f, refused = ""}, [ask env.server portal.verify (Verify {code = f # "code", branch, document = f # "document"}) Checked])
   Checked r -> case r of
@@ -79,8 +81,10 @@ update' env msg m = case msg of
     Got (Right x) -> (m' {done = Just x}, [focus "another", today m])
     -- it ran out of time, or was used: the document is asked for again
     Got (Left NotVerified) -> ((failed r) {key = "", checkedAs = Nothing, found = (\x -> x {asks = (\a -> a {verified = False}) <$> x.asks}) <$> m.found, form = (wrote "document" "" f) {sending = False}}, [focus "document"])
+    -- it is of one use: the amount goes, and to press again uses it whole
+    Got (Left NoParts) -> ((failed r) {key = "", found = (\x -> x {use = Once <$ x.use}) <$> m.found}, [])
     Got _ -> ((failed r) {key = ""}, [])
-    Lost why -> (m' {refused = why ++ ". No pudimos confirmar el canje. Probá nuevamente: si ya se había confirmado, no se canjea dos veces."}, [])
+    Lost why -> (m' {refused = "No pudimos confirmar el canje. Probá nuevamente.", about = why ++ ". Si ya se había confirmado, está en los canjes, y no se canjea dos veces."}, [])
     _ -> (m', [])
   Another -> (fresh m.atHome (formOf [("branch", f # "branch")]) m.day, [focus "code"])
   where
@@ -131,17 +135,13 @@ view env m = screen (if m.atHome then "Hola, " ++ fst (S.breakOn " " env.person.
          , p [class_ "lead"] [text (if d.count == 0 then "Todavía no hubo canjes." else if d.count == 1 then "Hubo 1 canje." else "Hubo " ++ grouped d.count ++ " canjes."), text " ", link (at ["canjes"] |> withParam "desde" env.seat.today |> withParam "sucursal" (f # "branch")) [] [text "Ver todos"]] ]
            ++ [recent (S.drop 11 . (.at)) "Hora" d.rows | not (null d.rows)]
        else [h2 [] [text "Historial reciente"], if null d.before then empty' "Acá van a aparecer los códigos que canjees." [] else recent (dated . (.at)) "Cuándo" d.before] ++ [p [] [goes ["canjes"] "Ver todos los canjes"] | not (null d.before)]))
-  ] ++ [ section [class_ "help"]
-      [ h2 [] [text "¿Un código no pasa?"]
-      , facts [ ("Está vencido", text "No se puede canjear en el portal. Si querés hacer una excepción, hablá con un encargado.")
-              , ("Ya se usó", text "Buscalo en los canjes: ahí ves cuándo y en qué sucursal se usó.")
-              , ("Es de otro comercio", text "Pedile al cliente que revise de qué comercio es su gift card o voucher.")
-              , ("No existe", text "Revisá que esté bien escrito. Las confusiones más comunes son la O con el 0, y la I con el 1.") ] ] | m.atHome])
+  ] ++ [section [class_ "help"] [h2 [] [text "¿Un código no pasa?"], facts (take 3 [(t', text what) | (t', _, what) <- messages]), p [] [goes ["ayuda"] "Todos los mensajes, y qué hacer con cada uno"]] | m.atHome])
   where
     f = m.form
     recent time head' rs = grid ([head', "Número"] ++ ["Código" | not m.atHome] ++ ["Producto"] ++ ["Usó" | not m.atHome]) [(show r.id, [text (time r), goes ["canjes", show r.id] (rdm r.number)] ++ [codeText r.code | not m.atHome] ++ [text r.product] ++ [text (maybe r.offer (price r.currency) r.amount) | not m.atHome]) | r <- rs]
     spell = attribute "spellcheck" "false"
-    detail = case m.no of
+    detail = [p [class_ "hint"] [text m.about] | m.about /= ""] ++ more ++ [p [] [goes ["ayuda"] "Qué significa y qué hacer"]]
+    more = case m.no of
       Just (AlreadyUsed at') | at' /= "" -> [p [class_ "hint"] [text ("Fue el " ++ dated at' ++ ". "), goes ["canjes"] "Buscalo en los canjes"]]
       Just (Expired at') | at' /= "" -> [p [class_ "hint"] [text ("Venció el " ++ dated at' ++ ".")]]
       Just (TooMuch _) -> [act Try' "Validar de nuevo"]
@@ -156,7 +156,7 @@ view env m = screen (if m.atHome then "Hola, " ++ fst (S.breakOn " " env.person.
     todo x = case x.asks of
       Just a | not (verified a) ->
         [ form [onSubmit Check, novalidate True]
-            (if not a.filled then [notice "warn" [text "La persona todavía no cargó sus datos: tiene que completarlos donde recibió el código."], act Another "Buscar otro código"]
+            (if not a.filled then [notice "warn" [text (refusalText (if a.forgotten then DataGone else DataMissing))], act Another "Buscar otro código"]
              else if lockedTo a /= "" then [notice "bad" [text (refusalText (Locked (lockedTo a) 0))], act Another "Buscar otro código"]
              else [ typed Wrote f "document" "Número de documento" (documentsText a.documents a.country ++ ". Con o sin puntos") [attribute "inputmode" "numeric", attribute "autocomplete" "off"]
                   , div [role "alert"] ([p [class_ "wrong"] [text (if v.left == 1 then "No coincide. Queda 1 intento antes de que se bloquee la verificación." else "No coincide. Quedan " ++ show v.left ++ " intentos antes de que se bloquee la verificación.")] | Just v <- [m.checkedAs], not v.match])

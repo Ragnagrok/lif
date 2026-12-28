@@ -1,4 +1,4 @@
-module CounterTest (salesAreFiltered, theNumbersSayWhatBecameOfThem, usesAreFiltered, theSameTwiceIsSaid, todayIsOfTheirBranches, whoAttendsSeesTheirDay, oneThatBreaksIsNotTheOthers, theCodesOfASheet) where
+module CounterTest (salesAreFiltered, theNumbersSayWhatBecameOfThem, usesAreFiltered, theSameTwiceIsSaid, todayIsOfTheirBranches, whoAttendsSeesTheirDay, oneThatBreaksIsNotTheOthers, theCodesOfASheet, whatWentIsSaid) where
 
 import Access
 import Api
@@ -12,12 +12,14 @@ import Data.Time (addSeconds)
 import Domain
 import Exports (salesOf)
 import Lif.Money
+import Lif.Safe (seal)
 import Lif.Sheet (Cell (Text), book)
 import Lif.Sql
 import Lif.Test
 import Merchant
 import Migrations
 import Numbers
+import Sales (fillPerson)
 import Schema
 import Test.QuickCheck
 
@@ -98,6 +100,29 @@ theCodesOfASheet = onDatabase migrations $ \db -> do
       sheet rows = book "Hoja" (map (map Text) rows)
   rs <- mapM read' [sheet [["Fecha", "Código"], ["hoy", "AAA1"], ["", ""], ["ayer", " BBB2"]], sheet [["AAA1", "x"], ["BBB2"]], encodeUtf8 "codigo;monto\nAAA1;3\nBBB2;4\n", sheet [], sheet (replicate 501 ["AAA1"])]
   pure (map (either (const []) id) rs === replicate 3 ["AAA1", "BBB2"] ++ [[], []])
+
+-- The data of a person goes a month after the code lapses. If it is given more time then,
+-- whoever attends is told that they were there.
+whatWentIsSaid :: Property
+whatWentIsSaid = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- product' db s (plainProduct "Merienda" (Good (units 500))) {asks = Just (Asks {documents = ["CI"], country = "UY", fullName = True})} (Units 5 Here) Forever
+  _ <- publish db s [i]
+  x <- purchase db i Nothing
+  let person = Person {document = "4.123.456-7", fullName = "Lucía Prueba"}
+  sealed <- seal set.secret (Json.encode person)
+  does db (fillPerson "Lucía" sealed (x.sale, person))
+  y <- purchase db i Nothing
+  now <- always db moment
+  let ends t = always db (update codes (\c -> [c.expiresAt .= val (Just (addSeconds t now))]) (\c -> c.saleId .== val (Just (SalesId x.sale))))
+      look code = either show (const "") <$> transaction db (verify set.secret s (Verify {code, branch = Nothing, document = "41234567"}))
+      codeOf b = fromMaybe "" <$> always db (selectOne (do { c <- from codes; where_ (c.saleId .== val (Just (SalesId b.sale))); pure (col c.value) }))
+  code' <- codeOf x -- which the channel does not show while the data is missing
+  other <- codeOf y
+  first <- look code'
+  _ <- ends (-31 * 86400) >> always db forgetPeople >> ends 86400
+  rs <- mapM look [code', other]
+  pure (first : rs === ["", "DataGone", "DataMissing"])
 
 -- Five cards, of which one was spent in part and one whole, one of the merchant's
 -- system that nobody reported, and a discount.

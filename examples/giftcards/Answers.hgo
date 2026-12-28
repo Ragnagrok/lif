@@ -37,7 +37,7 @@ seated may go = Only (\w -> maybe False (\s -> can s.role may) w.seat) (\w a -> 
 
 portalOf :: DB -> Settings -> Portal (Answer Who)
 portalOf db set = Portal
-  { me = Signed (\w () -> always db (me w))
+  { me = Signed (\w () -> always db (me set.support w))
   , invitation = Anyone (\t -> always db (invitation set t))
   , confirmMail = Signed (\w c -> join <$> transaction db (confirmMail set w c))
   , sendMailCode = Signed mailCode

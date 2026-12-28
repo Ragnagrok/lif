@@ -40,7 +40,7 @@ data Invitation = Invitation {store, role, name :: String, known, terms :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Me = Me
-  { name, email, lang, closed :: String -- a merchant they were in whose account is closed
+  { name, email, lang, support, closed :: String -- where they write to, and a merchant they were in whose account is closed
   , staff, confirmed :: Bool, merchant :: Maybe Here', others :: [(Int, String)] }
   deriving (Eq, Show, ToJson, FromJson)
 
@@ -220,13 +220,13 @@ data Found = Found
   { code, product, offer, expires, currency :: String, notes :: [String], kind :: Kind, amount, balance :: Maybe Money, use :: Maybe Use, asks :: Maybe Asking }
   deriving (Eq, Show, ToJson, FromJson)
 
-data Asking = Asking {documents :: [String], country :: String, fullName, filled, verified :: Bool, left :: Int, locked :: String}
+data Asking = Asking {documents :: [String], country :: String, fullName, filled, forgotten, verified :: Bool, left :: Int, locked :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- Why a code cannot be redeemed. One that is locked, until what hour and for how many minutes.
 data Refusal
   = NotFound | OtherMerchant | OtherOfYours String | AlreadyUsed String | AlreadyReported | Expired String | NotSold | NotHere | ForAll' | WrongBranch | BranchNeeded | NotYourBranch
-  | TooMuch Money | NoParts | DataMissing | NotVerified | NotAsked | Locked String Int | NotAllowed | Repeated | Twice | AskedElsewhere
+  | TooMuch Money | NoParts | DataMissing | DataGone | NotVerified | NotAsked | Locked String Int | NotAllowed | Repeated | Twice | AskedElsewhere
   deriving (Eq, Show, ToJson, FromJson)
 
 data Verify = Verify {code :: String, branch :: Maybe Int, document :: String}

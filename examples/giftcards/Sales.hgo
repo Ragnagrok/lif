@@ -95,7 +95,7 @@ sell order code sealed person line = do
           () <$ update codes (\x -> [x.status .= tag Sold, x.amount .= val worth, x.balance .= val worth, x.expiresAt .= val ends, x.saleId .= val (Just sale), x.asks .= val asks, x.person .= val data']) (\x -> x.id .== val c)
       | otherwise -> insert (Codes
           { id = fresh, lotId = val l.id, merchantId = val merchant, value = val (apart code), status = tag Sold, amount = val worth, balance = val worth, expiresAt = val ends, usedAt = val Nothing, saleId = val (Just sale), asks = val asks
-          , person = val data', wrong = val 0, lockedUntil = val Nothing, verifiedUntil = val Nothing, verifiedFor = val "" })
+          , person = val data', forgottenAt = val Nothing, wrong = val 0, lockedUntil = val Nothing, verifiedUntil = val Nothing, verifiedFor = val "" })
   _ <- update lots (\x -> [x.sold .= x.sold .+ val 1, x.spent .= x.spent .+ val price']) (\x -> x.id .== val l.id)
   when (l.place == TheirSystem) (enqueue soldOutside n)
   warn merchant p price' l

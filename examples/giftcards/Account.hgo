@@ -142,8 +142,8 @@ branchesOf = \case
     where_ (b.memberId .== val member .&& b.branchId .== x.id)
     pure (col b.branchId)
 
-me :: Who -> Tx e Me
-me who = do
+me :: String -> Who -> Tx e Me
+me support who = do
   others <- seats who.user
   closed <- fromMaybe "" <$> selectOne (do { m <- from members; t <- from merchants; where_ (m.merchantId .== t.id .&& m.userId .== val who.user .&& isNull m.invitation .&& t.status .== tag Closed); pure (col t.name) })
   merchant <- forM who.seat $ \s -> do
@@ -162,7 +162,7 @@ me who = do
     pure (Here' {id = n, name = s.store, role = s.role, kinds, country = s.country, currency = s.currency, zone = s.zone, status = s.status, statusNote = note'
       , keysOn, keysLeft = hadKeys, asksOn, money = any paid kinds || isJust sold, shop = isJust shop, branches = all', lands, mine = [b | BranchesId b <- s.mine], today = dayAt s.zone now, hour = hourOf s.country s.zone now, invite, web, logo})
   confirmed <- maybe (pure who.confirmed) (\s -> fromMaybe True <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.confirmed) })) who.seat
-  pure (Me {name = who.name, email = who.email, lang = who.lang, closed, staff = who.staff, confirmed, merchant, others})
+  pure (Me {name = who.name, email = who.email, lang = who.lang, support, closed, staff = who.staff, confirmed, merchant, others})
 
 -- The merchant --------------------------------------------------------
 

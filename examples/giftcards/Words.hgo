@@ -36,6 +36,7 @@ refusalText = \case
   TooMuch _ -> "El monto supera el saldo que le queda a la gift card. Validá el código de nuevo para ver el saldo actual."
   NoParts -> "Se usa de una sola vez: no se puede canjear una parte. Si el cliente lo usa, se cobra todo el saldo."
   DataMissing -> "Faltan los datos de quien usa el código. La persona tiene que completarlos donde lo recibió. Hasta entonces no se puede canjear."
+  DataGone -> "Los datos de este código ya se borraron. La persona tiene que volver a completarlos donde lo recibió. Hasta entonces no se puede canjear."
   NotVerified -> "La verificación del documento venció o ya se usó en otro canje. Verificá el documento de nuevo."
   NotAsked -> "Este código no pide documento: canjealo sin verificar."
   Locked at _ -> "El documento no coincidió varias veces seguidas. La verificación de este código queda bloqueada. Podés volver a intentar a las " ++ at ++ "."
@@ -63,6 +64,7 @@ both = \case
   TooMuch _ -> ("The amount is more than what the gift card has left. Validate the code again to see its balance.", "O valor é maior que o saldo do gift card. Valide o código de novo para ver o saldo.")
   NoParts -> ("It is used all at once: a part of it cannot be redeemed.", "É usado de uma só vez: não é possível usar só uma parte.")
   DataMissing -> ("The details of the person using the code are missing. They have to fill them in where they got it.", "Faltam os dados de quem usa o código. A pessoa precisa preenchê-los onde o recebeu.")
+  DataGone -> ("The details of the person using the code were already deleted. They have to fill them in again where they got it.", "Os dados de quem usa o código já foram apagados. A pessoa precisa preenchê-los de novo onde o recebeu.")
   NotVerified -> ("The document check has expired or was used for another redemption. Verify the document again.", "A verificação do documento venceu ou já foi usada. Verifique o documento de novo.")
   NotAsked -> ("This code does not ask for a document: redeem it directly.", "Este código não pede documento: use-o diretamente.")
   Locked _ n -> ("The document did not match several times in a row. Try again in " ++ show n ++ " minutes.", "O documento não coincidiu várias vezes seguidas. Tente de novo em " ++ show n ++ " minutos.")

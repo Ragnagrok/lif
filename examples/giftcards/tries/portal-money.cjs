@@ -99,6 +99,9 @@ require('./people.cjs')(({ trial, buy }) => [
     await fabian.page.locator('h1').click(); await fabian.page.keyboard.press('/'); await fabian.page.locator('#code:focus').waitFor(); await fabian.see('Historial reciente');
     if (await fabian.page.getByLabel('Estás en').evaluate(s => s.selectedOptions[0].text) !== 'Pocitos') throw new Error('the branch was forgotten');
     await fabian.page.keyboard.type('a/b'); if (await fabian.page.locator('#code').inputValue() !== 'a/b') throw new Error('one cannot write a /');
+    await fabian.write('Código', 'nada'); await fabian.click('Validar'); await fabian.see('No encontramos ese código. Revisá que esté bien escrito.'); await fabian.picture('counter-no');
+    await fabian.page.route('**/calls/tryCode', r => r.abort()); await fabian.click('Validar'); await fabian.see('No pudimos validar el código. Verificá que sea correcto.'); await fabian.see('No hay conexión con el servidor.');
+    await fabian.follow('Qué significa y qué hacer'); await fabian.see('ayuda@example.com'); await fabian.picture('help');
   }),
   trial('many: a sheet, what will happen to each, and a cut in the middle', async person => {
     const buyer = await person(), bruno = await person('bruno@example.com');

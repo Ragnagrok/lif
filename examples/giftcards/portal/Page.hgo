@@ -14,6 +14,7 @@ import qualified Data.String as S
 import qualified Creating
 import Domain
 import Entering
+import Help (help)
 import Home
 import Look
 import Market
@@ -33,7 +34,7 @@ import Vef.Http (Error (..), Server (..), askTo, postJson)
 import Vef.Url
 
 data Screen
-  = Blank | Nowhere
+  = Blank | Nowhere | Help'
   | Entering' Entering.Model | Confirming Form
   | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Creating' Creating.Model | Sheets' Sheets.Model | Publishing' Publishing.Model
   | Books' Books.Model | Metrics' Metrics.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
@@ -115,6 +116,7 @@ open server url m0 = case url.path of
          | otherwise -> put Home' InHome (Home.start env)
       ["canjear"] | may env Redeem -> put Till' InTill (Till.start env url)
       ["canjear", "varios"] | may env Redeem -> put Bulk' InBulk (Bulk.start env)
+      ["ayuda"] -> (m {screen' = Help'}, [])
       "canjes" : _ -> put Redeemed' InRedeemed (Redeemed.start env url)
       "catalogo" : rest | may env EditProducts, take 1 rest == ["nuevo"] || take 1 (drop 1 rest) == ["alta"] -> put Creating' InCreating (Creating.start env url)
       "catalogo" : _ | may env SeeCatalog -> put Selling' InSelling (Selling.start env url)
@@ -216,7 +218,7 @@ titleOf :: Model -> String
 titleOf m = (case (fromAddress m.url).path of
   [] -> ""
   x : _ -> maybe "" (++ " · ") (lookup x titles)) ++ brand
-  where titles = [("canjear", "Canjear"), ("canjes", "Canjes"), ("catalogo", "Catálogo"), ("publicaciones", "Publicaciones"), ("ventas", "Ventas"), ("metricas", "Métricas"), ("exportaciones", "Exportaciones"), ("liquidaciones", "Liquidaciones"), ("perfil", "Perfil"), ("banco", "Datos bancarios"), ("sucursales", "Sucursales"), ("equipo", "Equipo"), ("historial", "Historial"), ("configuracion", "Configuración"), ("desarrolladores", "Desarrolladores"), ("integraciones", "Integraciones"), ("plataforma", "Plataforma"), ("canal", "Beneficios"), ("entrar", "Entrar"), ("crear-cuenta", "Crear cuenta")]
+  where titles = [("canjear", "Canjear"), ("ayuda", "Ayuda"), ("canjes", "Canjes"), ("catalogo", "Catálogo"), ("publicaciones", "Publicaciones"), ("ventas", "Ventas"), ("metricas", "Métricas"), ("exportaciones", "Exportaciones"), ("liquidaciones", "Liquidaciones"), ("perfil", "Perfil"), ("banco", "Datos bancarios"), ("sucursales", "Sucursales"), ("equipo", "Equipo"), ("historial", "Historial"), ("configuracion", "Configuración"), ("desarrolladores", "Desarrolladores"), ("integraciones", "Integraciones"), ("plataforma", "Plataforma"), ("canal", "Beneficios"), ("entrar", "Entrar"), ("crear-cuenta", "Crear cuenta")]
 
 -- The parts of Office, with those of money that are beside them.
 office, business, system :: Env -> [([String], String, Bool)]
@@ -277,6 +279,7 @@ look m = div []
       , ("Mi comercio", [(to, t) | (to, t, True) <- business env]), ("Sistema", [(to, t) | (to, t, True) <- system env]) ]
     inner me = case (m.screen', me.merchant) of
       (Platform' s, _) -> InPlatform <$> Platform.view s
+      (Help', _) -> help (case m.who of { Got (Just me) -> me.support; _ -> "" })
       (Blank, _) -> p [role "status", class_ "waiting"] [text "Cargando…"]
       (s', Just seat) -> let env = Env {server = noServer, person = me, seat} in case s' of
          Home' s -> InHome <$> Home.view env s

@@ -139,6 +139,7 @@ data Codes f = Codes
   , lockedUntil :: f (Maybe Time)
   , verifiedUntil :: f (Maybe Time)
   , verifiedFor :: f String
+  , forgottenAt :: f (Maybe Time)
   }
 
 codes :: Named Codes
@@ -146,8 +147,8 @@ codes = theTable
 
 instance Table Codes where
   tableName _ = "codes"
-  columnsOf p = Codes { id = named p "id", lotId = named p "lot_id", merchantId = named p "merchant_id", value = named p "value", status = named p "status", amount = named p "amount", balance = named p "balance", expiresAt = named p "expires_at", usedAt = named p "used_at", saleId = named p "sale_id", asks = named p "asks", person = named p "person", wrong = named p "wrong", lockedUntil = named p "locked_until", verifiedUntil = named p "verified_until", verifiedFor = named p "verified_for" }
-  assigned r = [to "id" r.id, to "lot_id" r.lotId, to "merchant_id" r.merchantId, to "value" r.value, to "status" r.status, to "amount" r.amount, to "balance" r.balance, to "expires_at" r.expiresAt, to "used_at" r.usedAt, to "sale_id" r.saleId, to "asks" r.asks, to "person" r.person, to "wrong" r.wrong, to "locked_until" r.lockedUntil, to "verified_until" r.verifiedUntil, to "verified_for" r.verifiedFor]
+  columnsOf p = Codes { id = named p "id", lotId = named p "lot_id", merchantId = named p "merchant_id", value = named p "value", status = named p "status", amount = named p "amount", balance = named p "balance", expiresAt = named p "expires_at", usedAt = named p "used_at", saleId = named p "sale_id", asks = named p "asks", person = named p "person", wrong = named p "wrong", lockedUntil = named p "locked_until", verifiedUntil = named p "verified_until", verifiedFor = named p "verified_for", forgottenAt = named p "forgotten_at" }
+  assigned r = [to "id" r.id, to "lot_id" r.lotId, to "merchant_id" r.merchantId, to "value" r.value, to "status" r.status, to "amount" r.amount, to "balance" r.balance, to "expires_at" r.expiresAt, to "used_at" r.usedAt, to "sale_id" r.saleId, to "asks" r.asks, to "person" r.person, to "wrong" r.wrong, to "locked_until" r.lockedUntil, to "verified_until" r.verifiedUntil, to "verified_for" r.verifiedFor, to "forgotten_at" r.forgottenAt]
 
 newtype CompaniesId = CompaniesId Int
   deriving (Eq, Ord, Show)
