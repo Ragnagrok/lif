@@ -69,6 +69,8 @@ sell item quantity = do
 - **Write no lock.** A transaction is serializable: it runs as if it were alone, and runs again by itself when it was not. What is read
   and then decided, as above, is right with a thousand at once and with several servers. `transaction db tx :: IO (Either e a)`; `always db tx` is for one that
   refuses nothing.
+- **If the database goes away** (it starts again, or has no connections left) a transaction waits some seconds for it and begins again, so nobody is told. Only one that was lost
+  while it ended fails, since it may have been done.
 - **There is no IO in it,** since it may run again. The time is `moment`, the same all through a transaction. What is random is made before and
   given to it. What happens outside is a job.
 - **A transaction that touches few rows is fast.** One that reads what everybody writes meets them all: give the query a `where_` that an `index` has,
@@ -131,7 +133,8 @@ main = race_ (work db 8 (handlers db)) (serve address (api db))     -- eight at 
 ## The rest
 
 - **HTTP** is Hago's: `Network.HTTP.Server` (`route "GET /items/{id}" handler`, `pathValue`, `queryParam`, `header`, `json`, `withStatus`), and `Network.HTTP` to ask others. The routes are a list, so `answer (api db) (request "GET" "/items/1")` tries
-  them with no network. `Data.Json` reads and writes (`deriving (ToJson, FromJson)`, `decode`, `encode`); a field that is not there is an error, and a `Maybe` one is `Nothing`.
+  them with no network. What the server answers by itself (404, 405, 413 for a body of more than 10 MB, 500 when a handler fails, whose reason goes to standard error) is text:
+  `serveWith (defaultSettings {refuse = \status why -> ...}) address (api db)` makes it JSON, so there is no need to `try` each handler. `Data.Json` reads and writes (`deriving (ToJson, FromJson)`, `decode`, `encode`); a field that is not there is an error, and a `Maybe` one is `Nothing`.
 - `Lif.Safe`: `hashPassword`, `checkPassword`, `token letterDigits 20`, `seal` and `unseal`, `signIn`, `signedIn`, `signOut`, and `limited db key most seconds`.
 - `Lif.Mail`: `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`. `Lif.Clock`: days in a zone. `Lif.Money`: exact amounts.
 - **Tests:** `onDatabase migrations (\db -> ...)` of `Lif.Test` gives each property tables of its own, and they are gone when it ends; `drain db handlers` does the jobs there are. What happens at once is tried with

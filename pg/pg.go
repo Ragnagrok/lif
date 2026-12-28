@@ -4,7 +4,9 @@ package pg
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,10 +28,38 @@ func Open(ctx context.Context, url string) (DB, error) {
 	return pgxpool.NewWithConfig(context.Background(), config)
 }
 
-// Begin starts a transaction, serializable unless it is a loose one. One that has
-// already met others waits for its turn first: those that have go one by one, and
-// so they do not meet each other again.
+// Begin starts a transaction. If there is no way to the database (it is starting
+// again, or has no connections left) it tries for some seconds: nothing is done yet.
 func Begin(ctx context.Context, db DB, loose bool, try int) (Tx, error) {
+	until := time.Now().Add(patience)
+	for pause := 20 * time.Millisecond; ; pause = min(2*pause, 500*time.Millisecond) {
+		tx, err := begin(ctx, db, loose, try)
+		if err == nil || ctx.Err() != nil || !away(err) || time.Now().Add(pause).After(until) {
+			return tx, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(pause):
+		}
+	}
+}
+
+const patience = 4 * time.Second
+
+func away(err error) bool {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		// too many clients; it is stopping, was stopped, or is starting
+		return slices.Contains([]string{"53300", "57P01", "57P02", "57P03"}, pe.Code)
+	}
+	return true // the connection was lost
+}
+
+// A transaction is serializable unless it is a loose one. One that has already met
+// others waits for its turn first: those that have go one by one, and so they do not
+// meet each other again.
+func begin(ctx context.Context, db DB, loose bool, try int) (Tx, error) {
 	if loose {
 		return db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	}
@@ -99,8 +129,21 @@ func told(err error) error {
 	return err
 }
 
-func Commit(ctx context.Context, tx Tx) error { return told(tx.Commit(ctx)) }
-func Rollback(tx Tx)                          { _ = tx.Rollback(context.Background()) }
+func Commit(ctx context.Context, tx Tx) error {
+	err := tx.Commit(ctx)
+	if lost(ctx, err) {
+		return fmt.Errorf("the connection was lost while the transaction ended, and it may have been done or not: %w", err)
+	}
+	return told(err)
+}
+
+// The connection was lost, with nothing said by Postgres.
+func lost(ctx context.Context, err error) bool {
+	var pe *pgconn.PgError
+	return err != nil && ctx.Err() == nil && !errors.As(err, &pe) && !errors.Is(err, pgx.ErrTxCommitRollback)
+}
+
+func Rollback(tx Tx) { _ = tx.Rollback(context.Background()) }
 
 // Wait is a little longer each time, and never the same for two that collide.
 func Wait(try int) {
@@ -116,6 +159,9 @@ func Run(ctx context.Context, tx Tx, sql string, args []string) ([][]string, err
 		}
 	}
 	res := tx.Conn().PgConn().ExecParams(ctx, sql, params, nil, nil, nil).Read()
+	if lost(ctx, res.Err) {
+		return nil, errors.New("!" + res.Err.Error()) // none of the transaction was done
+	}
 	if res.Err != nil {
 		return nil, told(res.Err)
 	}
