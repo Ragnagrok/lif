@@ -166,6 +166,8 @@ main = do
             told = do
               () <$ ok "report" (confirmOne s' (Bulk {codes = [b.code], branch = Just centro, key = "demo-" ++ show i}) b.code)
         pure (if usedAt >= now then Nothing else if what == cake then (if luck (i * 11) 100 < 50 then Just (usedAt, told) else Nothing) else if luck (i * 11) 100 < 68 then Just (usedAt, use) else Nothing)
+  -- not all of them bought through the same channel
+  always db (forM_ [(5, "Empresa Andina"), (11, "Cooperativa del Sur")] $ \(k, name) -> sql [T ("update orders set channel = '" ++ name ++ "' where id % " ++ show (k :: Int) ++ " = 0")])
   -- in the order they were, so that their numbers are too
   mapM_ snd (sortOn fst (catMaybes uses))
   let begun = dayStart 200

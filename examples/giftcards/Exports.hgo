@@ -141,23 +141,38 @@ stateOfCode now st e = case st of
   Sold -> "Vendido"
   Free -> "Disponible"
 
-salesOf :: Seat -> Api.Asked -> Tx e (Api.Listed Api.Sale)
+salesOf :: Seat -> Api.AskedSales -> Tx e (Api.Listed Api.Sale)
 salesOf s a = do
-  count <- selectOne (do { (x, _, _) <- those; pure (col (countOf x.id)) })
+  now <- moment
+  count <- selectOne (do { (x, _, _, _) <- those now; pure (col (countOf x.id)) })
   rows <- select $ do
-    (x, p, o) <- those
+    (x, p, o, c) <- those now
     descending x.id
     page 30 (30 * a.page)
-    pure ((\(SalesId i) at buyer product currency kind place m points -> Api.Sale {id = i, at = when_ s.zone at, buyer, product, currency, kind, place, amount = m, commission = (\k -> percent k m) <$> points})
-      <$> col x.id <*> col x.at <*> col o.channel <*> col p.name <*> col x.currency <*> tagged x.kind <*> tagged x.place <*> col x.amount <*> col x.points)
+    pure ((\(SalesId i) at buyer product currency kind place m (points, again, used, status, ends) -> Api.Sale
+        { id = i, at = when_ s.zone at, buyer = if buyer == "web" then "Canal de beneficios" else buyer, product, currency, kind, place, amount = m, commission = if kind == Discount then Nothing else (\k -> percent k m) <$> points, recalculated = maybe "" (dayAt s.zone) again
+        , state = if status == Just (show Used) then Api.Spent else if fromMaybe False used then Api.InPart else if maybe False (< now) ends then Api.Lapsed else Api.Unused })
+      <$> col x.id <*> col x.at <*> col o.channel <*> col p.name <*> col x.currency <*> tagged x.kind <*> tagged x.place <*> col x.amount
+      <*> ((,,,,) <$> col x.points <*> col x.recalculatedAt <*> joined c (\y -> col (isThere y.amount .&& y.balance .< y.amount)) <*> joined c (\y -> col y.status) <*> (join <$> joined c (\y -> col y.expiresAt))))
   pure (Api.Listed {rows, count = fromMaybe 0 count})
   where
-    those = do
+    those now = do
       x <- from sales
       p <- from products
       o <- from orders
+      c <- leftJoin codes (\c -> c.saleId .== some x.id)
       where_ (x.merchantId .== val s.merchant .&& p.id .== x.productId .&& o.id .== x.orderId)
       whenJust_ (startOf s.zone a.since) (\t -> x.at .>= val t)
       whenJust_ (endOf s.zone a.until) (\t -> x.at .<= val t)
-      when (a.text /= "") (where_ (contains p.name a.text))
-      pure (x, p, o)
+      whenJust_ a.kind (\k -> x.kind .== tag k)
+      when a.noAgreement (where_ (isNull x.points .&& x.kind ./= tag Discount))
+      let begun y = isThere y.amount .&& y.balance .< y.amount
+          over y = isThere y.expiresAt .&& orElse y.expiresAt (val now) .< val now
+          coded which = exists (do { y <- from codes; where_ (y.saleId .== some x.id .&& which y) })
+      forM_ a.state $ \case
+        Api.Spent -> coded (\y -> y.status .== tag Used) >>= where_
+        Api.InPart -> coded (\y -> y.status ./= tag Used .&& begun y) >>= where_
+        Api.Lapsed -> coded (\y -> y.status ./= tag Used .&& not_ (begun y) .&& over y) >>= where_
+        Api.Unused -> coded (\y -> y.status .== tag Used .|| begun y .|| over y) >>= where_ . not_
+      when (S.strip a.text /= "") (where_ (contains p.name (S.strip a.text)))
+      pure (x, p, o, c)

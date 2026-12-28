@@ -94,8 +94,8 @@ require('./people.cjs')(({ trial, buy }) => [
   }),
   trial('the numbers, by day and by the keyboard', async person => {
     const ana = await person('ana@example.com');
-    await ana.go('/metricas'); await ana.see('Vendido en UYU'); await ana.page.locator('.columns li').nth(3).focus(); await ana.page.locator('.columns li').nth(3).locator('.tip').waitFor(); await ana.picture('numbers');
-    await ana.pick('Agrupar por', 'Semana'); await ana.page.waitForFunction(() => document.querySelectorAll('.columns')[0].children.length > 12);
-    await ana.pick('Canjes en', 'Centro'); await ana.page.getByText('Ver como tabla').first().click(); await ana.page.locator('td', { hasText: 'Semana del' }).first().waitFor();
+    await ana.go('/metricas'); await ana.see('Monto vendido en UYU'); await ana.page.locator('.columns li').nth(3).focus(); await ana.page.locator('.columns li').nth(3).locator('.tip').waitFor(); await ana.picture('numbers');
+    await ana.pick('Agrupar', 'Por semana'); await ana.page.waitForFunction(() => document.querySelectorAll('.columns')[0].children.length > 12);
+    await ana.pick('Sucursal', 'Centro'); await ana.page.getByText('Ver como tabla').first().click(); await ana.page.locator('td', { hasText: 'Semana del' }).first().waitFor();
   }),
 ]);

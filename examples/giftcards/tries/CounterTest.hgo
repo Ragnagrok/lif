@@ -1,10 +1,13 @@
-module CounterTest (usesAreFiltered, theSameTwiceIsSaid, todayIsOfTheirBranches) where
+module CounterTest (salesAreFiltered, theNumbersSayWhatBecameOfThem, usesAreFiltered, theSameTwiceIsSaid, todayIsOfTheirBranches) where
 
 import Access
 import Api
 import Control.Monad
 import Counter
+import Data.List (nub)
+import Data.Time (addSeconds)
 import Domain
+import Exports (salesOf)
 import Lif.Money
 import Lif.Sql
 import Lif.Test
@@ -51,3 +54,43 @@ todayIsOfTheirBranches = onDatabase migrations $ \db -> do
     does db (confirm Nothing s (Confirm {code = x.code, branch, amount = Nothing, key = ""}))
   hs <- mapM (\(mine, one) -> (.todayHere) <$> always db (home s {mine} one)) [([], Nothing), (map BranchesId bs, Nothing), (map BranchesId bs, Just (sum (take 1 bs)))]
   pure (hs === [3, 2, 1])
+
+-- Five cards, of which one was spent in part and one whole, one of the merchant's
+-- system that nobody reported, and a discount.
+theNumbersSayWhatBecameOfThem :: Property
+theNumbersSayWhatBecameOfThem = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  let sells offer place n = do
+        i <- product' db s (plainProduct (show offer) offer) (Units 9 place) Forever
+        pure (i, replicateM n ((.code) <$> purchase db i Nothing))
+      use code amount = does db (confirm Nothing s (Confirm {code, branch = Nothing, amount, key = ""}))
+      look by last = always db (numbers s (Period {last = Just last, since = "", until = "", by, branch = Nothing}))
+  (a, cards') <- sells (Card (Fixed (units 500)) Many) Here 5
+  (b, more) <- sells (Card (Fixed (units 300)) Many) TheirSystem 1
+  (c', free) <- sells (Percent 10 "") Here 1
+  _ <- publish db s [a, b] >> publish db s [c']
+  cards <- cards' <* more <* free
+  forM_ (zip cards [Just (units 200), Nothing]) (\(c, a) -> use c a)
+  n <- look "month" SixMonths
+  day <- look "day" ThirtyDays
+  long <- look "day" SixMonths
+  pure ((n.codes, n.soldHere, n.soldThere, n.usedOfSold, n.spentAll, n.begun, n.noPrice) === (7, 6, 1, 2, 1, 1, 1) .&&. n.redeemedOfSold === [("UYU", units 700)] .&&. n.worthHere === [("UYU", units 2500)]
+    .&&. n.unredeemed === [("UYU", 4, units 1800)] .&&. n.unreported === [("UYU", 1, units 300)] .&&. (length n.series, day.by, length day.series, long.by) === (6, "day", 30, "week")
+    .&&. [(name, a, b) | (name, a, b, _) <- n.whoBought] === [("Canal de beneficios", 7, 7)])
+
+salesAreFiltered :: Property
+salesAreFiltered = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 500)) Many)) (Units 9 Here) Forever
+  d <- product' db s (plainProduct "Descuento" (Percent 10 "")) (Units 9 Here) Forever
+  _ <- publish db s [i] >> publish db s [d]
+  cards <- replicateM 4 (purchase db i Nothing)
+  _ <- purchase db d Nothing
+  forM_ (zip cards [Just (units 200), Nothing]) (\(c, amount) -> does db (confirm Nothing s (Confirm {code = c.code, branch = Nothing, amount, key = ""})))
+  forM_ (take 1 (drop 2 cards)) (\c -> always db (moment >>= \now -> update codes (\x -> [x.expiresAt .= val (Just (addSeconds (-60) now))]) (\x -> x.value .== val c.code)))
+  let all' = AskedSales {since = "", until = "", text = "", kind = Nothing, state = Nothing, noAgreement = False, page = 0}
+      look a = (\r -> (length r.rows, r.count, nub (map (.state) r.rows))) <$> always db (salesOf s a)
+  rows <- mapM (\x -> look all' {state = Just x}) [minBound .. maxBound]
+  others <- mapM ((\(n, _, _) -> n) <$$> look) [all', all' {kind = Just Discount}, all' {noAgreement = True}, all' {text = " tarj"}]
+  pure (rows === [(2, 2, [Unused]), (1, 1, [InPart]), (1, 1, [Spent]), (1, 1, [Lapsed])] .&&. others === [5, 1, 0, 4])
+  where f <$$> g = \x -> f <$> g x

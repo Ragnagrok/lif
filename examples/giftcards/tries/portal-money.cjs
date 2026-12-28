@@ -41,4 +41,12 @@ require('./people.cjs')(({ trial, buy }) => [
     await ana.click('Retirar'); await ana.see('Retirada');
     await ana.page.setViewportSize(phone); await ana.click('Cambiar cuenta'); await ana.see('País del banco'); await ana.picture('bank-phone');
   }),
+  trial('the numbers say what became of what was sold', async person => {
+    const ana = await person('ana@example.com');
+    await ana.go('/metricas'); await ana.see('Tasa de canje'); await ana.see('Quién te compró'); await ana.see(/Antes, /);
+    await ana.pick('Ver en el gráfico', 'Ventas'); await ana.page.getByRole('heading', { name: 'Ventas', level: 3 }).waitFor();
+    await ana.pick('Período', 'Últimos 12 meses'); await ana.pick('Agrupar', 'Por día'); await ana.see(/te lo mostramos por semana/); await ana.click('Volver a los últimos 6 meses');
+    await ana.go('/ventas'); await ana.pick('Estado', 'Usado en parte'); await ana.page.waitForFunction(() => { const r = [...document.querySelectorAll('tbody tr')]; return r.length && r.every(x => /Usado en parte/.test(x.innerText)); });
+    await ana.pick('Tipo', 'Descuento'); await ana.see('No hay ventas para mostrar.'); await ana.click('Limpiar filtros'); await ana.see('Gift card de $ 1.000'); await ana.picture('sales');
+  }),
 ]);

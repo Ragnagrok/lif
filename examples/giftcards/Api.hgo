@@ -57,7 +57,7 @@ data Named' = Named' {id :: Int, name :: String}
 
 data Home = Home
   { missing :: [(String, String)] -- what the profile lacks, and its field
-  , steps :: [Step], sold :: [(String, Money)], sales, redeemed, activeProducts, unlocated, invited :: Int, latest :: [Redemption], todayHere :: Int, alone :: Bool }
+  , steps :: [Step], sold, noAgreement :: [(String, Money)], sales, redeemed, activeProducts, unlocated, invited :: Int, latest :: [Redemption], todayHere :: Int, alone :: Bool }
   deriving (Eq, Show, ToJson, FromJson)
 
 data Step = Step {title, about, to :: String, done :: Bool}
@@ -210,21 +210,36 @@ data Report = Report {code, product, branch, origin, at :: String}
 
 -- Sales, numbers, payouts --------------------------------------------
 
-data Sale = Sale {id :: Int, at, buyer, product, currency :: String, kind :: Kind, place :: Place, amount :: Money, commission :: Maybe Money}
+-- With no commission while there is no agreement; recalculated is the day the
+-- agreement changed it, if one did.
+data Sale = Sale {id :: Int, at, buyer, product, currency :: String, kind :: Kind, place :: Place, amount :: Money, commission :: Maybe Money, state :: SaleState, recalculated :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Period = Period {since, until, by :: String, branch :: Maybe Int}
+-- What was used of it, as far as is known.
+data SaleState = Unused | InPart | Spent | Lapsed
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data AskedSales = AskedSales {since, until, text :: String, kind :: Maybe Kind, state :: Maybe SaleState, noAgreement :: Bool, page :: Int}
   deriving (Eq, Show, ToJson, FromJson)
+
+-- What is looked at: of two days, or one of those that end today.
+data Period = Period {last :: Maybe Last, since, until, by :: String, branch :: Maybe Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Last = SixMonths | TwelveMonths | ThisMonth | ThirtyDays
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
 
 data Numbers = Numbers
-  { by :: String -- day, week or month: a long period is not said by day, though it was asked
+  { by, since, until :: String -- by is day, week or month: a long period is not said by day, though it was asked
+  , noAgreement :: [(String, Money)] -- of what was sold, what has no commission yet
   , sales, salesBefore, codes, codesBefore, buyers, buyersBefore, usedOfSold, reportedOfSold, soldHere, soldThere, spentAll, overUnused, redemptions, redemptionsBefore, reports, reportsBefore :: Int
-  , total, totalBefore, redeemed, redeemedBefore, redeemedOfSold :: [(String, Money)]
-  , series :: [Point], whoBought :: [(String, Int, [(String, Money)])], byBranch :: [(String, Int, Int, [(String, Money)])], medianDays, meanDays :: Maybe Int, speed :: [(String, Int)]
-  , unredeemed, soon, unreported :: [(String, Int, Money)], before :: String }
+  , total, totalBefore, redeemed, redeemedBefore, redeemedOfSold, worthHere :: [(String, Money)] -- the last, of the codes that are redeemed in the portal
+  , series :: [Point], whoBought :: [(String, Int, Int, [(String, Money)])], byBranch :: [(String, Int, Int, [(String, Money)])], medianDays, meanDays :: Maybe Int, speed :: [(String, Int)]
+  , unredeemed, soon, unreported :: [(String, Int, Money)], begun, noPrice :: Int, before :: String }
   deriving (Eq, Show, ToJson, FromJson)
 
-data Point = Point {label :: String, sales, codes :: Int, amounts :: [(String, Money)], used :: Int}
+-- used is of here, which are those of its codes that are redeemed in the portal.
+data Point = Point {label :: String, sales, codes, here, used :: Int, amounts :: [(String, Money)]}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Agreement = Agreement {cardPoints, voucherPoints :: Int, every :: Every, days :: Int, confirmed :: Bool, since :: String}
@@ -334,7 +349,7 @@ data Portal f = Portal
   , redemptions :: f Asked (Listed Redemption)
   , redemption :: f Int (Maybe Redemption)
   , reports :: f Asked (Listed Report)
-  , sales :: f Asked (Listed Sale)
+  , sales :: f AskedSales (Listed Sale)
   , numbers :: f Period Numbers
   , payouts :: f AskedPayouts Payouts'
   , payout :: f Int (Maybe PayoutPage)

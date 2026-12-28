@@ -15,6 +15,7 @@ import Entering
 import Home
 import Look
 import Market
+import Metrics
 import Office
 import Paid
 import Platform
@@ -31,7 +32,7 @@ data Screen
   = Blank | Nowhere
   | Entering' Entering.Model | Confirming Form
   | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Publishing' Publishing.Model
-  | Books' Books.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
+  | Books' Books.Model | Metrics' Metrics.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
   deriving (ToJson, FromJson)
 
 data Model = Model {url :: Url', who :: Loading (Maybe Me), screen' :: Screen, toast :: String, told :: Int, menu :: Bool}
@@ -44,7 +45,7 @@ data Msg
   = Moved Url
   | Who (Either Error Me)
   | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InPublishing Publishing.Msg
-  | InBooks Books.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InPlatform Platform.Msg | InMarket Market.Msg
+  | InBooks Books.Msg | InMetrics Metrics.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InPlatform Platform.Msg | InMarket Market.Msg
   | Wrote String String
   | Confirm'
   | SendCode String
@@ -99,7 +100,8 @@ open server url m0 = case url.path of
       "canjes" : _ -> put Redeemed' InRedeemed (Redeemed.start env url)
       "catalogo" : _ | may env SeeCatalog -> put Selling' InSelling (Selling.start env url)
       "publicaciones" : _ | may env SeeCatalog -> put Publishing' InPublishing (Publishing.start env url)
-      x : _ | x `elem` ["ventas", "metricas"], may env SeeNumbers -> put Books' InBooks (Books.start env url)
+      x : _ | x == "ventas", may env SeeNumbers -> put Books' InBooks (Books.start env url)
+            | x == "metricas", may env SeeNumbers -> put Metrics' InMetrics (Metrics.start env)
             | x == "liquidaciones", may env SeePayouts -> put Paid' InPaid (Paid.start env url)
             | x == "banco", may env SeeBank -> put Accounts' InAccounts (Accounts.start env)
             | x == "exportaciones" -> put Books' InBooks (Books.start env url)
@@ -125,6 +127,7 @@ step server msg m = case msg of
   InSelling x | Selling' s <- m.screen' -> withEnv (\env -> news Selling' InSelling (Selling.update env x s))
   InPublishing x | Publishing' s <- m.screen' -> withEnv (\env -> news Publishing' InPublishing (Publishing.update env x s))
   InBooks x | Books' s <- m.screen' -> withEnv (\env -> news Books' InBooks (Books.update env x s))
+  InMetrics x | Metrics' s <- m.screen' -> withEnv (\env -> news Metrics' InMetrics (Metrics.update env x s))
   InPaid x | Paid' s <- m.screen' -> withEnv (\env -> news Paid' InPaid (Paid.update env x s))
   InAccounts x | Accounts' s <- m.screen' -> withEnv (\env -> news Accounts' InAccounts (Accounts.update env x s))
   InOffice x | Office' s <- m.screen' -> withEnv (\env -> news Office' InOffice (Office.update env x s))
@@ -229,6 +232,7 @@ look m = div []
          Selling' s -> InSelling <$> Selling.view env s
          Publishing' s -> InPublishing <$> Publishing.view env s
          Books' s -> InBooks <$> Books.view env s
+         Metrics' s -> InMetrics <$> Metrics.view env s
          Paid' s -> InPaid <$> Paid.view env s
          Accounts' s -> InAccounts <$> Accounts.view env s
          Office' s -> InOffice <$> Office.view env s

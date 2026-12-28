@@ -358,3 +358,6 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 /* The agreement, and whether a payment arrived */
 .agreement, .reception { padding: 1.25rem 1.5rem; background: var(--ground); border-radius: 6px; }
 .agreement .facts { margin: 0; }
+.lighter .fill { opacity: .45; }
+.card + .card { padding-top: 1.75rem; border-top: 1px solid var(--line); }
+.card > .field { max-width: 20rem; }
