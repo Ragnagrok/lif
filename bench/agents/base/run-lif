@@ -1,0 +1,9 @@
+#!/bin/sh
+# run build | run start
+cd "$(dirname "$0")" || exit 1
+export PATH=/home/sawa/.cache/lif-bench/bin:$PATH
+case $1 in
+  build) exec hago build Server.hgo -o bin/server ;;
+  start) exec bin/server ;;
+  *) echo "run build, or run start" >&2; exit 2 ;;
+esac

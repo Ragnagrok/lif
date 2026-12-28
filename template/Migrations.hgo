@@ -1,0 +1,13 @@
+module Migrations (migrations) where
+
+import Lif.Migration
+
+-- What the tables are. One that has run is not changed: another is written.
+migrations :: [Migration]
+migrations =
+  [ migration "2027_01_01_notes" $
+      create "notes" $ do
+        identity
+        string "body"
+        timestamp "created_at"
+  ]

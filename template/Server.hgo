@@ -1,0 +1,30 @@
+module Main where
+
+import Api
+import Control.Concurrent.Async (race_)
+import Lif.Migration (migrate)
+import Lif.Queue
+import Lif.Sql
+import Migrations
+import Network.HTTP.Server (serve)
+import Notes
+import System.Environment (lookupEnv)
+import System.Exit (die)
+
+main :: IO ()
+main = do
+  url <- setting "DATABASE_URL"
+  port <- setting "PORT"
+  db <- connect url
+  migrate db migrations >>= either die (\_ -> pure ())
+  -- when the server is asked to stop, the worker stops with it: its jobs go to who comes next
+  race_ (work db 4 handlers) (serve ("127.0.0.1:" ++ port) (api db))
+
+setting :: String -> IO String
+setting name = lookupEnv name >>= \case
+  Just v -> pure v
+  Nothing -> die ("there is no " ++ name)
+
+-- The work that is not done in a request.
+handlers :: [Handler]
+handlers = [telling written (\job n -> Right <$> putStrLn ("job " ++ show job ++ ": note " ++ show n))]

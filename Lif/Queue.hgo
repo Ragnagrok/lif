@@ -1,12 +1,13 @@
 -- Work for later, written in the transaction that asks for it: it is there if
--- that one ends well, and not if it does not. A worker that dies leaves its job
--- to another.
+-- that one ends well, and not if it does not. A worker that dies leaves its jobs
+-- to the others, at once.
 module Lif.Queue
   ( Queue, queue, enqueue, enqueueAt
-  , Handler, doing, telling, work, drain
+  , Handler, doing, telling, trying, work, drain
   ) where
 
 import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (mapConcurrently_)
 import Control.Exception (try)
 import Control.Monad
 import Data.Json
@@ -14,6 +15,7 @@ import qualified Data.String as S
 import Data.Time (Time, addSeconds, getCurrentTime)
 import Lif.Sql hiding ((.=))
 import System.Log (logError, logWarn)
+import System.Timeout (timeout)
 
 -- The name of a kind of work, and what it takes.
 newtype Queue a = Queue String
@@ -28,12 +30,13 @@ enqueueAt :: ToJson a => Time -> Queue a -> a -> Tx e ()
 enqueueAt at (Queue q) x =
   () <$ sql [T "insert into lif_jobs (queue, payload, run_at) values (", P ("=" ++ q), T ", ", P ("=" ++ encode x), T ", ", P (put at), T ")"]
 
-data Handler = Handler String (DB -> Int -> String -> IO (Either String ()))
+-- The queue, how many tries at most, the longest wait between two, and the work.
+data Handler = Handler String (Maybe Int) Int (DB -> Int -> String -> IO (Either String ()))
 
 -- Work on the database alone. It is done and crossed out in one transaction,
 -- so it is done once.
 doing :: FromJson a => Queue a -> (a -> Tx String ()) -> Handler
-doing (Queue q) f = Handler q $ \db n payload -> case decode payload of
+doing (Queue q) f = Handler q (Just 8) 3600 $ \db n payload -> case decode payload of
   Left why -> pure (Left why)
   Right x -> transaction db $ do
     there <- crossOut n
@@ -42,7 +45,7 @@ doing (Queue q) f = Handler q $ \db n payload -> case decode payload of
 -- Work outside, as a mail. It is done once at least: the number of the job,
 -- the same in each try, is for who can tell a second time from the first.
 telling :: FromJson a => Queue a -> (Int -> a -> IO (Either String ())) -> Handler
-telling (Queue q) f = Handler q $ \db n payload -> case decode payload of
+telling (Queue q) f = Handler q (Just 8) 3600 $ \db n payload -> case decode payload of
   Left why -> pure (Left why)
   Right x -> f n x >>= \case
     Left why -> pure (Left why)
@@ -51,46 +54,58 @@ telling (Queue q) f = Handler q $ \db n payload -> case decode payload of
 crossOut :: Int -> Tx e Bool
 crossOut n = not . null <$> sql [T "delete from lif_jobs where id = ", P (put n), T " returning 1"]
 
-tries :: Int
-tries = 8
+-- How many tries there are, or Nothing to go on for ever, and the longest wait
+-- between two, in seconds: they are 1, 2, 4, 8... up to it. If nothing is said, 8
+-- and an hour. One that failed the last time stays in lif_jobs, with failed_at.
+trying :: Maybe Int -> Int -> Handler -> Handler
+trying most longest (Handler q _ _ f) = Handler q most longest f
 
--- Takes the next job, whose turn comes again in five minutes if nobody ends it.
-next :: DB -> [Handler] -> IO (Maybe (Int, String, String, Int))
-next db handlers = do
+-- Takes the next job. It is of this worker while it is alive, which is while its
+-- connection to the database is: the rest sees at once that it is not.
+next :: DB -> Int -> [Handler] -> IO (Maybe (Int, String, String, Int))
+next db me handlers = do
   rows <- loosely db $ sql
-    ([T "update lif_jobs set tries = tries + 1, run_at = now() + interval '5 minutes' where id = (select id from lif_jobs where failed_at is null and run_at <= now() and queue in ("]
-      ++ commas [[P ("=" ++ q)] | Handler q _ <- handlers]
+    ([T "update lif_jobs set tries = tries + 1, worker = ", P (put me), T " where id = (select id from lif_jobs where failed_at is null and run_at <= now() and (worker is null or worker <> all (array(select objid::bigint from pg_locks where locktype = 'advisory' and classid = 7164 and database = (select oid from pg_database where datname = current_database())))) and queue in ("]
+      ++ commas [[P ("=" ++ q)] | Handler q _ _ _ <- handlers]
       ++ [T ") order by run_at, id limit 1 for update skip locked) returning id, queue, payload, tries"]) :: IO (Either () [[String]])
   pure $ case rows of
     Right [[n, q, payload, t]] | Just n' <- get n, Just t' <- get t -> Just (n', S.drop 1 q, S.drop 1 payload, t')
     _ -> Nothing
 
 -- One job. False when there is none to do now.
-step :: DB -> [Handler] -> IO Bool
-step db handlers = next db handlers >>= \case
+step :: DB -> Int -> [Handler] -> IO Bool
+step db me handlers = next db me handlers >>= \case
   Nothing -> pure False
   Just (n, q, payload, t) -> do
-    result <- try (case [f | Handler q' f <- handlers, q' == q] of
-      f : _ -> f db n payload
-      [] -> pure (Left "nobody does it"))
-    case either Left id result of
+    let (most, longest, f) = case [(m, l, g) | Handler q' m l g <- handlers, q' == q] of
+          h : _ -> h
+          [] -> (Just 1, 1, \_ _ _ -> pure (Left "nobody does it"))
+        ended = maybe False (t >=) most
+    -- one that never ends would keep its worker
+    result <- try (timeout 300000000 (f db n payload))
+    case either Left (fromMaybe (Left "it took more than five minutes")) result of
       Right () -> pure ()
       Left why -> do
         let about = ["queue" .= q, "job" .= n, "try" .= t, "why" .= why]
-        if t >= tries then logError "a job failed" about else logWarn "a job will be tried again" about
+        if ended then logError "a job failed" about else logWarn "a job will be tried again" about
         now <- getCurrentTime
-        _ <- loosely db (sql [T "update lif_jobs set why = ", P ("=" ++ why), T ", run_at = ", P (put (addSeconds (wait t) now)), T (", failed_at = " ++ (if t >= tries then "now()" else "null") ++ " where id = "), P (put n)]) :: IO (Either () [[String]])
+        _ <- loosely db (sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", run_at = ", P (put (addSeconds (wait t longest) now)), T (", failed_at = " ++ (if ended then "now()" else "null") ++ " where id = "), P (put n)]) :: IO (Either () [[String]])
         pure ()
     pure True
-  where wait t = fromIntegral (min 3600 (2 ^ t))
+  where wait t longest = fromIntegral (min longest (2 ^ min 20 (t - 1)))
 
--- Does jobs for ever.
-work :: DB -> [Handler] -> IO ()
-work db handlers = forever $ try (step db handlers) >>= \case
-  Right True -> pure ()
-  Right False -> threadDelay 300000
-  Left why -> logError "the worker" ["why" .= why] >> threadDelay 2000000
+foreign import go "github.com/Ragnagrok/lif/pg.Alive" goAlive :: DB -> IO (Either String Int)
+
+-- Does jobs for ever, so many at once.
+work :: DB -> Int -> [Handler] -> IO ()
+work db many handlers = mapConcurrently_ (\_ -> forever one) [1 .. many]
+  where
+    one = try (goAlive db >>= either (pure . Left) (\me -> Right <$> step db me handlers)) >>= \r -> case join r of
+      Right True -> pure ()
+      Right False -> threadDelay 200000
+      Left why -> logError "the worker" ["why" .= why] >> threadDelay 1000000
 
 -- Does those there are now, for a test.
 drain :: DB -> [Handler] -> IO ()
-drain db handlers = step db handlers >>= \more -> when more (drain db handlers)
+drain db handlers = goAlive db >>= either error go
+  where go me = step db me handlers >>= \more -> when more (go me)

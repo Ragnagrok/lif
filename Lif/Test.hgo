@@ -1,0 +1,31 @@
+-- Tests with a database: each has tables of its own, made by the migrations in
+-- a schema of the database that DATABASE_URL says, and gone when it ends. So
+-- they run at the same time as others, and leave nothing.
+--
+--   sells :: Property
+--   sells = onDatabase migrations $ \db -> do
+--     r <- transaction db (sell 1)
+--     pure (r === Right 1)
+module Lif.Test (onDatabase, withDatabase) where
+
+import Control.Exception (finally)
+import qualified Data.String as S
+import Lif.Migration (Migration, migrate)
+import Lif.Safe (token)
+import Lif.Sql
+import System.Environment (lookupEnv)
+import Test.QuickCheck (Property, Testable, ioProperty)
+
+onDatabase :: Testable a => [Migration] -> (DB -> IO a) -> Property
+onDatabase migrations test = ioProperty (withDatabase migrations test)
+
+withDatabase :: [Migration] -> (DB -> IO a) -> IO a
+withDatabase migrations go = lookupEnv "DATABASE_URL" >>= \case
+  Nothing -> error "the tests want a Postgres: DATABASE_URL says none"
+  Just url -> do
+    name <- ("lif_test_" ++) <$> token "abcdefghijklmnopqrstuvwxyz" 16
+    whole <- connect url
+    always whole (() <$ sql [T ("create schema " ++ name)])
+    db <- connect (url ++ (if S.elem '?' url then "&" else "?") ++ "search_path=" ++ name)
+    (migrate db migrations >>= either error (\_ -> go db))
+      `finally` (close db >> always whole (() <$ sql [T ("drop schema " ++ name ++ " cascade")]) >> close whole)

@@ -1,0 +1,13 @@
+#!/bin/sh
+# run build | run start
+cd "$(dirname "$0")" || exit 1
+case $1 in
+  build) exec go build -o bin/app . ;;
+  start)
+    export APP_ENV=production APP_DEBUG=false SERVER_PORT="$PORT" APP_URL="http://127.0.0.1:$PORT"
+    bin/app migrate --force || exit 1
+    bin/app queue:work &
+    bin/app schedule:work &
+    exec bin/app serve ;;
+  *) echo "run build, or run start" >&2; exit 2 ;;
+esac

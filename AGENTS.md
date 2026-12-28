@@ -1,0 +1,146 @@
+# Líf, for who writes a server with it
+
+Líf is a backend framework for [Hago](https://github.com/Ragnagrok/hago/blob/main/AGENTS.md), whose page is to be read first: Hago looks
+like Haskell and is strict. This one says all that a server needs of Líf, with every name; `hago api Lif.Sql` lists the rest.
+[template](template) is an application to begin with: tables, transactions, an API over HTTP, a job and tests.
+
+## The commands
+
+```sh
+hago run Lif.hgo schema               # after changing Migrations.hgo: writes Schema.hgo. DATABASE_URL is any Postgres, left as it was
+hago verify                           # after each change: lays out, checks every file and runs the tests, which use DATABASE_URL too
+hago build Server.hgo -o bin/server   # the program
+```
+
+## Tables
+
+`Migrations.hgo` is a list of migrations, each a value; `migrate db migrations` runs those that had not run, all or none, and two servers
+that start at once take turns. One that has run is never changed: another is written, also to move what is in the rows.
+
+```haskell
+migrations =
+  [ migration "2027_01_01_shop" $ do
+      create "items" $ do
+        identity                          -- the column id
+        string "name"
+        money "price"                     -- exact, Lif.Money; integer is good for cents
+        integer "stock"
+        unique ["name"]
+      create "orders" $ do
+        identity
+        foreignId "item_id" "items"       -- the table it points to is made before
+        integer "quantity"
+        oneOfThese "status" [minBound .. maxBound :: Status]   -- a type whose constructors have no fields
+        nullable (timestamp "paid_at")
+        check "not_empty" "quantity > 0"
+      index "orders" ["item_id", "status"]
+  , migration "2027_02_01_notes" $ do
+      add "orders" (nullable (string "note"))
+      statement "update orders set note = 'old' where paid_at is null"   -- any SQL
+      statement "alter table orders alter note set not null"
+  ]
+```
+
+There are also `boolean`, `json`, `renameColumn table old new` and `dropColumn table name`. `lif schema` makes of them, in `Schema.hgo`, a type for each
+table (`Orders`), its name for a query (`orders`) and a type for its id (`OrdersId`, a newtype of `Int`). A column `item_id` is the field `itemId`.
+`Schema.hgo` is not written by hand. A model of the program is a type of its own, with the shape that the program wants.
+
+## Queries
+
+`Tx e a` is a transaction that gives an `a` or refuses with an `e`, which undoes it all.
+
+```haskell
+sell :: Int -> Int -> Tx Problem Order
+sell item quantity = do
+  (name, stock) <- selectOr NoSuchItem $ do          -- the first row, or a refusal; selectOne gives a Maybe, select a list
+    i <- from items
+    where_ (i.id .== val (ItemsId item))
+    pure ((,) <$> col i.name <*> col i.stock)        -- what is read of a row: an Applicative
+  sold <- fromMaybe 0 <$> selectOne (do
+    o <- from orders
+    where_ (o.itemId .== val (ItemsId item) .&& o.status ./= tag Cancelled)
+    pure (col (sumOf o.quantity)))
+  refuseWhen (sold + quantity > stock) SoldOut       -- or: when (...) (refuse SoldOut)
+  OrdersId n <- insertGet (Orders {id = fresh, itemId = val (ItemsId item), quantity = val quantity, status = tag Placed, paidAt = val Nothing, note = val ""})
+    (\o -> col o.id)
+  pure (Order {id = n, name, quantity})
+```
+
+- **Write no lock.** A transaction is serializable: it runs as if it were alone, and runs again by itself when it was not. What is read
+  and then decided, as above, is right with a thousand at once and with several servers. `transaction db tx :: IO (Either e a)`; `always db tx` is for one that
+  refuses nothing.
+- **There is no IO in it,** since it may run again. The time is `moment`, the same all through a transaction. What is random is made before and
+  given to it. What happens outside is a job.
+- **A transaction that touches few rows is fast.** One that reads what everybody writes meets them all: give the query a `where_` that an `index` has,
+  and keep in the row what is asked for at every moment (as how many are left) if hundreds write to it at once.
+- **Expressions:** `val x` is a value and `tag Placed` a constructor; `.==`, `./=`, `.<`, `.<=`, `.>`, `.>=`, `.&&`, `.||`, `not_`, `.+`, `.-`, `isNull`,
+  `isThere`, `orElse e other` (coalesce), `oneOf e [a, b]`, `lower`, `contains e "text"`. A column that may be null is an `Expr (Maybe a)`: compare it with `some e`, or
+  with `val (Just x)`.
+- **Rows:** `col e` reads one, `tagged o.status` what `tag` wrote (the type derives `Read`, `Show`), `refine :: (a -> Maybe b) -> Row a -> Row b` makes of it what not every row is.
+- **A query:** `from`, `where_`, `whenJust_ m (\x -> condition)`, `ascending e`, `descending e`, `page size skip`, `groupBy_ e`, with `countAll`, `countOf e`, `sumOf e` (of an `Int`), `totalOf e` (of `Money`),
+  `latest e`, `earliest e` and `only aggregate condition`. Two `from` are a join, whose condition goes in `where_`. `j <- leftJoin items (\i -> i.id .== o.itemId)` is read with `joined j (\i -> col i.name)`, a
+  `Maybe`. `exists (do { ... })` and `sub (do { ... pure countAll })` are a query inside another, and give an expression: `n <- sub (...)`.
+- **To change:** `insert row`, `insertAll rows`, `insertGet row (\r -> col r.id)`; `update orders (\o -> [o.status .= tag Paid, o.paidAt .= val (Just now)]) (\o -> o.id .== val n)` and
+  `delete orders (\o -> ...)` give how many rows they changed. `Data.Json` has a `.=` too: hide one of them (`import Lif.Sql hiding ((.=))`).
+- **What has no word here** is `sql [T "select ... where id = ", P (put n)] :: Tx e [[String]]`, whose values are read with `get`.
+- **`attempt tx`** gives an `Either` and goes on; **`refusing f tx`** changes what it refuses with.
+
+## Once
+
+`once other key request action` is `action` for the first request with that key, and what that one gave for those that come later, also when they come at the same time.
+With another request it refuses with `other`. The answer is kept, so give one that does not change, as an id, and read the rest again.
+
+```haskell
+buy key new = once OtherRequest key new (placed new) >>= order
+```
+
+## Work for later
+
+A job is written in the transaction that asks for it, so it is there if that ends well, and not if it does not. It survives a crash: when a process dies, the others, or itself when it starts again, take
+its jobs at once.
+
+```haskell
+charge :: Queue Int
+charge = queue "charge"
+
+pay n = do
+  ...
+  enqueue charge n                  -- in a transaction; enqueueAt time charge n is for later
+
+handlers db =
+  [ trying Nothing 5 (telling charge $ \job n -> do            -- outside: given again until it is a Right
+      r <- post (payments ++ "/charges") "application/json" (encode (object ["reference" .= n]))   -- Network.HTTP
+      case r of
+        Right a | a.status == 200 -> Right () <$ always db (charged n a.body)
+        Right a -> pure (Left ("it answered " ++ show a.status))
+        Left why -> pure (Left why))
+  , doing expire (\n -> ...)        -- in the database alone, a Tx String (): done once, in the transaction that crosses it out
+  ]
+
+main = race_ (work db 8 (handlers db)) (serve address (api db))     -- eight at once, until the server is asked to stop
+```
+
+- `telling` is done **at least once**: if the process dies after the work and before crossing it out, it is done again, with the same `job`. So what it changes in the database
+  looks first whether it was changed.
+- One that fails is tried again after 1, 2, 4... seconds, up to an hour, eight times. `trying (Just 3) 60 handler` says other tries and another longest wait, in seconds; `Nothing`, that it never gives up. One that has run
+  for five minutes is stopped. The one that failed the last time stays in `lif_jobs`, with `failed_at` and `why`.
+- **At an hour:** `keep db [planned "close" (daily 9) (\at -> ...)]` runs for ever, beside `work`, and does a transaction each day at 9 UTC, once among all the servers. `daily 9` is a function from a time to the next
+  one, `addSeconds 60` is every minute, and those that passed while nobody was there are done one by one. A plan that concerns many rows enqueues a job for each. What has an
+  hour of its own, as an order that expires, is a job of `enqueueAt`.
+
+## The rest
+
+- **HTTP** is Hago's: `Network.HTTP.Server` (`route "GET /items/{id}" handler`, `pathValue`, `queryParam`, `header`, `json`, `withStatus`), and `Network.HTTP` to ask others. The routes are a list, so `answer (api db) (request "GET" "/items/1")` tries
+  them with no network. `Data.Json` reads and writes (`deriving (ToJson, FromJson)`, `decode`, `encode`); a field that is not there is an error, and a `Maybe` one is `Nothing`.
+- `Lif.Safe`: `hashPassword`, `checkPassword`, `token letterDigits 20`, `seal` and `unseal`, `signIn`, `signedIn`, `signOut`, and `limited db key most seconds`.
+- `Lif.Mail`: `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`. `Lif.Clock`: days in a zone. `Lif.Money`: exact amounts.
+- **Tests:** `onDatabase migrations (\db -> ...)` of `Lif.Test` gives each property tables of its own, and they are gone when it ends; `drain db handlers` does the jobs there are. What happens at once is tried with
+  `mapConcurrently`.
+
+```haskell
+nobodyBuysWhatIsNotThere :: Property
+nobodyBuysWhatIsNotThere = onDatabase migrations $ \db -> do
+  always db (insert (Items {id = fresh, name = val "bread", price = val (units 2), stock = val 3}))
+  rs <- mapConcurrently (\_ -> transaction db (sell 1 1)) [1 .. 20]
+  pure (length [() | Right _ <- rs] === 3)
+```

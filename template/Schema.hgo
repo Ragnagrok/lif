@@ -1,0 +1,27 @@
+-- Written by lif schema from the migrations: change those, not this.
+module Schema where
+
+import Data.Json (FromJson, ToJson)
+import Data.Time (Time)
+import Lif.Sql
+
+newtype NotesId = NotesId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh NotesId where
+  fresh = given
+
+data Notes f = Notes
+  { id :: f NotesId
+  , body :: f String
+  , createdAt :: f Time
+  }
+
+notes :: Named Notes
+notes = theTable
+
+instance Table Notes where
+  tableName _ = "notes"
+  columnsOf p = Notes { id = named p "id", body = named p "body", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "body" r.body, to "created_at" r.createdAt]

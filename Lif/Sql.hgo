@@ -151,6 +151,9 @@ countAll = Expr [T "count(*)"]
 countOf :: Expr a -> Expr Int
 countOf (Expr e) = Expr ([T "count(distinct "] ++ e ++ [T ")"])
 
+sumOf :: Expr Int -> Expr Int
+sumOf (Expr e) = Expr ([T "coalesce(sum("] ++ e ++ [T "), 0)::bigint"])
+
 totalOf :: Expr Money -> Expr Money
 totalOf (Expr e) = Expr ([T "coalesce(sum("] ++ e ++ [T "), 0)::numeric(20,4)"])
 
@@ -160,10 +163,11 @@ earliest = function "min"
 
 -- One of those above, only of the rows for which something holds.
 only :: Expr a -> Expr Bool -> Expr a
-only (Expr e) (Expr c) = Expr (case e of
-  T "coalesce(sum(" : _ -> takeSum e ++ [T ") filter (where "] ++ c ++ [T "), 0)::numeric(20,4)"]
-  _ -> e ++ [T " filter (where "] ++ c ++ [T ")"])
-  where takeSum = filter (\case { T "), 0)::numeric(20,4)" -> False; _ -> True })
+only (Expr e) (Expr c) = Expr $ case e of
+  T "coalesce(sum(" : more -> [T "coalesce(sum("] ++ takeWhile (not . isEnd) more ++ [T ") filter (where "] ++ c ++ [T ")"] ++ [T (S.drop 1 end) | T end <- dropWhile (not . isEnd) more]
+  _ -> e ++ [T " filter (where "] ++ c ++ [T ")"]
+  where
+    isEnd = \case { T t -> S.isPrefixOf "), 0)::" t; _ -> False }
 
 -- Tables: Lif.Schema writes the instances, from the database -----------
 

@@ -1,0 +1,36 @@
+-- What the application does, in transactions: nothing here knows of HTTP.
+module Notes where
+
+import Data.Json (FromJson, ToJson)
+import Data.Time (Time)
+import qualified Data.String as S
+import Lif.Queue
+import Lif.Sql
+import Schema
+
+data Note = Note {id :: Int, body :: String, created_at :: Time}
+  deriving (Eq, Show, ToJson)
+
+data New = New {body :: String}
+  deriving (Eq, Show, FromJson)
+
+data Problem = Empty | NotFound
+  deriving (Eq, Show)
+
+-- Said to the log, after the transaction that writes the note.
+written :: Queue Int
+written = queue "note-written"
+
+write :: New -> Tx Problem Note
+write new = do
+  refuseWhen (S.null (S.strip new.body)) Empty
+  now <- moment
+  NotesId n <- insertGet (Notes {id = fresh, body = val new.body, createdAt = val now}) (\x -> col x.id)
+  enqueue written n
+  pure (Note {id = n, body = new.body, created_at = now})
+
+note :: Int -> Tx Problem Note
+note n = selectOr NotFound $ do
+  x <- from notes
+  where_ (x.id .== val (NotesId n))
+  pure (Note n <$> col x.body <*> col x.createdAt)

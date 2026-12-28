@@ -70,7 +70,7 @@ working :: DB -> Settings -> Maybe (String, String) -> IO ()
 working db set smtp = do
   let handlers = mails smtp : Exports.handler : doing closing closeOf : doing assuming (assume set . PayoutsId) : Shop.handlers db set.secret
   -- several at once: a shop that does not answer does not hold the mails
-  forM_ [1 .. 3 :: Int] (\_ -> forkIO (work db handlers))
+  _ <- forkIO (work db 3 handlers)
   keep db
     [ planned "close-periods" (daily 9) (\at -> Staff.everyone >>= mapM_ (\(MerchantsId n) -> enqueue closing (n, at)))
     , planned "assume-received" (daily 10) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue assuming n))

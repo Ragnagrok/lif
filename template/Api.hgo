@@ -1,0 +1,29 @@
+-- The application over HTTP: what is asked, and how each problem is answered.
+module Api (api) where
+
+import Data.Json (FromJson, ToJson, decode, object, (.=))
+import Lif.Sql hiding ((.=))
+import Network.HTTP.Server
+import Notes
+
+api :: DB -> [Route]
+api db =
+  [ route "POST /notes" (\r -> reading r (\new -> either problem (withStatus 201 . json) <$> transaction db (write new)))
+  , route "GET /notes/{id}" (\r -> case read (pathValue "id" r) of
+      Just n -> answered (note n)
+      Nothing -> pure (problem NotFound))
+  , route "/" (\_ -> pure (problem NotFound))
+  ]
+  where
+    answered t = either problem json <$> transaction db t
+
+reading :: FromJson a => Request -> (a -> IO Response) -> IO Response
+reading r go = either (\why -> pure (failed 400 why)) go (decode r.body)
+
+problem :: Problem -> Response
+problem = \case
+  Empty -> failed 422 "A note says something"
+  NotFound -> failed 404 "There is no such thing here"
+
+failed :: Int -> String -> Response
+failed status why = withStatus status (json (object ["error" .= why]))

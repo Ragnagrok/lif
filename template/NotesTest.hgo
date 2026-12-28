@@ -1,0 +1,16 @@
+module NotesTest (isKept, isNotEmpty) where
+
+import Lif.Sql
+import Lif.Test
+import Migrations
+import Notes
+import Test.QuickCheck
+
+isKept :: Property
+isKept = onDatabase migrations $ \db -> do
+  made <- transaction db (write (New {body = "bread"}))
+  found <- transaction db (note 1)
+  pure (made === found .&&. fmap (.body) found === Right "bread")
+
+isNotEmpty :: Property
+isNotEmpty = onDatabase migrations (\db -> (=== Left Empty) <$> transaction db (write (New {body = " "})))

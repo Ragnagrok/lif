@@ -114,6 +114,7 @@ ownTables =
   [ "create table if not exists lif_migrations (name text primary key, did text not null, at timestamptz not null default now())"
   , "create table if not exists lif_once (key text primary key, asked text not null, answer text not null, at timestamptz not null default now())"
   , "create table if not exists lif_jobs (id bigint generated always as identity primary key, queue text not null, payload text not null, run_at timestamptz not null default now(), tries bigint not null default 0, failed_at timestamptz, why text)"
+  , "alter table lif_jobs add column if not exists worker bigint"
   , "create index if not exists lif_jobs_due on lif_jobs (run_at) where failed_at is null"
   , "create table if not exists lif_schedule (name text primary key, next_at timestamptz not null)"
   , "create table if not exists lif_sessions (token text primary key, who bigint not null, expires_at timestamptz not null)"

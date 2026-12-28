@@ -40,4 +40,4 @@ keep :: DB -> [Planned] -> IO ()
 keep db plans = forever $ do
   now <- getCurrentTime
   try (tick db now plans) >>= either (\why -> logError "what was planned failed" ["why" .= why]) pure
-  threadDelay 20000000
+  threadDelay 500000
