@@ -8,7 +8,7 @@ module Lif.Sql
   , Query, Named, from, Joined, leftJoin, joined, missing, where_, whenJust_, groupBy_, ascending, descending, page, exists, sub
   , Row, col, refine, tagged, kept, select, selectOne, selectOr
     -- and changing it
-  , insert, insertAll, insertGet, Change, (.=), update, delete
+  , insert, insertAll, insertGet, Change, (.=), update, updateOr, delete
     -- expressions
   , Expr, val, tag, given, (.==), (./=), (.>=), (.>), (.<=), (.<), (.&&), (.||), (.-), (.+)
   , not_, isNull, isThere, some, orElse, oneOf, contains, lower, dayIn, secondsBetween
@@ -354,16 +354,29 @@ insertAll rows = sql [inserting (take 1000 rows)] >> insertAll (drop 1000 rows)
 
 -- insert, and something of the row that is made, as its id.
 insertGet :: Table t => t Expr -> (t Expr -> Row a) -> Tx e a
-insertGet row what = Tx (\conn -> further MayBreak (\case { [a] -> Right a; _ -> Left (Broken "an insert gave back no row") }) <$> t conn)
+insertGet row what = Tx $ \conn -> case cs of
+  -- only the id that the database gives: it may be here already
+  [T c] | any (\case { Assigned n (T "default") -> n == c; _ -> False }) (assigned row) -> goFresh conn (tableName row) c >>= \case
+     "" -> waiting' conn
+     i -> case r [i] of
+       Just (a, _) -> saying False (inserting' " overriding system value" [[if n == c then Assigned n (Typed i "::bigint") else e | e@(Assigned n _) <- assigned row]] (tableName row)) conn >>= \_ -> pure (Done a)
+       Nothing -> waiting' conn
+  _ -> waiting' conn
   where
     Row cs r = what (columnsOf "")
+    waiting' conn = further MayBreak (\case { [a] -> Right a; _ -> Left (Broken "an insert gave back no row") }) <$> t conn
     Tx t = reading r (saying False (inserting [row] <> T " returning " <> commas cs))
 
 inserting :: Table t => [t Expr] -> Piece
 inserting rows = case rows of
   [] -> NoText
-  row : _ -> T ("insert into " ++ tableName row ++ " (" ++ S.intercalate ", " [n | Assigned n _ <- assigned row] ++ ") values ")
-    <> commas [T "(" <> commas [e | Assigned _ e <- assigned r] <> T ")" | r <- rows]
+  row : _ -> inserting' "" (map assigned rows) (tableName row)
+
+inserting' :: String -> [[Assigned]] -> String -> Piece
+inserting' how rows table = case rows of
+  [] -> NoText
+  row : _ -> T ("insert into " ++ table ++ " (" ++ S.intercalate ", " [n | Assigned n _ <- row] ++ ")" ++ how ++ " values ")
+    <> commas [T "(" <> commas [e | Assigned _ e <- r] <> T ")" | r <- rows]
 
 data Change = Change String Piece
 
@@ -373,8 +386,16 @@ Expr c .= Expr e = Change (case c of { T t -> t; _ -> "" }) e
 
 -- How many rows it changed.
 update :: Table t => Named t -> (t Expr -> [Change]) -> (t Expr -> Expr Bool) -> Tx e Int
-update (Named row) changes which = counting (T ("update " ++ tableName row ++ " set ")
-    <> commas [T (c ++ " = ") <> e | Change c e <- changes row] <> T " where " <> cond <> T " returning 1")
+update row changes which = counting (updating row changes which)
+
+-- The same, or a refusal if it changed none: what is sold if there is some left. It is not
+-- waited for, as update is if its count is read.
+updateOr :: Table t => e -> Named t -> (t Expr -> [Change]) -> (t Expr -> Expr Bool) -> Tx e ()
+updateOr e row changes which = checked e (updating row changes which)
+
+updating :: Table t => Named t -> (t Expr -> [Change]) -> (t Expr -> Expr Bool) -> Piece
+updating (Named row) changes which = T ("update " ++ tableName row ++ " set ")
+    <> commas [T (c ++ " = ") <> e | Change c e <- changes row] <> T " where " <> cond <> T " returning 1"
   where Expr cond = which row
 
 delete :: Table t => Named t -> (t Expr -> Expr Bool) -> Tx e Int
@@ -405,8 +426,7 @@ once other key request (Tx action) = Tx $ \conn -> do
       Right a -> do
         text <- goNewText
         write text (T "insert into lif_once (key, asked, answer) values (" <> P ("=" ++ key) <> T ", " <> P asked <> T ", " <> P ("=" ++ encode a) <> T ")")
-        answer <- goSendOnce conn text
-        pure (Sent Sure (either (Left . failure) (\_ -> Right a) <$> goAwait conn answer))
+        Done a <$ goSendOnce conn text
       Left (Refused e) | not again -> look conn >>= \case
         Left why -> pure (Stopped (failure why))
         Right [] -> pure (Stopped (Refused e))

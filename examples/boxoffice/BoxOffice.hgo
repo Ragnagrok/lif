@@ -180,11 +180,10 @@ move new o = do
 -- So many seats of an event that were of one kind, and are of another, if
 -- there are that many.
 reseat :: Int -> Int -> Seats -> Seats -> Tx Problem ()
-reseat e quantity old new = unless (old == new) $ do
-  changed <- update events
+reseat e quantity old new = unless (old == new) $
+  updateOr SoldOut events
     (\r -> [r.held .= r.held .+ val held, r.sold .= r.sold .+ val sold])
     (\r -> r.id .== val (EventsId e) .&& r.held .+ r.sold .+ val (held + sold) .<= r.capacity)
-  refuseWhen (changed == 0) SoldOut
   where
     held = change Reserved
     sold = change Sold

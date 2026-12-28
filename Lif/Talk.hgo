@@ -40,6 +40,7 @@ foreign import go ".Value" goValue :: Text -> String -> String -> IO ()
 foreign import go "github.com/Ragnagrok/lif/pg.Send" goSend :: Conn -> Bool -> Text -> IO Answer
 foreign import go "github.com/Ragnagrok/lif/pg.SendMust" goSendMust :: Conn -> Text -> IO Answer
 foreign import go "github.com/Ragnagrok/lif/pg.SendOnce" goSendOnce :: Conn -> Text -> IO Answer
+foreign import go "github.com/Ragnagrok/lif/pg.Fresh" goFresh :: Conn -> String -> String -> IO String
 foreign import go "github.com/Ragnagrok/lif/pg.Moment" goMoment :: Conn -> IO Answer
 foreign import go "github.com/Ragnagrok/lif/pg.Await" goAwait :: Conn -> Answer -> IO (Either String (Vector (Vector String)))
 foreign import go "github.com/Ragnagrok/lif/pg.Careful" goCareful :: Conn -> Bool -> IO Bool
@@ -64,14 +65,22 @@ data Step e a
   | Stopped (Stop e)
   | Sent Doubt (IO (Either (Stop e) a))
 
--- What may be wrong with an answer that has not come, besides what Postgres says: nothing,
--- that it is not what its reader takes, or that it makes the transaction refuse.
-data Doubt = Sure | MayBreak | MayRefuse
+-- What may be wrong with an answer that has not come, besides what Postgres says: nothing;
+-- that it refuses, and Postgres knows it, who does nothing after it; that it is not what
+-- its reader takes; or that it refuses, and only its reader knows.
+data Doubt = Sure | Checked | MayBreak | MayRefuse
   deriving (Eq, Ord)
+
+instance Semigroup Doubt where
+  Checked <> MayBreak = MayRefuse
+  MayBreak <> Checked = MayRefuse
+  a <> b = max a b
 
 instance Functor (Tx e) where
   fmap f (Tx t) = Tx (fmap (mapped MayBreak f) . t)
-  a <$ Tx t = Tx (fmap (mapped Sure (\_ -> a)) . t)
+  a <$ Tx t = Tx $ \c -> t c >>= pure . \case
+    Sent Sure _ -> Done a
+    step -> mapped Sure (\_ -> a) step
 instance Applicative (Tx e) where
   pure a = Tx (\_ -> pure (Done a))
   Tx f <*> Tx t = Tx $ \c -> f c >>= \case
@@ -81,9 +90,9 @@ instance Applicative (Tx e) where
       careful <- goIsCareful c
       if careful && doubt == MayRefuse then ask >>= either (pure . Stopped) (\g -> mapped MayBreak g <$> t c) else
         t c >>= pure . \case
-          Done a -> Sent (max doubt MayBreak) (fmap (\g -> g a) <$> ask)
+          Done a -> Sent (doubt <> MayBreak) (fmap (\g -> g a) <$> ask)
           Stopped s -> Sent MayRefuse (either Left (\_ -> Left s) <$> ask)
-          Sent doubt' ask' -> Sent (max MayBreak (max doubt doubt')) (ask >>= either (pure . Left) (\g -> fmap g <$> ask'))
+          Sent doubt' ask' -> Sent (doubt <> doubt' <> MayBreak) (ask >>= either (pure . Left) (\g -> fmap g <$> ask'))
   t *> u = t >> u
 instance Monad (Tx e) where
   Tx t >>= f = Tx $ \c -> t c >>= waited >>= \case
@@ -94,13 +103,21 @@ instance Monad (Tx e) where
     Done _ -> let Tx u = k in u c
     Stopped s -> pure (Stopped s)
     Sent Sure _ -> let Tx u = k in u c
+    Sent Checked ask -> let Tx u = k in after ask <$> u c
     Sent _ ask -> ask >>= either (pure . Stopped) (\_ -> let Tx u = k in u c)
+
+-- A step that goes after another, whose refusal is before anything it says.
+after :: IO (Either (Stop e) a) -> Step e b -> Step e b
+after ask = \case
+  Done b -> Sent Checked (fmap (\_ -> b) <$> ask)
+  Stopped s -> Sent MayRefuse (either Left (\_ -> Left s) <$> ask)
+  Sent doubt ask' -> Sent (Checked <> doubt) (ask >>= either (pure . Left) (\_ -> ask'))
 
 mapped :: Doubt -> (a -> b) -> Step e a -> Step e b
 mapped least f = \case
   Done a -> Done (f a)
   Stopped s -> Stopped s
-  Sent doubt ask -> Sent (max least doubt) (fmap f <$> ask)
+  Sent doubt ask -> Sent (least <> doubt) (fmap f <$> ask)
 
 waited :: Step e a -> IO (Either (Stop e) a)
 waited = \case
@@ -185,7 +202,7 @@ running loose without db (Tx t) before = do
 finished :: Conn -> (Conn -> IO (Step e a)) -> IO (Either (Stop e) a)
 finished conn t = t conn >>= \case
   -- the last answer comes with the end
-  Sent Sure ask -> goCommit conn >>= either (pure . Left . failure) (\_ -> ask)
+  Sent doubt ask | doubt <= Checked -> goCommit conn >>= either (\why -> ask >>= pure . either Left (\_ -> Left (failure why))) (\_ -> ask)
   step -> waited step >>= \case
     Right a -> either (Left . failure) (\_ -> Right a) <$> goCommit conn
     Left (Refused e) -> either (Left . failure) (\_ -> Left (Refused e)) <$> goRefuse conn
@@ -232,6 +249,21 @@ must ps = Tx (sent Sure (const ()) say)
       write text (T "with it as (" <> mconcat ps <> T " for update) select 1 / (select count(*) from it)")
       goSendMust conn text
 
+-- Refuses if a change changes nothing. It is as must, but inside attempt, which goes on.
+checked :: e -> Piece -> Tx e ()
+checked e p = Tx $ \conn -> goIsCareful conn >>= \case
+  True -> further MayRefuse (\n -> if n == 0 then Left (Refused e) else Right ()) <$> sent Sure V.length (saying False p) conn
+  False -> do
+    text <- goNewText
+    write text (T "with it as (" <> p <> T ") select 1 / (select count(*) from it)")
+    answer <- goSendMust conn text
+    pure (Sent Checked (either (\why -> Left (if S.isPrefixOf "??" why then Refused e else failure why)) (\_ -> Right ()) <$> goAwait conn answer))
+
+-- For what may be lost if Postgres dies at once, because then it is done again: it does
+-- not wait for the disk.
+unhurried :: Tx e ()
+unhurried = () <$ sql [T "select set_config('synchronous_commit', 'off', true)"]
+
 -- For one whose answer is always what its reader takes: then it may come with the end.
 surely :: Tx e a -> Tx e a
 surely (Tx t) = Tx $ \conn -> t conn >>= pure . \case
@@ -253,7 +285,7 @@ further :: Doubt -> (a -> Either (Stop e) b) -> Step e a -> Step e b
 further least f = \case
   Done a -> either Stopped Done (f a)
   Stopped s -> Stopped s
-  Sent doubt ask -> Sent (max least doubt) ((>>= f) <$> ask)
+  Sent doubt ask -> Sent (least <> doubt) ((>>= f) <$> ask)
 
 counting :: Piece -> Tx e Int
 counting ps = Tx (sent Sure V.length (saying False ps))

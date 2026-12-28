@@ -22,6 +22,7 @@ type DB = *Base
 type Base struct {
 	*pgxpool.Pool
 	turns   turns
+	ids     ids
 	moments atomic.Bool  // whether the time of a transaction is asked for
 	ending  atomic.Int64 // how long a commit takes, in nanoseconds, more or less
 }
@@ -61,6 +62,7 @@ type Talk struct {
 	todo   []*Answer // not sent yet
 	sent   []*Answer // sent, and not read
 	moment *Answer
+	ids    map[string]*fresh
 	failed error // the first error: Postgres does nothing after it
 	broke  bool  // it was Postgres who said it, or the way to it
 	dead   bool  // and nothing of the transaction is left
@@ -88,6 +90,7 @@ type Answer struct {
 	name string
 	rows [][]string
 	done bool
+	err  error
 }
 
 // known is what a connection has seen: the statements it has prepared.
@@ -273,6 +276,9 @@ func Await(t Tx, a *Answer) ([][]string, error) {
 	if a.done {
 		return a.rows, nil
 	}
+	if a.err != nil {
+		return nil, a.err
+	}
 	return nil, t.failed
 }
 
@@ -346,6 +352,7 @@ func (t *Talk) index() int {
 
 func (t *Talk) begin() {
 	t.begun = true
+	defer t.askIds()
 	if t.open {
 		t.join()
 		return
@@ -414,7 +421,11 @@ func (t *Talk) read() {
 	}
 	t.sent = nil
 	t.broke = true
-	t.fail(t.told(err, a))
+	a.err = t.told(err, a)
+	t.fail(a.err)
+	if a.must && strings.HasPrefix(a.err.Error(), "?") {
+		a.err = errors.New("?" + a.err.Error()) // of all, it was this one
+	}
 }
 
 func (t *Talk) answer(a *Answer) error {
@@ -686,6 +697,7 @@ func (t *Talk) undo() {
 		return
 	}
 	t.readAll() // to know what is prepared
+	t.leaveIds()
 	l := t.link
 	t.leave()
 	if len(l.with) > 0 && !t.dead {

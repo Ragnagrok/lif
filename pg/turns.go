@@ -176,6 +176,7 @@ func (ts *turns) pass(key string, on *link) bool {
 // has to be equal to a value. "" if it is not of one table, or has none.
 func rowOf(sql string, args []string) string {
 	var table, rest string
+	sql = strings.TrimPrefix(sql, "with it as (")
 	switch {
 	case strings.HasPrefix(sql, "update "):
 		table, rest, _ = strings.Cut(sql[7:], " ")

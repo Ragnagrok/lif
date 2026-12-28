@@ -89,7 +89,7 @@ step called tx = Flow $ \r -> visit r called $ \n _ -> do
 -- same each time, by which the other side can tell.
 outside :: (ToJson a, FromJson a) => String -> (String -> IO (Either String a)) -> Flow a
 outside called act = Flow $ \r -> visit r called $ \n stepKey -> do
-  over <- if null r.limits then pure Nothing else orFail (looselyWith another r.job.db (ours r >> (momentIn r >>= ended r n called)))
+  over <- if null r.limits then pure Nothing else orFail (looselyWith another r.job.db (unhurried >> ours r >> (momentIn r >>= ended r n called)))
   case over of
     Just w -> pure (Late w)
     Nothing -> do
@@ -115,6 +115,7 @@ await :: (ToJson a, FromJson a) => Signal a -> Flow a
 await (Signal called) = Flow $ \r -> visit r called $ \n _ -> do
   r.job.alive
   end <- orFail $ looselyWith another r.job.db $ do
+    unhurried
     ours r
     (told, now) <- (,) <$> look [T "select id, value from lif_flow_signals where flow = ", P (put r.flow), T " and name = ", P ("=" ++ called), T " order by id limit 1"] <*> momentIn r
     case told of
@@ -142,6 +143,7 @@ within seconds (Flow f) = Flow $ \r -> do
            | Just t <- s.until -> go r n t
     _ -> do
       t <- orFail $ looselyWith another r.job.db $ do
+        unhurried
         ours r
         surely (until' <$> sql [T "insert into lif_flow_steps (flow, n, name, until) values (", P (put r.flow), T ", ", P (put n), T ", 'within', coalesce((select at from lif_flow_steps where flow = ", P (put r.flow), T " order by n desc limit 1), (select started_at from lif_flows where id = ", P (put r.flow), T ")) + make_interval(secs => ", P (put seconds), T "::int)) returning until"])
       go r n t
@@ -266,7 +268,7 @@ flowing (Flows name) body = Handler (queueOf name) Nothing 60 $ \job -> case dec
       gone <- readIORef place
       case end of
         Right (Went ()) | gone < Map.size saved -> stuck r name 3600 Nothing ("it ended after " ++ show gone ++ " steps, and had given " ++ show (Map.size saved) ++ ": this program is not the one that began it")
-                        | otherwise -> job.alive >> looselyWith another job.db (finish r)
+                        | otherwise -> job.alive >> looselyWith another job.db (unhurried >> finish r)
         Right (Late _) -> pure (Left "a time ended out of its within")
         Right Resting -> pure (Right ())
         Right (Stuck most limit why) -> stuck r name most limit why
@@ -294,6 +296,7 @@ stuck :: Run -> String -> Int -> Maybe Time -> String -> IO (Either String ())
 stuck r name most limit why = do
   logWarn "a flow will be tried again" ["flow" .= name, "of" .= r.job.payload, "why" .= why]
   looselyWith another r.job.db $ do
+    unhurried
     ours r
     rows <- sql [T "update lif_flows set failures = failures + 1, why = ", P ("=" ++ why), T " where id = ", P (put r.flow), T " returning failures"]
     let times = case rows of { [[n]] | Just k <- get n -> k; _ -> 1 }

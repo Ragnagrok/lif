@@ -92,6 +92,7 @@ func (t *Talk) share() bool {
 		return false
 	}
 	t.link, t.stop, t.keys = nil, nil, nil
+	t.leaveIds()
 	e := <-ended
 	if e.err != nil {
 		t.unsure = e.unsure

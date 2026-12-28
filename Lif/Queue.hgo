@@ -87,7 +87,7 @@ data Taken = Taken Int String String Int
 -- is not.
 next :: DB -> Int -> [Handler] -> Int -> IO [Taken]
 next db me handlers most = do
-  rows <- loosely db $ sql
+  rows <- loosely db $ unhurried >> sql
     ([T "update lif_jobs set tries = tries + 1, worker = ", P (put me), T " where id in (select id from lif_jobs where failed_at is null and run_at <= now() and (worker is null or worker <> all (array(select objid::bigint from pg_locks where locktype = 'advisory' and classid = 7164 and database = (select oid from pg_database where datname = current_database())))) and queue in ("]
       ++ [commas [P ("=" ++ q) | Handler q _ _ _ <- handlers]]
       ++ [T ") order by run_at, id limit ", P (put most), T "::bigint for update skip locked) returning id, queue, payload, tries"]) :: IO (Either () [[String]])
