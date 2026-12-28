@@ -5,17 +5,16 @@ module Lif.Mail (Mail (..), mail, mails, mailsAs) where
 import Data.Json
 import Lif.Queue
 import Lif.Sql hiding (to)
+import Lif.Talk (surely)
 
 data Mail = Mail {to, subject, body :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 waiting :: Queue Mail
-waiting = queue "lif-mail"
+waiting = secret (labelled (.to) (queue "lif-mail"))
 
 mail :: Mail -> Tx e ()
-mail m = do
-  _ <- sql [T "insert into lif_mail (address, subject, body) values (", P ("=" ++ m.to), T ", ", P ("=" ++ m.subject), T ", ", P ("=" ++ m.body), T ")"]
-  enqueue waiting m
+mail m = () <$ sql ([T "with j as ("] ++ written waiting m [] ++ [T " returning id, queue, run_at) insert into lif_mail (address, subject, body, job) select ", P ("=" ++ m.to), T "::text, ", P ("=" ++ m.subject), T "::text, ", P ("=" ++ m.body), T "::text, id from j returning (select ", T bell, T " from j)"])
 
 foreign import go "github.com/Ragnagrok/lif/safe.SendMail" send :: String -> String -> String -> String -> String -> String -> IO (Either String ())
 
@@ -27,6 +26,14 @@ mails = mailsAs (const "")
 -- Each with a page of HTML too, made of what it says as it is sent. Whoever has a
 -- program that shows no pages reads the text.
 mailsAs :: (Mail -> String) -> Maybe (String, String) -> Handler
-mailsAs page server = telling waiting $ \_ m -> case server of
-  Nothing -> pure (Right ())
-  Just (url, from) -> send url from m.to m.subject m.body (page m)
+mailsAs page server = case server of
+  Nothing -> telling waiting (\_ _ -> pure (Right ()))
+  Just (url, from) -> handling waiting $ \j -> case decode j.payload of
+    Left why -> pure (Left why)
+    Right m -> do
+      j.alive
+      send url from m.to m.subject m.body (page m) >>= \case
+        Left why -> pure (Left why)
+        Right () -> do
+          j.alive
+          loosely j.db (sql [T "update lif_mail set sent_at = now() where job = ", P (put j.number)] >> surely ((\there -> if there then Over else Stays) <$> crossOut j.number))

@@ -15,7 +15,7 @@
 -- IO in it but in outside, and the time and the tables are only read in a step.
 module Lif.Flow
   ( Flow, step, outside, Signal, signal, await, within, pause, longest
-  , Flows, flows, secretFlows, start, tell, wake, flowing, Trouble (..), troubled
+  , Flows, flows, secretFlows, jobsOf, start, tell, wake, flowing, Trouble (..), troubled
   ) where
 
 import qualified Control.Exception as Exception
@@ -234,6 +234,10 @@ flows name = Flows name False
 secretFlows :: String -> Flows a
 secretFlows name = Flows name True
 
+-- The queue where they are done, for what is said of a queue, as pauseQueue (jobsOf trials).
+jobsOf :: Flows a -> Queue a
+jobsOf (Flows name _) = queue (queueOf name)
+
 -- Begins one, in the transaction that asks for it. What it is given is who it is, so
 -- there is one for each, however many times it is started: give it an id, and let it
 -- read the rest. It says whether it was not there.
@@ -269,7 +273,7 @@ wake (Flows name _) x = not . null <$> woken name (encode x)
 
 -- What work does of them.
 flowing :: FromJson a => Flows a -> (a -> Flow ()) -> Handler
-flowing (Flows name _) body = trying Nothing 60 $ handling (queue (queueOf name)) $ \job -> case decode job.payload of
+flowing (Flows name _) body = trying Nothing 60 $ handling (jobsOf (Flows name False)) $ \job -> case decode job.payload of
   Left why -> pure (Left why)
   Right x -> loosely job.db (load job name) >>= \case
     Left why -> pure (Left why)
@@ -317,7 +321,7 @@ stuck r name most limit why = do
     rows <- sql [T "update lif_flows set failures = failures + 1, why = ", P ("=" ++ why), T " where id = ", P (put r.flow), T " returning failures"]
     let times = case rows of { [[n]] | Just k <- get n -> k; _ -> 1 }
         wait = min most (2 ^ min 20 (times - 1)) :: Int
-    Stays <$ sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", step = ", P ("=" ++ at), T ", run_at = least(now() + make_interval(secs => ", P (put wait), T "::int), ", P (put limit), T "::timestamptz) where id = ", P (put r.job.number)]
+    Back <$ sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", step = ", P ("=" ++ at), T ", run_at = least(now() + make_interval(secs => ", P (put wait), T "::int), ", P (put limit), T "::timestamptz) where id = ", P (put r.job.number)]
 
 -- A flow that cannot go on, since when it was started, and why.
 data Trouble = Trouble {name :: String, of' :: String, since :: Time, why :: String}

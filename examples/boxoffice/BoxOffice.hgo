@@ -52,7 +52,7 @@ wish :: Signal Wish
 wish = signal "wish"
 
 messages :: Queue Message
-messages = queue "message"
+messages = labelled (.reference) (queue "message")
 
 -- Events --------------------------------------------------------------
 

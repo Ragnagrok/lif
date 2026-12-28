@@ -137,6 +137,7 @@ ownTables =
   , "create unique index if not exists lif_jobs_waiting on lif_jobs (queue, waiting) where waiting is not null"
   , "create table if not exists lif_queues (name text primary key, paused_at timestamptz, starts timestamptz[] not null default '{}')"
   , "create table if not exists lif_workers (number bigint primary key, machine text not null, process bigint not null, since timestamptz not null, many bigint not null, queues text not null)"
+  , "create table if not exists lif_alarms (name text primary key, since timestamptz, calm timestamptz, seen timestamptz, why text)"
   , "create table if not exists lif_done (id bigint primary key, queue text not null, label text, payload text, hidden boolean not null, tries bigint not null, waited bigint not null, took bigint not null, why text, ended_at timestamptz not null, place text not null)"
   , "create index if not exists lif_done_ended on lif_done (ended_at)"
   , "create table if not exists lif_counts (minute timestamptz not null, queue text not null, done bigint not null, failed bigint not null, again bigint not null, took bigint not null, longest bigint not null, waited bigint not null, primary key (minute, queue))"
@@ -147,7 +148,10 @@ ownTables =
   , "create table if not exists lif_flow_signals (id bigint generated always as identity primary key, flow bigint not null, name text not null, value text not null)"
   , "create index if not exists lif_flow_signals_flow on lif_flow_signals (flow, name, id)"
   , "create table if not exists lif_schedule (name text primary key, next_at timestamptz not null)"
+  , "alter table lif_schedule add column if not exists last_at timestamptz, add column if not exists done_at timestamptz, add column if not exists why text"
   , "create table if not exists lif_sessions (token text primary key, who bigint not null, expires_at timestamptz not null)"
   , "create table if not exists lif_limits (key text primary key, since timestamptz not null, count bigint not null)"
   , "create table if not exists lif_mail (id bigint generated always as identity primary key, address text not null, subject text not null, body text not null, at timestamptz not null default now())"
+  , "alter table lif_mail add column if not exists job bigint, add column if not exists sent_at timestamptz"
+  , "create index if not exists lif_mail_job on lif_mail (job)"
   ]

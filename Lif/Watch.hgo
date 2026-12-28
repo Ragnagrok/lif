@@ -1,0 +1,631 @@
+-- What goes on in the background of an application, to be seen and commanded: some routes, that it puts
+-- where it wants, for who it says.
+--
+--   routes = watch db "/work" (\r -> isAdmin db r) ++ api db
+--
+-- It is written for who is woken by a failure: what is wrong comes first, in words, with what can be done.
+-- The server writes the pages, with nothing from elsewhere, and they are kept fresh by a few lines of
+-- JavaScript; without them all works too. What changes something is a POST, which a page of another site cannot send.
+module Lif.Watch (watch) where
+
+import Control.Exception (try)
+import Control.Monad
+import Data.Encoding (percentEncode)
+import Data.Json (decode, (.=))
+import Data.List (groupBy, nub, sort, sortOn)
+import qualified Data.Map as Map
+import Data.Map (Map)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Data.Time (Time, diffSeconds, format)
+import Lif.Html
+import Lif.Queue hiding (Handler)
+import Lif.Safe (letterDigits, token)
+import Lif.Sql hiding ((.=))
+import Network.HTTP.Server hiding (Handler, html, text)
+import qualified Network.HTTP.Server as Http
+import System.Log (logError, logInfo)
+
+foreign import go embed "watch.css" style :: String
+foreign import go embed "watch.js" script :: String
+
+-- Below an address, as "/work", for the requests that are allowed: the check is the application's.
+watch :: DB -> String -> (Request -> IO Bool) -> [Route]
+watch db at allowed =
+  [page "" (\_ -> overview) | base /= ""] ++
+  [ page "/{$}" (\_ -> overview)
+  , page "/failed" failures
+  , page "/jobs" jobs
+  , page "/jobs/{id}" (\r -> numbered r job)
+  , page "/flows" flowsPage
+  , page "/flows/{id}" (\r -> numbered r flow)
+  , page "/planned" (\_ -> plans)
+  , page "/mails" mailsPage
+  , route ("POST " ++ base ++ "/do") (guarded (\r -> if fromHere r then command db base r else pure (withStatus 403 (Http.text "It was not asked for in this page"))))
+  ]
+  where
+    base = S.dropWhileEnd (== '/') at
+    guarded go r = allowed r >>= \yes -> if yes then go r else pure (withStatus 403 (Http.text "This is not for you"))
+    numbered r go base' = maybe (pure Nothing) (go base') (read (pathValue "id" r))
+    page path body = route ("GET " ++ base ++ path) $ guarded $ \r -> do
+      nonce <- token letterDigits 20
+      -- a search among millions of rows is not to weigh on the database
+      done <- try (loosely db (sql [T "set local statement_timeout = '5s'"] >> framed base (path == "/{$}" || path == "") r (body r base)))
+      pure $ case done of
+        Right (Right (title, inside)) -> secured nonce (Http.html (document nonce title style script icon inside))
+        Right (Left ()) -> secured nonce (withStatus 404 (Http.html (document nonce "Not found" style "" icon [el "main" [] [el "h1" [] [text "There is no such thing"], el "p" [] [text "It may have ended and been swept away: what was done is kept for a week. ", el "a" [("href", base ++ "/")] [text "Go to the beginning"]]]])))
+        Left why -> secured nonce (withStatus 503 (Http.html (document nonce "No answer" style script icon [el "header" [] [], el "main" [] [el "h1" [] [text "The database did not answer this"], el "pre" [] [text (S.take 600 why)], el "p" [] [text "It is asked again every three seconds."]]])))
+
+-- Nothing runs or is shown in it but its own, and no other page can have it inside, where a person may
+-- press what they do not see.
+secured :: String -> Response -> Response
+secured nonce = withHeader "Content-Security-Policy" ("default-src 'none'; style-src 'nonce-" ++ nonce ++ "'; script-src 'nonce-" ++ nonce ++ "'; img-src data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+  . withHeader "Cache-Control" "no-store" . withHeader "Referrer-Policy" "same-origin" . withHeader "X-Content-Type-Options" "nosniff"
+
+-- A browser says where a request comes from, and a page cannot change it. What says nothing is not a browser.
+fromHere :: Request -> Bool
+fromHere r = case (header "Sec-Fetch-Site" r, header "Origin" r) of
+  (Just site, _) -> site == "same-origin" || site == "none"
+  (Nothing, Just origin) -> Just (snd (S.breakOn "://" origin)) == fmap ("://" ++) (header "Host" r)
+  _ -> True
+
+-- What is commanded -------------------------------------------------------
+
+command :: DB -> String -> Request -> IO Response
+command db base r = do
+  let given k = fromMaybe "" (formValue k r)
+      number = fromMaybe 0 (read (given "id"))
+      q = queue (given "queue") :: Queue ()
+      one t = (\b -> if b then 1 else 0) <$> t
+      back = if S.isPrefixOf (base ++ "/") (given "back") && not (S.isInfixOf "//" (given "back")) then given "back" else base ++ "/"
+      say what n = redirect (back ++ (if S.elem '?' back then "&" else "?") ++ "did=" ++ what ++ "&n=" ++ show n)
+      each go = failedQueues >>= fmap sum . mapM (\name -> go (queue name :: Queue ()))
+      does = case given "what" of
+        "retry" -> Just (one (retryJob number))
+        "retry-queue" -> Just (retryFailed q)
+        "retry-all" -> Just (each retryFailed)
+        "forget" -> Just (one (forgetJob number))
+        "forget-queue" -> Just (forgetFailed q)
+        "forget-all" -> Just (each forgetFailed)
+        "cancel" -> Just (one (cancelJob number))
+        "pause" -> Just (1 <$ pauseQueue q)
+        "resume" -> Just (1 <$ resumeQueue q)
+        "wake" -> Just (length <$> sql [T "update lif_jobs set run_at = least(run_at, now()) where id = (select job from lif_flows where id = ", P (put number), T " and done_at is null) and failed_at is null returning ", T bell])
+        _ -> Nothing
+  case does of
+    Nothing -> pure (withStatus 400 (Http.text "There is no such command"))
+    Just tx -> do
+      n <- always db tx
+      logInfo "commanded from the page of the background work" ["what" .= given "what", "job" .= number, "queue" .= given "queue", "rows" .= n, "from" .= remoteAddress r]
+      pure (say (given "what") n)
+
+failedQueues :: Tx e [String]
+failedQueues = map (texted . S.concat) <$> sql [T "select distinct queue from lif_jobs where failed_at is not null order by 1"]
+
+-- What it says after it was done.
+outcome :: Request -> Html
+outcome r = case (queryParam "did" r, queryParam "n" r >>= read) of
+  (Just what, Just n) | Just words' <- said what n -> el "p" [("class", "said"), ("role", "status")] [text words']
+  _ -> none
+  where
+    said what n = case what of
+      _ | n == (0 :: Int) -> Just "There was nothing to do that to: somebody may have done it before."
+      "wake" -> Just "The flow goes on now."
+      "pause" -> Just "The queue is paused. What was in hand is being ended."
+      "resume" -> Just "The queue goes on."
+      "cancel" -> Just "The job was cancelled."
+      _ | S.isPrefixOf "retry" what -> Just (many' n "job" ++ (if n == 1 then " is" else " are") ++ " being tried again.")
+        | S.isPrefixOf "forget" what -> Just (many' n "job" ++ (if n == 1 then " was" else " were") ++ " forgotten.")
+      _ -> Nothing
+
+-- A button that does something, and one that asks first.
+button :: String -> String -> [(String, String)] -> String -> Html
+button base back fields says = el "form" [("method", "post"), ("action", base ++ "/do")]
+  ([el "input" [("type", "hidden"), ("name", k), ("value", v)] [] | (k, v) <- ("back", back) : fields] ++ [el "button" [("id", S.intercalate "-" (map snd fields))] [text says]])
+
+sure :: String -> String -> [(String, String)] -> String -> String -> Html
+sure base back fields says really = el "details" []
+  [ el "summary" [("id", "ask-" ++ S.intercalate "-" (map snd fields))] [text says]
+  , el "form" [("method", "post"), ("action", base ++ "/do")]
+      ([el "input" [("type", "hidden"), ("name", k), ("value", v)] [] | (k, v) <- ("back", back) : fields] ++ [el "button" [("class", "sure")] [text really]])
+  ]
+
+-- What is read ------------------------------------------------------------
+
+texted :: String -> String
+texted v = fromMaybe "" (get v)
+
+counted :: String -> Int
+counted v = fromMaybe 0 (get v)
+
+timed :: String -> Maybe Time
+timed = get
+
+data Line = Line {queue :: String, waiting, later, inHand, failed :: Int, oldest :: Maybe Int, paused :: Maybe Time, why :: Maybe String}
+
+-- More than this are not counted one by one.
+limit :: Int
+limit = 10000
+
+-- Each queue that has something, or had it in a day, or that somebody takes jobs of. The first part goes from the name of one queue to the next,
+-- without reading the jobs between.
+queueLines :: Tx e [Line]
+queueLines = do
+  rows <- sql
+    [ T "with recursive r(queue) as ((select queue from lif_jobs where failed_at is null order by queue limit 1) union all select (select j.queue from lif_jobs j where j.failed_at is null and j.queue > r.queue order by j.queue limit 1) from r where r.queue is not null), "
+    , T "names as (select queue from r where queue is not null union select queue from lif_jobs where failed_at is not null union select name from lif_queues where paused_at is not null union select queue from lif_counts where minute > now() - interval '1 day' union select json_array_elements_text(queues::json) from lif_workers) "
+    , T "select n.queue, (select count(*) from (select from lif_jobs where queue = n.queue and failed_at is null and worker is null and run_at <= now() limit ", P (put (limit + 1)), T "::bigint) a)"
+    , T ", (select count(*) from (select from lif_jobs where queue = n.queue and failed_at is null and worker is null and run_at > now() limit ", P (put (limit + 1)), T "::bigint) a)"
+    , T ", (select count(*) from lif_jobs where queue = n.queue and worker is not null), (select count(*) from (select from lif_jobs where queue = n.queue and failed_at is not null limit ", P (put (limit + 1)), T "::bigint) a)"
+    , T ", (select (extract(epoch from now() - run_at) * 1000)::bigint from lif_jobs where queue = n.queue and failed_at is null and worker is null and run_at <= now() order by run_at limit 1)"
+    , T ", (select paused_at from lif_queues where name = n.queue), (select why from lif_jobs where queue = n.queue and failed_at is null and why is not null and run_at < now() + interval '1 hour' order by run_at limit 1) from names n order by n.queue"
+    ]
+  pure [Line {queue = texted q, waiting = counted w, later = counted l, inHand = counted h, failed = counted f, oldest = fromMaybe Nothing (get o), paused = timed p, why = fromMaybe Nothing (get y)} | [q, w, l, h, f, o, p, y] <- rows]
+
+data Tallied = Tallied {done, failed, again, took, longest, waited :: Int}
+
+plus :: Tallied -> Tallied -> Tallied
+plus a b = Tallied {done = a.done + b.done, failed = a.failed + b.failed, again = a.again + b.again, took = a.took + b.took, longest = max a.longest b.longest, waited = max a.waited b.waited}
+
+-- Of the last hour, by queue and by how many minutes ago.
+lastHour :: Tx e (Map String (Map Int Tallied))
+lastHour = do
+  rows <- sql [T "select queue, (extract(epoch from date_trunc('minute', now()) - minute) / 60)::bigint, done, failed, again, took, longest, waited from lif_counts where minute > now() - interval '60 minutes'"]
+  pure (Map.fromListWith Map.union [(texted q, Map.singleton (counted m) (Tallied {done = counted d, failed = counted f, again = counted a, took = counted t, longest = counted l, waited = counted w})) | [q, m, d, f, a, t, l, w] <- rows])
+
+data Worker = Worker {machine :: String, process :: Int, since :: Maybe Time, many :: Int, busy :: Int, queues :: [String]}
+
+workersThere :: Tx e [Worker]
+workersThere = do
+  rows <- sql [T ("select machine, process, since, many, (select count(*) from lif_jobs where worker = number), queues from lif_workers where " ++ isAlive "number" ++ " order by machine, process, number")]
+  pure [Worker {machine = texted m, process = counted p, since = timed s, many = counted n, busy = counted b, queues = either (const []) id (decode (texted q))} | [m, p, s, n, b, q] <- rows]
+
+-- The frame of each page --------------------------------------------------
+
+framed :: String -> Bool -> Request -> Tx () (Maybe (String, [Html])) -> Tx () (String, [Html])
+framed base first r body = do
+  now <- moment
+  heads <- sql [T "select (select count(*) from (select from lif_jobs where failed_at is not null limit ", P (put (limit + 1)), T "::bigint) a), (select count(*) from lif_flows where done_at is null and failures > 0), (select count(*) from lif_schedule where why is not null)"]
+  let (failed, troubled, unplanned) = case heads of { [[a, b, c]] -> (counted a, counted b, counted c); _ -> (0, 0, 0) }
+      here = path r
+      link to name n = el "a" ([("href", base ++ to)] ++ [("aria-current", "page") | if to == "/" then first else S.isPrefixOf (base ++ to) here]) (text name : [el "b" [] [text (" " ++ atMost n)] | n > 0])
+  body >>= \case
+    Nothing -> refuse ()
+    Just (title, inside) -> pure (title,
+      [ el "header" []
+          [ el "a" [("href", base ++ "/"), ("aria-label", "Now")] [mark]
+          , el "nav" [] [link "/" "Now" 0, link "/failed" "Failed" failed, link "/jobs" "Jobs" 0, link "/flows" "Flows" troubled, link "/planned" "Planned" unplanned, link "/mails" "Mails" 0]
+          , el "div" [("id", "clock")] [el "span" [] [text "As of "], text (format "15:04:05" now ++ " UTC")]
+          ]
+      , el "main" [] (outcome r : inside)
+      , el "footer" [] [text "Every time is in UTC. What was done is kept for a week, and what failed until somebody tries it again or forgets it."]
+      ])
+
+-- Líf's: a hull, and what grows in it.
+mark :: Html
+mark = el "svg" [("viewBox", "0 0 256 256"), ("aria-hidden", "true")]
+  [ el "path" [("fill", c), ("d", d)] []
+  | (c, d) <- [ ("#c47a3a", "M62 160L194 124V178C198 208 212 228 250 244H6C44 228 58 208 62 178Z"), ("#d9b98a", "M62 134L194 98V124L62 160Z"), ("#3ea283", "M114 128V92L128 78L142 92V120Z")
+              , ("#3ea283", "M122 84C166.3 103.5 217.8 70.2 236 4C172.9 6.2 122.7 41.4 122 84Z"), ("#3ea283", "M130 104C127.2 63.3 80.6 35.2 22 44C49.2 91.7 96.7 118.1 130 104Z") ] ]
+
+icon :: [Html]
+icon = [el "link" [("rel", "icon"), ("href", "data:image/svg+xml," ++ percentEncode "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\"><path fill=\"#c47a3a\" d=\"M62 134L194 98V178C198 208 212 228 250 244H6C44 228 58 208 62 178Z\"/><path fill=\"#3ea283\" d=\"M122 104C166 123 218 70 236 4C173 6 123 41 122 104ZM130 114C127 63 81 35 22 44C49 92 97 128 130 114Z\"/></svg>")] []]
+
+-- How things are written --------------------------------------------------
+
+number' :: Int -> String
+number' n | n < 0 = "-" ++ number' (negate n)
+          | n < 1000 = show n
+          | otherwise = number' (div n 1000) ++ "," ++ S.justifyRight 3 '0' (show (mod n 1000))
+
+atMost :: Int -> String
+atMost n = if n > limit then number' limit ++ "+" else number' n
+
+many' :: Int -> String -> String
+many' n what = atMost n ++ " " ++ (if n == 1 then what else maybe (what ++ "s") (++ "ies") (S.stripSuffix "y" what))
+
+-- So many milliseconds, as a person says it.
+lasting :: Int -> String
+lasting ms
+  | ms < 1000 = show (max 0 ms) ++ " ms"
+  | ms < 10000 = let t = div ms 100 in show (div t 10) ++ "." ++ show (mod t 10) ++ " s"
+  | seconds < 120 = show seconds ++ " s"
+  | seconds < 7200 = show (div seconds 60) ++ " min"
+  | seconds < 172800 = show (div seconds 3600) ++ " h" ++ (if mod (div seconds 60) 60 == 0 then "" else " " ++ show (mod (div seconds 60) 60) ++ " min")
+  | otherwise = show (div seconds 86400) ++ " days"
+  where seconds = div ms 1000
+
+-- A time by how far it is, and in full when it is pointed at.
+from' :: Time -> Time -> Html
+from' now t = el "time" [("datetime", format "2006-01-02T15:04:05Z" t), ("title", inFull t)] [text (if abs gap < 1000 then "just now" else if gap > 0 then lasting gap ++ " ago" else "in " ++ lasting (negate gap))]
+  where gap = round (diffSeconds now t * 1000)
+
+-- For how long it has been so.
+since' :: Time -> Time -> Html
+since' now t = el "time" [("datetime", format "2006-01-02T15:04:05Z" t), ("title", inFull t)] [text ("for " ++ lasting (round (diffSeconds now t * 1000)))]
+
+inFull :: Time -> String
+inFull = format "Mon 2 Jan 2006, 15:04:05 UTC"
+
+maybeText :: (a -> Html) -> Maybe a -> Html
+maybeText = maybe none
+
+cell :: String -> [Html] -> Html
+cell c = el "td" [("class", c) | c /= ""]
+
+-- A figure, with the name that it has on a narrow page, where there is no head.
+figure :: String -> [Html] -> Html
+figure name = el "td" [("class", "n"), ("data-l", name)]
+
+table :: [(String, String)] -> [Html] -> Html
+table heads rows = el "table" [] [el "thead" [] [el "tr" [] [el "th" ([("class", c) | c /= ""] ++ [("scope", "col")]) [text h] | (c, h) <- heads]], el "tbody" [] rows]
+
+queueLink :: String -> String -> Html
+queueLink base q = el "a" [("href", base ++ "/jobs?queue=" ++ percentEncode q)] [text q]
+
+-- The hour, a minute after another: above the line what was done, and below it what was not.
+hour :: Int -> Int -> Map Int Tallied -> Html
+hour up down minutes = el "svg" [("viewBox", "0 0 240 " ++ show (up + down + 1)), ("preserveAspectRatio", "none"), ("role", "img"), ("aria-label", summary)]
+  (concat [bar m t | (m, t) <- Map.toList minutes, m >= 0, m < 60] ++ [el "path" [("class", "w"), ("d", "M0 " ++ show up ++ ".5H240")] []])
+  where
+    most = maximum' [t.done | t <- Map.elems minutes]
+    -- a failure among thousands has to be seen, so below the line the measure is its own
+    worst = maximum' [t.failed + t.again | t <- Map.elems minutes]
+    total = foldl plus (Tallied {done = 0, failed = 0, again = 0, took = 0, longest = 0, waited = 0}) (Map.elems minutes)
+    summary = "In the last hour " ++ number' total.done ++ " done, " ++ number' total.again ++ " tried again, " ++ number' total.failed ++ " failed"
+    maximum' = foldl max 1
+    high n of' room = if n == 0 then 0 else max 2 (div (n * room) of')
+    bar m t = [el "g" [] ([el "title" [] [text (minutesAgo m ++ ": " ++ number' t.done ++ " done" ++ (if t.again > 0 then ", " ++ number' t.again ++ " tried again" else "") ++ (if t.failed > 0 then ", " ++ number' t.failed ++ " failed" else "") ++ ", the longest " ++ lasting t.longest)], rect "h" x' 0 4 (up + down + 1)]
+      ++ [rect "d" x' (up - d) 3 d | d > 0] ++ [rect "f" x' (up + 1) 3 f | f > 0] ++ [rect "a" x' (up + 1 + f) 3 a | a > 0])]
+      where x' = (59 - m) * 4
+            d = high t.done most (up - 1)
+            f = high t.failed worst down
+            a = min (down - f) (high t.again worst down)
+    rect c x' y w h = el "rect" [("class", c), ("x", show x'), ("y", show y), ("width", show w), ("height", show h)] []
+
+minutesAgo :: Int -> String
+minutesAgo m = if m == 0 then "This minute" else show m ++ " min ago"
+
+-- Now ---------------------------------------------------------------------
+
+overview :: String -> Tx () (Maybe (String, [Html]))
+overview base = do
+  now <- moment
+  lines' <- queueLines
+  counts <- lastHour
+  workers <- workersThere
+  flows <- sql [T "select f.id, f.name, f.input, f.hidden, f.why, f.failures, j.run_at from lif_flows f left join lif_jobs j on j.id = f.job where f.done_at is null and f.failures > 0 order by f.failures desc, f.id limit 4"]
+  stuck <- sql [T "select count(*) from lif_flows where done_at is null and failures > 0"]
+  late <- sql [T "select name, next_at, why from lif_schedule where why is not null or next_at < now() - interval '1 minute' order by next_at"]
+  failedWhy <- sql [T "select distinct on (queue) queue, why, failed_at from lif_jobs where failed_at is not null order by queue, failed_at desc"]
+  alarms <- sql [T "select name, since, why from lif_alarms where since is not null and seen > now() - interval '1 minute' order by since"]
+  let back = base ++ "/"
+      attended = nub (concatMap (.queues) workers)
+      whyOf q = [(texted y, t) | [q', y, at] <- failedWhy, texted q' == q, Just t <- [timed at]]
+      recent q = foldl plus (Tallied {done = 0, failed = 0, again = 0, took = 0, longest = 0, waited = 0}) [t | (m, t) <- maybe [] Map.toList (Map.lookup q counts), m < 5]
+      -- the worst first, and of the same kind the one that has waited longest
+      troubles = sortOn fst (concatMap (trouble back now whyOf recent attended workers) (sortOn (\l -> negate (fromMaybe 0 l.oldest)) lines'))
+      wrong =
+        [el "li" [] [el "div" [] [el "strong" [] [text ("Alarm: " ++ texted name ++ ".")], text (" It began with " ++ texted why ++ ", "), maybeText (from' now) (timed since), text "."]] | [name, since, why] <- alarms]
+        ++ (if null workers then [el "li" [] [el "div" [] [el "strong" [] [text "No process is working."], text " Jobs are written and nobody does them."]]] else [])
+        ++ [t | (rank, t) <- troubles, rank < 3]
+        ++ [el "li" [] [el "div" [] [el "strong" [] [text (many' n "flow" ++ " cannot go on.")], text " ", many (separated [text "; "] [[flowLink base i name input hidden, text " failed ", text (many' (counted k) "time"), text ": ", text (S.take 160 (texted y))] | [i, name, input, hidden, y, k, _] <- take 2 flows])], el "a" [("href", base ++ "/flows")] [text "See them"]] | [[c]] <- [stuck], let n = counted c, n > 0]
+        ++ [el "li" [] [el "div" [] (el "strong" [] [text (texted name)] : text " was planned for " : maybe [] (\t -> [from' now t]) (timed at) ++ [text (if S.null y then " and nobody has done it: no process has it in its keep." else " and it fails: " ++ texted y)]), el "a" [("href", base ++ "/planned")] [text "See what is planned"]] | [name, at, y] <- late]
+        ++ [t | (rank, t) <- troubles, rank >= 3]
+      total = Map.fromListWith plus [(m, t) | ms <- Map.elems counts, (m, t) <- Map.toList ms]
+      minute = perMinute now
+      oldest = foldl max 0 [o | l <- lines', isNothing l.paused, Just o <- [l.oldest]]
+      sumOf' f = sum (map f lines')
+  pure (Just (if null wrong then "All is well" else many' (length wrong) "thing" ++ " wrong",
+    [ el "h1" [] [text (case length wrong of { 0 -> "Nothing is wrong"; 1 -> "One thing is wrong"; n -> show n ++ " things are wrong" })]
+    , if null wrong then none else el "ul" [("class", "wrong")] wrong
+    , el "dl" [("class", "now")]
+        [ el "div" [] (el "dt" [] [text name] : [el "dd" [] value])
+        | (name, value) <-
+            [ ("Done in a minute", [text (number' (minute total))])
+            , ("Waiting", [text (atMost (sumOf' (.waiting)))])
+            , ("The longest has waited", [text (if oldest == 0 then "0 s" else lasting oldest)])
+            , ("In hand", [text (number' (sumOf' (.inHand))), el "small" [] [text (" of " ++ number' (sum (map (.many) workers)) ++ " at once")]])
+            , ("Processes", [text (show (length (nub [(w.machine, w.process) | w <- workers])))])
+            , ("Failed", [text (atMost (sumOf' (.failed)))])
+            ] ]
+    , el "figure" [("class", "hour")]
+        [ hour 72 24 total
+        , el "figcaption" [] [el "span" [] [text "An hour ago"], el "span" [] [el "span" [("class", "key")] [text "Done"], el "span" [("class", "key a")] [text "Tried again"], el "span" [("class", "key f")] [text "Failed"]], el "span" [] [text "Now"]] ]
+    , el "h2" [] [text "Queues"]
+    , if null lines' then el "p" [] [text "There is none yet. One appears when the first job is written, or when a process says that it does its jobs."] else
+      table [("", "Queue"), ("", "Last hour"), ("n", "In a minute"), ("n", "Waiting"), ("n", "Longest wait"), ("n", "In hand"), ("n", "For later"), ("n", "Takes"), ("n", "At most"), ("n", "Failed"), ("", "")]
+        [ el "tr" []
+            [ cell "mid first up" (queueLink base l.queue : [el "small" [] [text " paused"] | isJust l.paused])
+            , cell "mid full" [hour 22 9 ms]
+            , fig "In a minute" (number' (minute ms)) (minute ms == 0)
+            , fig "Waiting" (atMost l.waiting) (l.waiting == 0)
+            , fig "Longest wait" (maybe "0 s" lasting l.oldest) (isNothing l.oldest)
+            , fig "In hand" (number' l.inHand) (l.inHand == 0)
+            , fig "For later" (atMost l.later) (l.later == 0)
+            , fig "Takes" (if times == 0 then "" else lasting (div t.took times)) False
+            , fig "At most" (if times == 0 then "" else lasting t.longest) False
+            , el "td" [("class", if l.failed == 0 then "n mid none" else "n mid"), ("data-l", "Failed")] [if l.failed == 0 then el "span" [("class", "dim")] [text "0"] else el "a" [("class", "bad"), ("href", base ++ "/failed?queue=" ++ percentEncode l.queue)] [text (atMost l.failed)]]
+            , cell "act mid up" [if isJust l.paused then button base back [("what", "resume"), ("queue", l.queue)] "Go on" else button base back [("what", "pause"), ("queue", l.queue)] "Pause"]
+            ]
+        | l <- lines', let ms = fromMaybe Map.empty (Map.lookup l.queue counts), let t = foldl plus (Tallied {done = 0, failed = 0, again = 0, took = 0, longest = 0, waited = 0}) (Map.elems ms), let times = t.done + t.failed + t.again ]
+    , el "h2" [] [text "Processes"]
+    , if null workers then el "p" [] [text "There is none. They are those that call work, and they say so while they live."] else
+      table [("", "Machine"), ("n", "Process"), ("", "Since"), ("", "Does, of what it can at once, the jobs of")]
+        [el "tr" [] [cell "first" [text w.machine], figure "Process" [text (show w.process)], cell "s" [maybeText (from' now) w.since], cell "full" [el "div" [] [el "b" [("class", "busy")] [text (show o.busy ++ " of " ++ show o.many)], text (S.intercalate ", " o.queues)] | o <- workers, o.machine == w.machine, o.process == w.process]]
+        | w : _ <- groupBy (\a b -> a.machine == b.machine && a.process == b.process) workers]
+    ]))
+  where
+    fig name v quiet = el "td" [("class", if quiet then "n mid none" else "n mid"), ("data-l", name)] [if quiet then el "span" [("class", "dim")] [text v] else text v | v /= ""]
+
+-- So many in the last sixty seconds, of what is known by minutes.
+perMinute :: Time -> Map Int Tallied -> Int
+perMinute now ms = at 0 + div (at 1 * (60 - seconds)) 60
+  where at m = maybe 0 (.done) (Map.lookup m ms)
+        seconds = fromMaybe 0 (read (S.dropWhile (== '0') (format "05" now))) :: Int
+
+-- What is wrong with a queue, in words.
+trouble :: String -> Time -> (String -> [(String, Time)]) -> (String -> Tallied) -> [String] -> [Worker] -> Line -> [(Int, Html)]
+trouble back now whyOf recent attended workers l = concat
+  [ [is 0 [el "div" [] [el "strong" [] [text ("Nobody does the jobs of " ++ l.queue ++ ".")], text (" " ++ waits)]] | isNothing l.paused, l.waiting > 0, not (null workers), l.queue `notElem` attended]
+  , [is 1 [el "div" [] [el "strong" [] [text (l.queue ++ " is late.")], text (" " ++ waits)]] | isNothing l.paused, l.queue `elem` attended, maybe False (> 60000) l.oldest]
+  , [ is 2 [ el "div" [] ([el "strong" [] [text (many' l.failed "job" ++ " of " ++ l.queue ++ " failed" ++ (if l.failed == 1 then "." else " for good."))]] ++ concat [[text (if l.failed == 1 then " It was " else " The last, "), from' now t, text (": " ++ S.take 200 y)] | (y, t) <- take 1 (whyOf l.queue)])
+      , el "span" [("class", "acts")] [el "a" [("href", base ++ "/failed?queue=" ++ percentEncode l.queue)] [text "See them"], button base back [("what", "retry-queue"), ("queue", l.queue)] (if l.failed == 1 then "Try it again" else "Try all again")] ] | l.failed > 0 ]
+  -- a flow that cannot go on is said apart
+  , [is 3 [el "div" [] [el "strong" [] [text (l.queue ++ " fails and is tried again:")], text (" " ++ many' r.again "try" ++ " failed in five minutes, and " ++ number' r.done ++ " jobs were done." ++ maybe "" (\y -> " The next one failed with: " ++ S.take 200 y) l.why)], el "a" [("href", base ++ "/jobs?state=waiting&queue=" ++ percentEncode l.queue)] [text "See them"]] | let r = recent l.queue, r.again >= 5, r.again > r.done, not (S.isPrefixOf "flow " l.queue)]
+  , [is 4 [el "div" [] ([el "strong" [] [text (l.queue ++ " is paused")], text " "] ++ maybe [] (\t -> [since' now t]) l.paused ++ [text (if l.waiting == 0 then ". Nothing waits." else ". " ++ waits)]), button base back [("what", "resume"), ("queue", l.queue)] "Go on"] | isJust l.paused]
+  ]
+  where
+    is rank body = (rank, el "li" [] body)
+    base = S.dropEnd 1 back
+    waits = (if l.waiting == 1 then "One waits" else atMost l.waiting ++ " wait") ++ maybe "" (\o -> (if l.waiting == 1 then ", for " else ", the oldest for ") ++ lasting o) l.oldest ++ "."
+
+-- Failed ------------------------------------------------------------------
+
+failures :: Request -> String -> Tx () (Maybe (String, [Html]))
+failures r base = do
+  now <- moment
+  let only' = [P ("=" ++ q) | Just q <- [queryParam "queue" r], q /= ""]
+      which = if null only' then [] else T " and queue = " : only'
+      back = base ++ "/failed" ++ (case queryParam "queue" r of { Just q | q /= "" -> "?queue=" ++ percentEncode q; _ -> "" })
+  groups <- sql ([T "select queue, left(why, 300), count(*), max(failed_at), min(failed_at) from lif_jobs where failed_at is not null"] ++ which ++ [T " group by queue, left(why, 300) order by count(*) desc, max(failed_at) desc limit 30"])
+  rows <- sql ([T "select id, queue, label, payload, hidden, tries, failed_at, why from lif_jobs where failed_at is not null"] ++ which ++ [T " order by failed_at desc, id desc limit 100"])
+  let queues = nub (sort [texted q | q : _ <- groups])
+      count q = sum [counted n | [q', _, n, _, _] <- groups, texted q' == q]
+      all' = sum (map count queues)
+  pure (Just ("Failed", if null rows then [el "h1" [] [text "Nothing has failed"], el "p" [] [text "A job comes here after its last try, and stays until somebody tries it again or forgets it."]] else
+    [ el "h1" [] [text (many' all' "job" ++ " failed" ++ (case queryParam "queue" r of { Just q | q /= "" -> " in " ++ q; _ -> "" }))]
+    , el "div" [("class", "acts")] (if length queues > 1
+        then [button base back [("what", "retry-all")] "Try all again", sure base back [("what", "forget-all")] "Forget all" ("Yes, forget " ++ many' all' "job")]
+        else concat [[button base back [("what", "retry-queue"), ("queue", q)] "Try all again", sure base back [("what", "forget-queue"), ("queue", q)] "Forget all" ("Yes, forget " ++ many' (count q) "job")] | q <- queues]
+             ++ [el "a" [("href", base ++ "/failed")] [text "Those of every queue"] | not (null only')])
+    , el "h2" [] [text "Why"]
+    , table [("n", "Jobs"), ("", "Queue"), ("", "Reason"), ("", "Last"), ("", "First"), ("", "")]
+        [ el "tr" [] [figure "Jobs" [text (number' (counted n))], cell "s" [queueLink' (texted q)], cell "full" [text (texted y)], cell "s" [maybeText (from' now) (timed to)], el "td" [("class", "s"), ("data-l", "First")] [maybeText (from' now) (timed since)]
+                     , cell "act" [button base back [("what", "retry-queue"), ("queue", texted q)] ("Try " ++ texted q ++ " again") | i == firstOf q groups, length queues > 1]]
+        | (i, [q, y, n, to, since]) <- zip [0 ..] groups ]
+    , el "h2" [] [text (if all' > 100 then "The last hundred" else "One by one")]
+    , table [("", "Job"), ("", "Queue"), ("", "Reason"), ("", "Given"), ("n", "Tries"), ("", "Failed"), ("", "")]
+        [ el "tr" [] [cell "first" [jobLink base i l], cell "s" [text (texted q)], cell "full" [el "div" [("class", "why")] [text (texted y)]], cell "full" [given hidden p], figure "Tries" [text (texted t)], cell "s" [maybeText (from' now) (timed at)]
+                     , cell "act" [button base back [("what", "retry"), ("id", texted i)] "Try again", text " ", button base back [("what", "forget"), ("id", texted i)] "Forget"]]
+        | [i, q, l, p, hidden, t, at, y] <- rows ]
+    ]))
+  where
+    queueLink' q = el "a" [("href", base ++ "/failed?queue=" ++ percentEncode q)] [text q]
+    -- the first row of each queue has its button
+    firstOf q groups = length (takeWhile (\g -> take 1 g /= [q]) groups)
+
+jobLink :: String -> String -> String -> Html
+jobLink base i l = el "a" [("href", base ++ "/jobs/" ++ texted i)] [text (fromMaybe ("#" ++ texted i) (get l))]
+
+given :: String -> String -> Html
+given hidden p
+  | hidden == "=t" = el "span" [("class", "dim")] [text "not shown"]
+  | p == "" = none
+  | otherwise = el "code" [("class", "why")] [text (S.take 200 (texted p))]
+
+-- Jobs --------------------------------------------------------------------
+
+jobs :: Request -> String -> Tx () (Maybe (String, [Html]))
+jobs r base = do
+  now <- moment
+  names <- map (.queue) <$> queueLines
+  let asked k = fromMaybe "" (queryParam k r)
+      q = asked "queue"
+      label = S.strip (asked "label")
+      state = asked "state"
+      shown s = state == "" || state == s
+      which = (if q == "" then [] else [T " and queue = ", P ("=" ++ q)]) ++ (if label == "" then [] else [T " and label ilike ", P ("=%" ++ S.concat [if S.elem c "%_\\" then "\\" ++ S.pack [c] else S.pack [c] | c <- S.unpack label] ++ "%")])
+      before = queryParam "before" r >>= read :: Maybe Int
+      back = base ++ "/jobs?" ++ S.intercalate "&" [k ++ "=" ++ percentEncode (asked k) | k <- ["queue", "label", "state"], asked k /= ""]
+  inHand <- if shown "hand" && isNothing before then sql ([T "select j.id, j.queue, j.label, j.tries, j.began_at, w.machine || ' ' || w.process from lif_jobs j left join lif_workers w on w.number = j.worker where j.worker is not null"] ++ which ++ [T " order by j.began_at limit 100"]) else pure []
+  waiting <- if shown "waiting" && isNothing before then sql ([T "select id, queue, label, tries, run_at, why, exists (select from lif_flows where job = lif_jobs.id) from lif_jobs where failed_at is null and worker is null and run_at < 'infinity'"] ++ which ++ [T " order by run_at, id limit ", P (put (if state == "waiting" then 200 else 20 :: Int)), T "::bigint"]) else pure []
+  done <- if shown "done" then sql ([T "select id, queue, label, tries, ended_at, took, waited, place, (extract(epoch from ended_at) * 1000000)::bigint from lif_done where true"] ++ which ++ maybe [] (\b -> [T " and ended_at < to_timestamp(", P (put b), T "::float8 / 1000000)"]) before ++ [T " order by ended_at desc limit 100"]) else pure []
+  let option v name now' = el "option" ([("value", v)] ++ [("selected", "") | v == now']) [text name]
+  pure (Just ("Jobs",
+    [ el "h1" [] [text (if q == "" then "Jobs" else "Jobs of " ++ q)]
+    , el "form" [("class", "find"), ("method", "get"), ("action", base ++ "/jobs")]
+        [ el "label" [] [text "Queue", el "select" [("name", "queue")] (option "" "Every one" q : [option n n q | n <- if q == "" || q `elem` names then names else q : names])]
+        , el "label" [] [text "Label has", el "input" [("name", "label"), ("value", label), ("type", "search"), ("placeholder", "order 7")] []]
+        , el "label" [] [text "State", el "select" [("name", "state")] [option "" "Any" state, option "hand" "In hand" state, option "waiting" "Waiting" state, option "done" "Done" state]]
+        , el "button" [] [text "Look"]
+        ]
+    , section (shown "hand" && isNothing before) "In hand" "Nothing is being done now." inHand $
+        table [("", "Job"), ("", "Queue"), ("", "Began"), ("n", "Try"), ("", "Who does it")]
+          [el "tr" [] [cell "first" [jobLink base i l], cell "s" [text (texted n)], cell "s" [maybeText (from' now) (timed at)], figure "Try" [text (texted t)], cell "" [text (texted w)]] | [i, n, l, t, at, w] <- inHand]
+    , section (shown "waiting" && isNothing before) "Waiting, the next first" "Nothing waits." waiting $
+        table [("", "Job"), ("", "Queue"), ("", "Due"), ("n", "Tries"), ("", "Why it failed before"), ("", "")]
+          [ el "tr" [] [cell "first" [jobLink base i l], cell "s" [text (texted n)], cell "s" [maybeText (from' now) (timed at)], figure "Tries" [text (texted t)], cell "full" [el "div" [("class", "why")] [text (texted y)] | y /= ""], cell "act" [button base back [("what", "cancel"), ("id", texted i)] "Cancel" | isFlow /= "=t"]]
+          | [i, n, l, t, at, y, isFlow] <- waiting ]
+    , section (shown "done") "Done, the last first" (if q == "" && label == "" then "Nothing yet." else "None of those that are kept.") done $
+        many
+          [ table [("", "Job"), ("", "Queue"), ("", "Ended"), ("n", "Took"), ("n", "Waited"), ("n", "Tries"), ("", "Who did it")]
+              [ el "tr" [] [cell "first" [jobLink base i l], cell "s" [text (texted n)], cell "s" [maybeText (from' now) (timed at)], figure "Took" [text (lasting (counted took))], figure "Waited" [text (lasting (counted waited))], figure "Tries" [text (texted t)], cell "" [text (texted w)]]
+              | [i, n, l, t, at, took, waited, w, _] <- done ]
+          , maybeText (\lastOne -> if length done < 100 then none else el "p" [] [el "a" [("href", back ++ "&before=" ++ texted lastOne)] [text "Those before"]]) (last done >>= last)
+          , el "p" [("class", "dim")] [text "When a process ends more than 500 in a second, the rest are counted and not kept here."]
+          ]
+    ]))
+  where
+    section wanted title empty' rows body
+      | not wanted = none
+      | null rows = many [el "h2" [] [text title], el "p" [("class", "dim")] [text empty']]
+      | otherwise = many [el "h2" [] [text title], body]
+
+job :: String -> Int -> Tx () (Maybe (String, [Html]))
+job base n = do
+  now <- moment
+  there <- sql [T "select j.queue, j.label, j.payload, j.hidden, j.tries, j.why, j.made_at, j.run_at, j.began_at, j.failed_at, j.worker, w.machine || ' ' || w.process, j.key, (select id from lif_flows where job = j.id) from lif_jobs j left join lif_workers w on w.number = j.worker where j.id = ", P (put n)]
+  done <- sql [T "select queue, label, payload, hidden, tries, why, ended_at, took, waited, place from lif_done where id = ", P (put n)]
+  let back = base ++ "/jobs/" ++ show n
+      titled label q = fromMaybe (texted q ++ " #" ++ show n) (get label)
+      act what says = button base back [("what", what), ("id", show n)] says
+      time t = [from' now t, el "small" [] [text (", " ++ inFull t)]]
+      line name body = [el "dt" [] [text name], el "dd" [] body]
+      shown hidden p = el "h2" [] [text "What it was given"] : [if hidden == "=t" then el "p" [("class", "dim")] [text "Its queue is secret, so this is not shown."] else el "pre" [] [text (texted p)]]
+      failure y = concat [[el "h2" [] [text "Why it failed the last time"], el "pre" [] [text (texted y)]] | y /= ""]
+  pure $ case (there, done) of
+    ([[q, l, p, hidden, tries, y, made, due, began, failed, worker, who, key, flow']], _) ->
+      let state | failed /= "" = "Failed" | worker /= "" = "In hand" | maybe False (> now) (timed due) = "Waits for its time" | otherwise = "Waits for its turn"
+      in Just (titled l q,
+        [ el "h1" [] [text (titled l q)]
+        , el "div" [("class", "acts")] (if failed /= "" then [act "retry" "Try again", act "forget" "Forget"] else [act "cancel" "Cancel" | worker == "", flow' == ""] ++ [el "a" [("href", base ++ "/flows/" ++ texted flow')] [text "It goes on with a flow"] | flow' /= ""])
+        , el "dl" [("class", "whole")] (concat
+            [ line "State" [el "span" [("class", if failed /= "" then "bad" else "")] [text state]], line "Queue" [queueLink base (texted q)], line "Number" [text (show n)]
+            , concat [line "Key" [text (texted key)] | key /= ""], concat [line "Written" (time t) | Just t <- [timed made]], concat [line "Due" (time t) | failed == "", worker == "", Just t <- [timed due]], concat [line "Last begun" (time t) | Just t <- [timed began]]
+            , concat [line "Failed" (time t) | Just t <- [timed failed]], concat [line "Who does it" [text (texted who)] | who /= ""], line "Tries" [text (texted tries)] ]) ] ++ failure y ++ shown hidden p)
+    (_, [[q, l, p, hidden, tries, y, ended, took, waited, who]]) -> Just (titled l q,
+        [ el "h1" [] [text (titled l q)]
+        , el "dl" [("class", "whole")] (concat
+            [line "State" [text "Done"], line "Queue" [queueLink base (texted q)], line "Number" [text (show n)], concat [line "Ended" (time t) | Just t <- [timed ended]], line "Took" [text (lasting (counted took))], line "Waited" [text (lasting (counted waited))], line "Tries" [text (texted tries)], line "Who did it" [text (texted who)]]) ] ++ failure y ++ shown hidden p)
+    _ -> Nothing
+
+-- Flows -------------------------------------------------------------------
+
+flowLink :: String -> String -> String -> String -> String -> Html
+flowLink base i name input hidden = el "a" [("href", base ++ "/flows/" ++ texted i)] [text (texted name ++ " " ++ (if hidden == "=t" then "#" ++ texted i else S.take 60 (texted input)))]
+
+-- What a flow waits for, by its job: the name of the step, until when, and whether somebody is at it.
+waits :: Time -> String -> String -> String -> [Html]
+waits now step due worker
+  | worker /= "" = [text "is being done"]
+  | otherwise = [text (if step == "" then "waits to begin" else if step == "=a pause" then "is in a pause" else "waits for " ++ texted step)] ++ (case timed due of
+    Just t | not (S.isInfixOf "infinity" due) -> [text ", ", from' now t]
+    _ -> [text ", for as long as it takes" | step /= ""])
+
+flowsPage :: Request -> String -> Tx () (Maybe (String, [Html]))
+flowsPage r base = do
+  now <- moment
+  let asked = S.strip (fromMaybe "" (queryParam "of" r))
+      kind = fromMaybe "" (queryParam "kind" r)
+      which = (if kind == "" then [] else [T " and f.name = ", P ("=" ++ kind)]) ++ (if asked == "" then [] else [T " and not f.hidden and f.input ilike ", P ("=%" ++ asked ++ "%")])
+      back = base ++ "/flows"
+  kinds <- sql [T "select name, count(*) filter (where done_at is null), count(*) filter (where done_at is null and failures > 0), count(*) filter (where done_at > now() - interval '1 day') from lif_flows group by name order by name"]
+  wrong <- sql ([T "select f.id, f.name, f.input, f.hidden, f.why, f.failures, j.run_at, j.step from lif_flows f left join lif_jobs j on j.id = f.job where f.done_at is null and f.failures > 0"] ++ which ++ [T " order by f.failures desc, f.id limit 100"])
+  going <- sql ([T "select f.id, f.name, f.input, f.hidden, f.started_at, j.run_at, j.step, j.worker, (select count(*) from lif_flow_steps where flow = f.id) from lif_flows f left join lif_jobs j on j.id = f.job where f.done_at is null and f.failures = 0"] ++ which ++ [T " order by f.id desc limit 100"])
+  ended <- sql ([T "select f.id, f.name, f.input, f.hidden, f.started_at, f.done_at from lif_flows f where f.done_at is not null"] ++ which ++ [T " order by f.done_at desc limit 30"])
+  let all' = sum [counted n | [_, n, _, _] <- kinds]
+      bad = sum [counted n | [_, _, n, _] <- kinds]
+  pure (Just ("Flows",
+    [ el "h1" [] [text (if bad > 0 then many' bad "flow" ++ " cannot go on" else if all' == 0 then "No flow is going" else many' all' "flow" ++ (if all' == 1 then " goes well" else " go well"))]
+    , if null kinds then el "p" [] [text "A flow is what takes long, written from beginning to end. The first one that is started appears here."] else none
+    , if null wrong then none else table [("", "Flow"), ("", "At its step"), ("", "Why"), ("n", "Tries"), ("", "Tries again"), ("", "")]
+        [el "tr" [] [cell "first" [flowLink base i n input h], cell "s" [text (texted step)], cell "full" [el "div" [("class", "why bad")] [text (texted y)]], figure "Tries" [text (texted k)], cell "s" [maybeText (from' now) (timed due)], cell "act" [button base back [("what", "wake"), ("id", texted i)] "Go on now"]] | [i, n, input, h, y, k, due, step] <- wrong]
+    , if length kinds < 1 then none else many
+        [ el "h2" [] [text "By kind"]
+        , table [("", "Kind"), ("n", "Going"), ("n", "Cannot go on"), ("n", "Ended in a day")]
+            [el "tr" [] [cell "first" [el "a" [("href", base ++ "/flows?kind=" ++ percentEncode (texted n))] [text (texted n)]], figure "Going" [text (number' (counted a))], el "td" [("class", if counted b > 0 then "n bad" else "n"), ("data-l", "Cannot go on")] [text (number' (counted b))], figure "Ended in a day" [text (number' (counted c))]] | [n, a, b, c] <- kinds] ]
+    , if null kinds then none else el "form" [("class", "find"), ("method", "get"), ("action", base ++ "/flows")]
+        [ el "label" [] [text "Kind", el "select" [("name", "kind")] (el "option" [("value", "")] [text "Every one"] : [el "option" ([("value", texted n)] ++ [("selected", "") | texted n == kind]) [text (texted n)] | n : _ <- kinds])]
+        , el "label" [] [text "Of", el "input" [("name", "of"), ("type", "search"), ("value", asked)] []], el "button" [] [text "Look"] ]
+    , if null going then none else many
+        [ el "h2" [] [text "Going, the newest first"]
+        , table [("", "Flow"), ("", "Now"), ("n", "Steps done"), ("", "Started")]
+            [el "tr" [] [cell "first" [flowLink base i n input h], cell "full" (waits now step due worker), figure "Steps done" [text (texted k)], cell "s" [maybeText (from' now) (timed at)]] | [i, n, input, h, at, due, step, worker, k] <- going] ]
+    , if null ended then none else many
+        [ el "h2" [] [text "Ended last"]
+        , table [("", "Flow"), ("", "Ended"), ("", "Started")]
+            [el "tr" [] [cell "first" [flowLink base i n input h], cell "s" [maybeText (from' now) (timed at)], el "td" [("class", "s"), ("data-l", "Started")] [maybeText (from' now) (timed since)]] | [i, n, input, h, since, at] <- ended] ]
+    ]))
+
+flow :: String -> Int -> Tx () (Maybe (String, [Html]))
+flow base n = do
+  now <- moment
+  there <- sql [T "select f.name, f.input, f.hidden, f.started_at, f.done_at, f.failures, f.why, j.run_at, j.step, j.worker, w.machine || ' ' || w.process from lif_flows f left join lif_jobs j on j.id = f.job left join lif_workers w on w.number = j.worker where f.id = ", P (put n)]
+  steps <- sql [T "select n, name, result, until, late, at from lif_flow_steps where flow = ", P (put n), T " order by n limit 500"]
+  told <- sql [T "select name, count(*) from lif_flow_signals where flow = ", P (put n), T " group by name order by name"]
+  let back = base ++ "/flows/" ++ show n
+      time t = el "time" [("title", inFull t), ("datetime", format "2006-01-02T15:04:05Z" t)] [text (format (if diffSeconds now t < 72000 then "15:04:05" else "2 Jan 15:04") t)]
+  pure $ case there of
+    [[name, input, hidden, started, ended, k, why, due, step, worker, who]] ->
+      let title = texted name ++ " " ++ (if hidden == "=t" then "#" ++ show n else S.take 80 (texted input))
+          bad = counted k > 0 && ended == ""
+      in Just (title,
+        [ el "h1" [] [text title]
+        , el "p" [] (if ended /= "" then [text "It ended ", maybeText (from' now) (timed ended), text ". Its steps are not kept after that."]
+            else if bad then [el "span" [("class", "bad")] [text ("It could not go on, " ++ many' (counted k) "time" ++ " in a row.")], text " It is tried again ", maybeText (from' now) (timed due), text "."]
+            else text "It " : waits now step due worker ++ [text (if who == "" then "." else ", by " ++ texted who ++ ".")])
+        , if ended /= "" then none else el "div" [("class", "acts")] [button base back [("what", "wake"), ("id", show n)] "Go on now"]
+        , if bad then el "pre" [] [text (texted why)] else none
+        , el "h2" [] [text "From its beginning"]
+        , el "ol" [("class", "steps")]
+            ([el "li" [] [maybeText time (timed started), el "div" [] [text "Started", if hidden == "=t" then none else el "code" [] [text ("with " ++ S.take 400 (texted input))]]]]
+              ++ [el "li" [("class", "late") | late /= ""] [maybeText time (timed at), el "div" [] (told' hidden (texted called) result until' late steps)] | [_, called, result, until', late, at] <- steps]
+              ++ [el "li" [("class", "")] [maybeText time (timed ended), el "div" [] [text "Ended"]] | ended /= ""]
+              ++ [el "li" [("class", if bad then "now wrong" else "now")] [el "span" [("class", "t")] [text "Now"], el "div" [] (if bad then [text (texted step ++ " fails")] else waits' step due worker)] | ended == ""])
+        , if null told then none else el "p" [] [text ("It was told, and has not come to it: " ++ S.intercalate ", " [texted s ++ (if c == "=1" then "" else " (" ++ texted c ++ ")") | [s, c] <- told] ++ ".")]
+        ])
+    _ -> Nothing
+  where
+    waits' step due worker = if worker /= "" then [text "Somebody is at it"] else [text (if step == "=a pause" then "A pause" else if step == "" then "Waits to begin" else "Waits for " ++ texted step)] ++ (case timed due of
+      Just t | not (S.isInfixOf "infinity" due) -> [text (", until " ++ format "2 Jan 15:04:05" t)]
+      _ -> [])
+    told' hidden called result until' late steps
+      | called == "within" = [text (case timed until' of { Just t -> "A limit of time, until " ++ format "2 Jan 15:04:05" t; _ -> "A limit of time" })]
+      | late /= "" = [text ((if called == "a pause" then "A pause ended" else called ++ ": its time ended"))]
+      | otherwise = text called : (if hidden == "=t" then [el "code" [] [text "not shown"]] else if result `elem` ["=null", "=[]", ""] then [] else [el "code" [] [text (S.take 600 (texted result))]])
+
+-- What is planned, and the mails --------------------------------------------
+
+plans :: String -> Tx () (Maybe (String, [Html]))
+plans base = do
+  now <- moment
+  rows <- sql [T "select name, next_at, last_at, done_at, why from lif_schedule order by (why is null), next_at"]
+  let late at = maybe False (\t -> diffSeconds now t > 60) (timed at)
+  pure (Just ("Planned",
+    [ el "h1" [] [text (case length [() | [_, at, _, _, y] <- rows, y /= "" || late at] of { 0 -> if null rows then "Nothing is planned" else "What is planned is done in its time"; 1 -> "One of what is planned is not being done"; n -> show n ++ " of what is planned are not being done" })]
+    , if null rows then el "p" [] [text "What a program gives to keep, as planned \"close\" (daily 9), appears here the first time that it runs."] else
+      table [("", "Name"), ("", "Next"), ("", ""), ("", "Done last"), ("", "")]
+        [ el "tr" [] [ cell "first" [text (texted name)], cell "s" [if late at then el "span" [("class", "bad")] [text "was due ", maybeText (from' now) (timed at)] else maybeText (from' now) (timed at)], cell "s" [el "small" [] [text (maybe "" inFull (timed at))]]
+                     , el "td" [("class", "s"), ("data-l", "Done last")] [case timed done of { Just t -> from' now t; Nothing -> el "span" [("class", "dim")] [text "not yet"] }]
+                     , cell "full" [if y /= "" then el "span" [("class", "bad")] [text (texted y)] else if late at then el "span" [("class", "bad")] [text "No process has it in its keep"] else none] ]
+        | [name, at, _, done, y] <- rows ]
+    ]))
+
+mailsPage :: Request -> String -> Tx () (Maybe (String, [Html]))
+mailsPage r base = do
+  now <- moment
+  let to' = S.strip (fromMaybe "" (queryParam "to" r))
+      which = if to' == "" then [] else [T " and (address ilike ", P ("=%" ++ to' ++ "%"), T " or subject ilike ", P ("=%" ++ to' ++ "%"), T ")"]
+      columns = "select m.address, m.subject, m.at, m.sent_at, j.id, j.failed_at, j.why, j.run_at, j.tries from lif_mail m left join lif_jobs j on j.id = m.job where "
+  failed <- sql ([T (columns ++ "j.failed_at is not null")] ++ which ++ [T " order by j.failed_at desc limit 50"])
+  rows <- sql ([T (columns ++ "j.failed_at is null")] ++ which ++ [T " order by m.id desc limit 100"])
+  let back = base ++ "/mails"
+      state [_, _, _, sent, i, _, y, due, _]
+        | sent /= "" = [text "Sent ", maybeText (from' now) (timed sent)]
+        | i /= "" && y /= "" = [text "Tried again ", maybeText (from' now) (timed due)]
+        | i /= "" = [text "Being sent"]
+        | otherwise = [el "span" [("class", "dim")] [text "Kept, not sent"]]
+      state _ = []
+  pure (Just ("Mails",
+    [ el "h1" [] [text (case length failed of { 0 -> if null rows then "No mail has been written" else "Mails"; 1 -> "One mail could not be sent"; n -> (if n == 50 then "50 or more" else show n) ++ " mails could not be sent" })]
+    , if null failed then none else many
+        [ el "div" [("class", "acts")] [button base back [("what", "retry-queue"), ("queue", "lif-mail")] "Try all again"]
+        , table [("", "To"), ("", "Subject"), ("", "Why"), ("n", "Tries"), ("", "Failed"), ("", "")]
+            [el "tr" [] [cell "first" [text (texted a)], cell "full" [text (texted s)], cell "full" [el "div" [("class", "why bad")] [text (texted y)]], figure "Tries" [text (texted t)], cell "s" [maybeText (from' now) (timed f)], cell "act" [button base back [("what", "retry"), ("id", texted i)] "Try again", text " ", button base back [("what", "forget"), ("id", texted i)] "Forget"]] | [a, s, _, _, i, f, y, _, t] <- failed]
+        , el "h2" [] [text "The others"] ]
+    , el "form" [("class", "find"), ("method", "get"), ("action", base ++ "/mails")] [el "label" [] [text "To, or subject", el "input" [("name", "to"), ("type", "search"), ("value", to')] []], el "button" [] [text "Look"]]
+    , if null rows then el "p" [("class", "dim")] [text "None."] else
+      table [("", "To"), ("", "Subject"), ("", "Written"), ("", "")]
+        [el "tr" [] ([cell "first" [text a], cell "full" [text s], el "td" [("class", "s"), ("data-l", "Written")] [maybeText (from' now) (timed at)], cell "s" (state row)]) | row@(a' : s' : at : _) <- rows, let a = texted a', let s = texted s']
+    ]))

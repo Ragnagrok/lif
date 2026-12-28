@@ -1,0 +1,258 @@
+-- The page of the background work, the alarms, and what mails and plans say of themselves: hago test -i . tries/WatchTest.hgo
+module WatchTest
+  ( asksWhoMaySee, everyPageAnswers, writesNothingAsHtml, refusesOtherSites, goesBackHere, commandsFromThePage, hidesSecrets, showsAFlow, wakesAFlow
+  , alarmsOnce, alarmsAgainIfItComes, tellsAnAlarmThoughKilled, countsFailures, mailsSayIfTheyWent, plansSayWhatHappened
+  ) where
+
+import Control.Concurrent.Async (mapConcurrently_)
+import Control.Monad
+import Data.IORef
+import qualified Data.String as S
+import Data.Time (addSeconds, getCurrentTime)
+import Lif.Alarm
+import Lif.Flow
+import Lif.Mail
+import Lif.Migration
+import Lif.Queue hiding (Handler)
+import Lif.Schedule
+import Lif.Sql hiding (to)
+import Lif.Test
+import Lif.Watch
+import Network.HTTP.Server
+import Test.QuickCheck
+
+migrations :: [Migration]
+migrations = [migration "log" (statement "create table log (id bigint generated always as identity primary key, what text not null)")]
+
+wrote :: String -> Tx e ()
+wrote what = () <$ sql [T "insert into log (what) values (", P (put what), T ")"]
+
+written' :: DB -> IO [String]
+written' db = always db (sql [T "select what from log order by id"]) >>= \rows -> pure [w | [w'] <- rows, Just w <- [get w']]
+
+rows :: DB -> String -> IO [[String]]
+rows db q = always db (sql [T q])
+
+charge :: Queue Int
+charge = labelled (\n -> "order " ++ show n) (queue "charge")
+
+seen :: DB -> String -> IO Response
+seen db path = answer (watch db "/work" (\_ -> pure True)) (request "GET" path)
+
+-- A form that this page sent, as a browser does.
+pressed :: DB -> [(String, String)] -> IO Response
+pressed db fields = answer (watch db "/work" (\_ -> pure True)) (form fields)
+
+form :: [(String, String)] -> Request
+form fields = withHeader "Sec-Fetch-Site" "same-origin" (withBody "application/x-www-form-urlencoded" (S.intercalate "&" [k ++ "=" ++ S.replace "/" "%2F" v | (k, v) <- fields]) (request "POST" "/work/do"))
+
+fails :: DB -> Int -> IO ()
+fails db n = always db (enqueue charge n) >> drain db [trying (Just 1) 1 (telling charge (\_ _ -> pure (Left "the bank said no")))]
+
+asksWhoMaySee :: Property
+asksWhoMaySee = onDatabase migrations $ \db -> do
+  let routes' = watch db "/work" (pure . (== Just "ana") . header "X-Who")
+      as who r = (.status) <$> answer routes' (withHeader "X-Who" who r)
+  gets <- forM ["/work", "/work/failed", "/work/jobs/1", "/work/mails"] (as "eve" . request "GET")
+  post <- as "eve" (form [("what", "pause"), ("queue", "charge")])
+  yes <- as "ana" (request "GET" "/work")
+  paused <- rows db "select count(*)::text from lif_queues"
+  pure ((gets, post, yes, paused) === ([403, 403, 403, 403], 403, 200, [["=0"]]))
+
+everyPageAnswers :: Property
+everyPageAnswers = onDatabase migrations $ \db -> do
+  empty' <- forM pages (fmap (.status) . seen db)
+  fails db 1
+  always db (enqueue charge 2 >> mail (Mail {to = "a@b.c", subject = "s", body = "the body"}))
+  _ <- always db (start (flows "f" :: Flows Int) 7)
+  drain db [doing charge (\_ -> pure ())]
+  tick db `flip` [planned "p" (addSeconds 60) (\_ -> pure ())] =<< getCurrentTime
+  full <- forM pages (seen db)
+  none' <- forM ["/work/jobs/999", "/work/jobs/x", "/work/flows/999"] (fmap (.status) . seen db)
+  root <- (.status) <$> answer (watch db "" (\_ -> pure True)) (request "GET" "/")
+  pure (empty' === map (\_ -> 200) pages .&&. map (.status) full === map (\_ -> 200) pages .&&. none' === [404, 404, 404] .&&. root === 200
+    .&&. counterexample "a body is shown" (not (any (S.isInfixOf "the body" . (.body)) full)))
+  where pages = ["/work", "/work/", "/work/failed", "/work/failed?queue=charge", "/work/jobs", "/work/jobs?queue=charge&label=order%201&state=done", "/work/jobs?before=1", "/work/flows", "/work/flows?kind=f&of=7", "/work/planned", "/work/mails", "/work/mails?to=a"]
+
+-- What a job is called, is given, and says when it fails may be of anybody.
+writesNothingAsHtml :: Property
+writesNothingAsHtml = onDatabase migrations $ \db -> do
+  let bad = "<script>alert(1)</script>\"'><img src=x>"
+      q = labelled id (queue ("q" ++ bad)) :: Queue String
+  always db (enqueue q bad)
+  drain db [trying (Just 1) 1 (telling q (\_ _ -> pure (Left bad)))]
+  always db (enqueue q bad >> mail (Mail {to = bad, subject = bad, body = bad}))
+  _ <- always db (start (flows bad :: Flows String) bad)
+  bodies <- forM ["/work", "/work/failed", "/work/jobs", "/work/jobs/1", "/work/jobs/2", "/work/flows", "/work/flows/1", "/work/mails", "/work/jobs?label=%22%3E%3Cimg", "/work/mails?to=%22%3E%3Cimg"] (fmap (.body) . seen db)
+  pure (counterexample "it is there as HTML" (not (any (\b -> S.isInfixOf "<script>" b || S.isInfixOf "<img" b) bodies)) .&&. counterexample "it is not there" (all (S.isInfixOf "&lt;") bodies))
+
+refusesOtherSites :: Property
+refusesOtherSites = onDatabase migrations $ \db -> do
+  let bare = form [("what", "pause"), ("queue", "charge")]
+      without r = r {headers = [h | h@(n, _) <- r.headers, n /= "Sec-Fetch-Site"]} :: Request
+      asked r = (.status) <$> answer (watch db "/work" (\_ -> pure True)) r
+  bad <- mapM asked
+    [ withHeader "Sec-Fetch-Site" "cross-site" bare, withHeader "Sec-Fetch-Site" "same-site" bare
+    , withHeader "Origin" "https://evil.example" (withHeader "Host" "shop.example" (without bare)), withHeader "Origin" "null" (withHeader "Host" "shop.example" (without bare)) ]
+  paused <- rows db "select count(*)::text from lif_queues"
+  good <- asked (withHeader "Origin" "https://shop.example" (withHeader "Host" "shop.example" (without bare)))
+  -- a link cannot command
+  link <- (.status) <$> seen db "/work/do?what=pause&queue=charge"
+  pure ((bad, paused, good) === ([403, 403, 403, 403], [["=0"]], 303) .&&. counterexample (show link) (link `elem` [404, 405]))
+
+goesBackHere :: Property
+goesBackHere = onDatabase migrations $ \db -> do
+  places <- forM ["/work/failed", "//evil.example", "https://evil.example/", "/work//evil.example", "/other", "/work/jobs?queue=a"] $ \back ->
+    header "Location" <$> pressed db [("what", "pause"), ("queue", "charge"), ("back", S.replace "?" "%3F" (S.replace "=" "%3D" back))]
+  pure (places === [Just "/work/failed?did=pause&n=1", at', at', at', at', Just "/work/jobs?queue=a&did=pause&n=1"])
+  where at' = Just "/work/?did=pause&n=1"
+
+commandsFromThePage :: Property
+commandsFromThePage = onDatabase migrations $ \db -> do
+  forM_ [1 .. 4] (fails db)
+  always db (enqueue charge 5 >> enqueue (queue "other" :: Queue Int) 6)
+  let ids = rows db "select label, (failed_at is not null)::text from lif_jobs where queue = 'charge' order by id"
+      press what more = header "Location" <$> pressed db (("what", what) : more)
+  told <- sequence [press "retry" [("id", "1")], press "forget" [("id", "2")], press "cancel" [("id", "5")], press "cancel" [("id", "3")], press "retry-queue" [("queue", "charge")], press "forget-all" [], press "pause" [("queue", "other")]]
+  after <- ids
+  drain db [doing (queue "other" :: Queue Int) (wrote . show)]
+  before <- written' db
+  _ <- press "resume" [("queue", "other")]
+  drain db [doing (queue "other" :: Queue Int) (wrote . show)]
+  w <- written' db
+  wrong <- (.status) <$> pressed db [("what", "drop"), ("id", "1")]
+  pure ((map (fmap (S.drop 7)) told, after, before, w, wrong) === (map Just ["did=retry&n=1", "did=forget&n=1", "did=cancel&n=1", "did=cancel&n=0", "did=retry-queue&n=2", "did=forget-all&n=0", "did=pause&n=1"], [["=order 1", "=false"], ["=order 3", "=false"], ["=order 4", "=false"]], [], ["6"], 400))
+
+hidesSecrets :: Property
+hidesSecrets = onDatabase migrations $ \db -> do
+  let hush = secret (queue "hush") :: Queue String
+      quiet = secretFlows "quiet" :: Flows String
+  always db (enqueue hush "swordfish")
+  _ <- always db (start quiet "swordfish")
+  drain db [trying (Just 1) 1 (telling hush (\_ _ -> pure (Left "no"))), flowing quiet (\_ -> step "a" (pure "swordfish") >> pause 60)]
+  always db (enqueue hush "swordfish")
+  drain db [telling hush (\_ _ -> pure (Right ()))]
+  bodies <- forM ["/work", "/work/failed", "/work/jobs", "/work/jobs/1", "/work/jobs/2", "/work/jobs/3", "/work/flows", "/work/flows?of=swordfis", "/work/flows/1"] (fmap (.body) . seen db)
+  pure (map (S.isInfixOf "swordfish") bodies === map (\_ -> False) bodies)
+
+showsAFlow :: Property
+showsAFlow = onDatabase migrations $ \db -> do
+  let trials = flows "trial" :: Flows Int
+      card = signal "card" :: Signal String
+      body _ = do
+        _ <- step "welcome" (pure "mail 12")
+        _ <- within 3600 (await card)
+        outside "subscribe" (\_ -> pure (Left "the bank is closed" :: Either String ()))
+  _ <- always db (start trials 7)
+  drain db [flowing trials body]
+  one <- (.body) <$> seen db "/work/flows/1"
+  _ <- always db (tell trials 7 card "4111")
+  drain db [flowing trials body]
+  two <- (.body) <$> seen db "/work/flows/1"
+  now <- (.body) <$> seen db "/work"
+  let has b = map (`S.isInfixOf` b)
+  pure (has one ["welcome", "mail 12", "Waits for card, until", "A limit of time, until"] === [True, True, True, True]
+    .&&. has two ["It could not go on, 1 time in a row", "the bank is closed", "subscribe fails", "4111"] === [True, True, True, True]
+    .&&. has now ["1 flow cannot go on", "One thing is wrong"] === [True, False])
+
+wakesAFlow :: Property
+wakesAFlow = onDatabase migrations $ \db -> do
+  open <- newIORef False
+  let trials = flows "trial" :: Flows Int
+      handlers = [flowing trials (\_ -> outside "bank" (\_ -> (\o -> if o then Right () else Left "closed") <$> readIORef open) >> step "end" (wrote "end"))]
+  _ <- always db (start trials 7)
+  drain db handlers >> pass db 3 >> drain db handlers
+  writeIORef open True
+  drain db handlers
+  before <- written' db
+  r <- header "Location" <$> pressed db [("what", "wake"), ("id", "1")]
+  drain db handlers
+  w <- written' db
+  again <- always db (wake trials 7)
+  pure ((before, r, w, again) === ([], Just "/work/?did=wake&n=1", ["end"], False))
+
+-- Six servers look at once; it is told once that it began and once that it ended, a minute after it was well.
+alarmsOnce :: Property
+alarmsOnce = onDatabase migrations $ \db -> do
+  let tell' = \case { Began w -> wrote ("began " ++ S.take 16 w); Ended _ -> wrote "ended" }
+      see = mapConcurrently_ (\_ -> look db [alarm "late" (waitsOver charge 60) tell']) [1 .. 6 :: Int]
+  always db (enqueue charge 1)
+  see
+  calm <- written' db
+  pass db 61
+  see >> see
+  began <- written' db
+  page <- (.body) <$> seen db "/work"
+  drain db [doing charge (\_ -> pure ())]
+  see >> pass db 30 >> see
+  half <- written' db
+  pass db 31
+  see >> see
+  after <- written' db
+  pure ((calm, began, half, after) === ([], ["began charge: a job ha"], ["began charge: a job ha"], ["began charge: a job ha", "ended"]) .&&. S.isInfixOf "Alarm: late" page)
+
+-- It was well for half a minute, and is not: it is the same alarm.
+alarmsAgainIfItComes :: Property
+alarmsAgainIfItComes = onDatabase migrations $ \db -> do
+  much <- newIORef 0
+  let over = sql [T "select count(*)::text from log where what = 'bad'"] >>= \r -> pure (if r == [["=0"]] then Nothing else Just "bad")
+      see = look db [alarm "a" over (\_ -> modifyLog)]
+      modifyLog = wrote "told"
+      bad = always db (wrote "bad")
+      good = always db (() <$ sql [T "delete from log where what = 'bad'"])
+      times = length . filter (== "told") <$> written' db
+  bad >> see >> good >> see >> pass db 40 >> bad >> see >> pass db 40 >> good >> see >> pass db 40 >> see
+  one <- times
+  pass db 30 >> see
+  two <- times
+  bad >> see
+  three <- times
+  writeIORef much three
+  pure ((one, two, three) === (1, 2, 3))
+
+-- What it does is done with the writing that it began, or not at all.
+tellsAnAlarmThoughKilled :: Property
+tellsAnAlarmThoughKilled = onDatabase migrations $ \db -> do
+  let over = pure (Just "bad")
+      see tell' = look db [alarm "a" over tell']
+  see (\_ -> wrote "lost" >> refuse "no mail today")
+  see (\_ -> wrote "told")
+  see (\_ -> wrote "told")
+  (=== ["told"]) <$> written' db
+
+countsFailures :: Property
+countsFailures = onDatabase migrations $ \db -> do
+  let see = always db (failsOver charge 2 5) :: IO (Maybe String)
+  fails db 1 >> fails db 2
+  two <- see
+  fails db 3
+  three <- see
+  pass db 360
+  later <- see
+  pure ((two, three, later) === (Nothing, Just "charge: 3 tries failed in 5 minutes", Nothing))
+
+mailsSayIfTheyWent :: Property
+mailsSayIfTheyWent = onDatabase migrations $ \db -> do
+  let write who = always db (mail (Mail {to = who, subject = "s", body = "b"}))
+  write "kept@x.y"
+  drain db [mails Nothing]
+  write "failed@x.y"
+  drain db [trying (Just 1) 1 (mails (Just ("smtp://127.0.0.1:1", "me@x.y")))]
+  write "waiting@x.y"
+  states <- rows db "select m.address, (m.sent_at is not null)::text, (j.id is not null)::text, (j.failed_at is not null)::text from lif_mail m left join lif_jobs j on j.id = m.job order by m.id"
+  body <- (.body) <$> seen db "/work/mails"
+  pure (states === [["=kept@x.y", "=false", "=false", "=false"], ["=failed@x.y", "=false", "=true", "=true"], ["=waiting@x.y", "=false", "=true", "=false"]]
+    .&&. map (`S.isInfixOf` body) ["Kept, not sent", "One mail could not be sent", "Being sent", "refused"] === [True, True, True, True])
+
+-- One that fails says why, once, and does not hold the others.
+plansSayWhatHappened :: Property
+plansSayWhatHappened = onDatabase migrations $ \db -> do
+  now <- getCurrentTime
+  let plans = [planned "bad" (addSeconds 60) (\_ -> refuse "no"), planned "broken" (addSeconds 60) (\_ -> () <$ sql [T "select from nowhere"]), planned "good" (addSeconds 60) (\_ -> wrote "good")]
+  tick db now plans
+  tick db (addSeconds 61 now) plans
+  tick db (addSeconds 62 now) plans
+  w <- written' db
+  said <- rows db "select name, coalesce(left(why, 5), ''), (done_at is not null)::text, (last_at is not null)::text from lif_schedule order by name"
+  body <- (.body) <$> seen db "/work/planned"
+  pure ((w, said) === (["good"], [["=bad", "=no", "=false", "=false"], ["=broken", "=ERROR", "=false", "=false"], ["=good", "=", "=true", "=true"]]) .&&. S.isInfixOf "2 of what is planned are not being done" body)

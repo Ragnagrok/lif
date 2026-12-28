@@ -141,7 +141,7 @@ noMoreAtOnce = onDatabase migrations $ \db -> do
   cancel workers
   m <- readIORef most
   -- fifteen rounds of thirty milliseconds, if the place of one that ends is taken at once
-  pure (counterexample (show (m, diffSeconds t' t)) (ok && m == 4 && diffSeconds t' t < 3))
+  pure (counterexample (show (m, diffSeconds t' t)) (ok && m == 4 && diffSeconds t' t < 1.5))
 
 -- Ten in each second, in two processes: in no second there are more, and the ten first do not wait.
 noMoreInATime :: Property
@@ -291,7 +291,7 @@ passesWhenItStops = onDatabase migrations $ \db -> do
 olderDatabase :: Property
 olderDatabase = onDatabase [] $ \db -> do
   forM_
-    [ "drop table lif_jobs, lif_flows, lif_queues, lif_workers, lif_done, lif_counts, lif_schedule, lif_mail cascade"
+    [ "drop table lif_migrations, lif_jobs, lif_flows, lif_queues, lif_workers, lif_done, lif_counts, lif_schedule, lif_mail cascade"
     , "create table lif_jobs (id bigint generated always as identity primary key, queue text not null, payload text not null, run_at timestamptz not null default now(), tries bigint not null default 0, failed_at timestamptz, why text)"
     , "alter table lif_jobs add column worker bigint"
     , "create index lif_jobs_due on lif_jobs (run_at) where failed_at is null"

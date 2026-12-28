@@ -1,0 +1,39 @@
+-- Pages that a server writes. What comes from outside is a text or the value of an
+-- attribute, and both are escaped: there is no way to put in one that is HTML already.
+module Lif.Html (Html, el, text, many, none, document) where
+
+import Data.Encoding (escapeHtml)
+import qualified Data.String as S
+
+data Html = Text String | El String [(String, String)] [Html] | Many [Html]
+
+-- el "a" [("href", "/")] [text "home"]. An attribute with no value is ("disabled", "").
+el :: String -> [(String, String)] -> [Html] -> Html
+el = El
+
+text :: String -> Html
+text = Text
+
+many :: [Html] -> Html
+many = Many
+
+none :: Html
+none = Many []
+
+-- A whole page: its title, the style and the script, which are of the program and not of what it
+-- shows, with the nonce that lets them run, what more its head has, and its body.
+document :: String -> String -> String -> String -> [Html] -> [Html] -> String
+document nonce title style script more body = S.concat
+  (["<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>", escapeHtml title, "</title><style nonce=\"", escapeHtml nonce, "\">", style, "</style>"]
+    ++ pieces (Many more) (["</head><body>"] ++ pieces (Many body) ["<script nonce=\"", escapeHtml nonce, "\">", script, "</script></body></html>"]))
+
+pieces :: Html -> [String] -> [String]
+pieces h rest = case h of
+  Text t -> escapeHtml t : rest
+  Many hs -> foldr pieces rest hs
+  El name attributes inside
+    | name `elem` ["br", "input", "meta", "link", "rect", "path", "line"] -> "<" : name : foldr attribute (close name : rest) attributes
+    | otherwise -> "<" : name : foldr attribute (">" : foldr pieces ("</" : name : ">" : rest) inside) attributes
+  where
+    attribute (n, v) more = " " : n : (if S.null v then more else "=\"" : escapeHtml v : "\"" : more)
+    close name = if name `elem` ["rect", "path", "line"] then "/>" else ">"

@@ -22,19 +22,25 @@ daily :: Int -> Time -> Time
 daily hour t = if at > t then at else addSeconds 86400 at
   where at = either (const t) (addSeconds (fromIntegral (hour * 3600))) (parse "2006-01-02" (format "2006-01-02" t))
 
+-- Each one that refuses or fails is said once, and is tried again at the next look; the rest go on.
 tick :: DB -> Time -> [Planned] -> IO ()
 tick db now plans = forM_ plans $ \p@(Planned name after does) -> do
-  done <- transaction db $ sql [T "select next_at from lif_schedule where name = ", P ("=" ++ name)] >>= \case
+  done <- try (transaction db (sql [T "select next_at from lif_schedule where name = ", P ("=" ++ name)] >>= \case
     [[t]] | Just at <- get t ->
       if at > now then pure False else do
-        _ <- sql [T "update lif_schedule set next_at = ", P (put (after at)), T " where name = ", P ("=" ++ name)]
+        _ <- sql [T "update lif_schedule set next_at = ", P (put (after at)), T ", last_at = ", P (put at), T ", done_at = now(), why = null where name = ", P ("=" ++ name)]
         does at
         pure True
-    _ -> False <$ sql [T "insert into lif_schedule (name, next_at) values (", P ("=" ++ name), T ", ", P (put (after now)), T ")"]
+    _ -> False <$ sql [T "insert into lif_schedule (name, next_at) values (", P ("=" ++ name), T ", ", P (put (after now)), T ")"]))
   case done of
-    Right True -> tick db now [p]
-    Right False -> pure ()
-    Left why -> logError "what was planned was refused" ["name" .= name, "why" .= why]
+    Right (Right True) -> tick db now [p]
+    Right (Right False) -> pure ()
+    Right (Left why) -> wrong name "refused" why
+    Left why -> wrong name "failed" why
+  where
+    wrong name how why = do
+      new <- always db (sql [T "update lif_schedule set why = ", P ("=" ++ why), T " where why is distinct from ", P ("=" ++ why), T "::text and name = ", P ("=" ++ name), T " returning 1"])
+      unless (null new) (logError ("what was planned " ++ how) ["name" .= name, "why" .= why])
 
 keep :: DB -> [Planned] -> IO ()
 keep db plans = forever $ do

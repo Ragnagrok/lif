@@ -10,7 +10,7 @@ module Lif.Queue
   , Handler, doing, telling, trying, atOnce, paced, work, drain
   , pauseQueue, resumeQueue, failedJobs, retryJob, retryFailed, forgetJob, forgetFailed, cancelJob
     -- for the rest of Lif
-  , Queue (..), Handler (..), handling, Job (..), End (..), crossOut, bell, drainDying, death, isAlive
+  , Queue (..), Handler (..), handling, Job (..), End (..), crossOut, written, bell, drainDying, death, isAlive
   ) where
 
 import Control.Concurrent
@@ -96,8 +96,9 @@ data Handler = Handler
 -- other process that takes it has. alive is where a test may kill who does it.
 data Job = Job {db :: DB, number :: Int, payload :: String, try :: Int, alive :: IO ()}
 
--- It was crossed out, or it goes on being there: a flow that waits, or one that another crossed out.
-data End = Over | Stays
+-- It was crossed out; it goes on being there, as a flow that waits, or was of another; or it could not go on, and was
+-- put back already.
+data End = Over | Stays | Back
 
 handling :: Queue a -> (Job -> IO (Either String End)) -> Handler
 handling q does = Handler {queue = q.name, most = Just 8, longest = 3600, several = Nothing, pace = Nothing, does}
@@ -255,6 +256,7 @@ performing alive db tally handlers j = do
   case either Left (fromMaybe (Left "it took more than five minutes")) result of
     Right Over -> count Finished
     Right Stays -> pure ()
+    Right Back -> count Again
     Left why | S.isInfixOf death why -> quietly db [T "update lif_jobs set worker = null where id = ", P (put j.number)]
              | Left _ <- stopped -> pure ()
              | otherwise -> do
@@ -262,7 +264,7 @@ performing alive db tally handlers j = do
                if ended then logError "a job failed" about else logWarn "a job will be tried again" about
                insisting (quietly db (putBack j why (if ended then Nothing else Just (min h.longest (2 ^ min 20 (j.try - 1))))))
                count (if ended then Failed else Again)
-  when (not (isNothing h.several)) (quietly db [T ("select " ++ told ""), P ("=" ++ j.queue), T ")"])
+  when (not (isNothing h.several)) (quietly db [T ("select " ++ told "q" ++ " from (values ("), P ("=" ++ j.queue), T "::text)) v(q)"])
   where
     -- while it is not written, the job is of this work, and nobody else takes it
     insisting write = Exception.try write >>= either (\why -> logError "the worker" ["why" .= why] >> threadDelay 1000000 >> insisting write) pure

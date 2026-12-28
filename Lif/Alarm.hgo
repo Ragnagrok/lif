@@ -1,0 +1,90 @@
+-- What is too much, and what to do then, told once when it begins and once when it ends. It goes beside work:
+--
+--   alarms db
+--     [ alarm "charges are late" (waitsOver charge 60) tellUs
+--     , alarm "mails fail" (failsOver mail 20 5) tellUs ]
+--
+--   tellUs = \case
+--     Began what -> mail (Mail {to = "ana@example.com", subject = what, body = ""})
+--     Ended since -> ...
+--
+-- Every server may have them, and one of them tells it.
+module Lif.Alarm (Alarm, alarm, waitsOver, failsOver, News (..), alarms, look) where
+
+import Control.Concurrent (threadDelay)
+import Control.Exception (try)
+import Control.Monad
+import Data.Json ((.=))
+import Data.Time (Time)
+import Lif.Queue
+import Lif.Sql hiding ((.=))
+import System.Log (logError, logInfo)
+
+-- What there is too much of, in words, or since when there was.
+data News = Began String | Ended Time
+  deriving (Eq, Show)
+
+data Alarm = Alarm String (Tx String (Maybe String)) (News -> Tx String ())
+
+-- Its name, what looks whether there is too much and says it, which may be any transaction, and what is done
+-- in the one that writes that it began or ended.
+alarm :: String -> Tx String (Maybe String) -> (News -> Tx String ()) -> Alarm
+alarm = Alarm
+
+-- A job of the queue that is due has waited for more than so many seconds.
+waitsOver :: Queue a -> Int -> Tx e (Maybe String)
+waitsOver q seconds = sql [T "select floor(extract(epoch from now() - run_at))::bigint from lif_jobs where queue = ", P ("=" ++ q.name), T " and failed_at is null and worker is null and run_at < now() - make_interval(secs => ", P (put seconds), T "::int) order by run_at limit 1"] >>= pure . \case
+  [[n]] | Just waited <- get n -> Just (q.name ++ ": a job has waited for " ++ show (waited :: Int) ++ " seconds")
+  _ -> Nothing
+
+-- Its jobs failed more than so many times in so many minutes, each try counted.
+failsOver :: Queue a -> Int -> Int -> Tx e (Maybe String)
+failsOver q times minutes = sql [T "select coalesce(sum(failed + again), 0)::bigint from lif_counts where queue = ", P ("=" ++ q.name), T " and minute > now() - make_interval(mins => ", P (put minutes), T "::int)"] >>= pure . \case
+  [[n]] | Just failed <- get n, failed > times -> Just (q.name ++ ": " ++ show failed ++ " tries failed in " ++ show minutes ++ " minutes")
+  _ -> Nothing
+
+data Next = Same | Seen | Calms | Begins String | Ends Time
+
+-- One that began ends when there was not too much for a whole minute, so that one that comes and goes is told once.
+next :: String -> Tx String (Maybe String) -> Tx String Next
+next name over = do
+  rows <- sql [T "select since, calm is not null, coalesce(calm < now() - interval '1 minute', false) from lif_alarms where since is not null and name = ", P ("=" ++ name)]
+  what <- over
+  pure $ case (rows, what) of
+    ([[_, _, _]], Just _) -> Seen
+    ([[since, _, "=t"]], Nothing) | Just t <- get since -> Ends t
+    ([[_, "=f", _]], Nothing) -> Calms
+    ([_], Nothing) -> Same
+    (_, Just w) -> Begins w
+    _ -> Same
+
+-- Looks at each once.
+look :: DB -> [Alarm] -> IO ()
+look db all' = forM_ all' $ \(Alarm name over tell) -> do
+  let is = P ("=" ++ name)
+      act = \case
+        Same -> pure Same
+        Seen -> Seen <$ sql [T "update lif_alarms set seen = now(), calm = null where name = ", is]
+        Calms -> Calms <$ sql [T "update lif_alarms set seen = now(), calm = now() where name = ", is]
+        Begins what -> do
+          _ <- sql [T "insert into lif_alarms (name, since, seen, why) values (", is, T ", now(), now(), ", P ("=" ++ what), T ") on conflict (name) do update set since = now(), seen = now(), calm = null, why = excluded.why"]
+          Begins what <$ tell (Began what)
+        Ends since -> do
+          _ <- sql [T "update lif_alarms set since = null, calm = null where name = ", is]
+          Ends since <$ tell (Ended since)
+  -- what is read is of queues that everybody writes in, so it is read loosely, and again only if there is something to tell
+  done <- try (loosely db (next name over) >>= \case
+    Right (Begins _) -> transaction db (next name over >>= act)
+    Right (Ends _) -> transaction db (next name over >>= act)
+    Right n -> loosely db (act n)
+    Left why -> pure (Left why))
+  case done of
+    Right (Right (Begins what)) -> logError "an alarm began" ["alarm" .= name, "why" .= what]
+    Right (Right (Ends _)) -> logInfo "an alarm ended" ["alarm" .= name]
+    Right (Right _) -> pure ()
+    Right (Left why) -> logError "an alarm could not be told" ["alarm" .= name, "why" .= why]
+    Left why -> logError "an alarm could not be told" ["alarm" .= name, "why" .= why]
+
+-- For ever, each five seconds.
+alarms :: DB -> [Alarm] -> IO ()
+alarms db all' = forever (look db all' >> threadDelay 5000000)

@@ -5,11 +5,13 @@ import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (race_)
 import Control.Exception (try)
 import Data.Json ((.=))
+import Data.Maybe (isNothing)
 import qualified Data.String as S
 import Lif.Migration (migrate)
 import Lif.Sql hiding ((.=))
+import Lif.Watch (watch)
 import Migrations
-import Network.HTTP.Server (serve)
+import Network.HTTP.Server (Request, header, remoteAddress, serve)
 import System.Environment (lookupEnv)
 import System.Exit (die)
 import System.Log (logWarn)
@@ -28,7 +30,11 @@ main = do
   db <- connect (url ++ (if S.elem '?' url then "&" else "?") ++ "pool_min_conns=12")
   prepare db 20
   -- when the server is asked to stop, the work stops with it: its jobs go to who comes next
-  race_ (working db seconds (Services {payments, mail})) (serve ("127.0.0.1:" ++ port) (api db seconds))
+  race_ (working db seconds (Services {payments, mail})) (serve ("127.0.0.1:" ++ port) (watch db "/work" fromThisMachine ++ api db seconds))
+
+-- Who may see and command the work. An application with people asks here for who is signed in.
+fromThisMachine :: Request -> IO Bool
+fromThisMachine r = pure (maybe False (S.isPrefixOf "127.0.0.1:") (remoteAddress r) && isNothing (header "X-Forwarded-For" r))
 
 -- The tables, tried so many times: the database may be starting too, or have no
 -- room for one more until it sees that those before are gone.
