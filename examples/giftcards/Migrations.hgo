@@ -460,6 +460,13 @@ migrations =
         boolean "matched"
         timestamp "at"
       index "document_checks" ["code_id"]
+  , migration "2026_12_29_merchants_products" $ do
+      add "merchants" $ do
+        column "province" "text" " default ''"
+        column "postal" "text" " default ''"
+        column "capitals" "boolean" " default false" -- its name is written so, and not by haste
+        column "alone" "boolean" " default false" -- nobody else is to come into its team
+      add "members" (nullable (timestamp "used_at")) -- when they were last in it
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

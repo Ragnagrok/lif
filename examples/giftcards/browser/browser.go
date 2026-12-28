@@ -81,24 +81,6 @@ func Whereabouts() (string, error) {
 	return e.at, e.err
 }
 
-// Square takes the middle of an image, as wide as it is high, of size pixels at most. Both
-// are URLs that have the image whole.
-func Square(url string, size int) (string, error) {
-	image := window.Get("Image").New()
-	image.Set("src", url)
-	if _, err := await(image.Call("decode")); err != nil {
-		return "", errors.New("Esa imagen no se puede abrir")
-	}
-	w, h := image.Get("naturalWidth").Int(), image.Get("naturalHeight").Int()
-	side := min(w, h)
-	to := min(side, size)
-	canvas := window.Get("document").Call("createElement", "canvas")
-	canvas.Set("width", to)
-	canvas.Set("height", to)
-	canvas.Call("getContext", "2d").Call("drawImage", image, (w-side)/2, (h-side)/2, side, side, 0, 0, to, to)
-	return canvas.Call("toDataURL", "image/png").String(), nil
-}
-
 func await(promise js.Value) (js.Value, error) {
 	type end struct {
 		value js.Value

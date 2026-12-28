@@ -59,12 +59,12 @@ fill s taxId description = profile s >>= \p -> saveProfile set s p {legalName = 
 -- Nobody is approved without the person who asked for something seeing it.
 aPersonDecides :: Property
 aPersonDecides = onDatabase migrations $ \db -> do
-  s <- complete db "Una" "217654320019"
+  s <- complete db "Una" "217654330015"
   first <- (.client.status) <$> file db s
   _ <- always db (() <$ update merchants (\m -> [m.status .= tag Reviewing]) (\m -> m.id .== val s.merchant))
   asked <- staffDoes db s (AskChanges "Una foto del local")
   before <- file db s
-  does db (fill s "217654320019" "Libros y juegos")
+  does db (fill s "217654330015" "Libros y juegos")
   after <- file db s
   ok <- staffDoes db s Approve
   end <- file db s

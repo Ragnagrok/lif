@@ -426,3 +426,16 @@ progress { width: 100%; height: .75rem; accent-color: var(--stamp); }
 .ask > div { display: grid; gap: 1rem; max-width: 26rem; padding: 1.5rem; background: var(--sheet); border-radius: 12px; }
 .summary li { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; } .summary .hint { display: block; } .summary .done strong { color: var(--ink); font-weight: 600; }
 @media (min-width: 52.01rem) { .goods .rack :is(th, td):nth-child(n+2) { padding-inline: .625rem; } .goods .rack td { overflow-wrap: anywhere; } .goods .rack th:nth-child(1) { width: 10.5rem; } .goods .rack th:nth-child(n+3) { width: 6rem; } .goods .rack th:nth-child(6) { width: 9rem; } .goods .rack th:nth-child(7) { width: 9.5rem; } }
+.steps.numbered { counter-reset: step; } .steps.numbered li { counter-increment: step; align-items: start; }
+.steps.numbered li::before { content: counter(step); flex: none; width: 1.75rem; font-weight: 800; font-stretch: 72%; font-size: 1.5rem; line-height: 1.1; color: var(--muted); }
+.steps.numbered li > div:first-child { flex: 1; display: grid; gap: .625rem; } .steps.numbered .now strong { font-size: 1.125rem; } .steps.numbered .now::before { color: var(--stamp); }
+.steps.numbered .row { justify-content: end; }
+.stages li.done { border-color: var(--green); } .stages li.done::after { content: " ✓"; color: var(--green); font-weight: 700; }
+.frame.square { aspect-ratio: 1; max-width: 20rem; } .logo.frame { height: 5rem; }
+.lands ul { display: flex; flex-wrap: wrap; gap: .375rem 1.25rem; } .lands li { display: flex; align-items: center; gap: .375rem; }
+.accept { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: baseline; }
+.helps { margin-top: auto; } .helps + .me { margin-top: 0; }
+.shops { width: 100%; display: grid; gap: .625rem; } .shops button { width: 100%; text-align: left; padding: 1rem 1.25rem; }
+.topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: .5rem 1.5rem; } .topics a { display: block; padding: .5rem 0; }
+.alone.wide { max-width: 46rem; padding-top: 4rem; }
+.inviting .code { overflow-wrap: anywhere; }

@@ -1,0 +1,35 @@
+-- The code that was sent to a mail: it is written, sent again, or sent to another mail.
+module Confirm (Msg, start, update, code) where
+
+import Api
+import Control.Concurrent (threadDelay)
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Http (Server)
+
+data Msg = Wrote String String | Confirm | Confirmed (Loading Done) | Send String | Sent' (Loading Done) | Waited
+
+-- Another one can be asked for when there was time for the first to come.
+start :: [Cmd Msg]
+start = [perform (Waited <$ threadDelay 15000000)]
+
+-- And whether the mail is confirmed now.
+update :: Server -> Msg -> Form -> (Form, [Cmd Msg], News, Bool)
+update server msg f = case msg of
+  Wrote k v -> (wrote k v f, [], Quiet, False)
+  Waited -> (wrote "waited" "1" f, [], Quiet, False)
+  Confirm -> (sent f, [ask server portal.confirmMail (f # "code") Confirmed], Quiet, False)
+  Send address' -> (sent f, [ask server portal.sendMailCode address' Sent'], Quiet, False)
+  Confirmed r -> case answered r f of
+    Right () -> (blank, [], Quiet, True)
+    Left f' -> (f', toWrong f', Quiet, False)
+  Sent' r -> case answered r f of
+    Right () -> (blank, start, Anew "Te mandamos otro código", False)
+    Left f' -> (f', toWrong f', Quiet, False)
+
+code :: String -> String -> Form -> [Html Msg]
+code email what f =
+  [ p [] [text ("Te mandamos un código de 6 números a " ++ email ++ ". Si no te llegó, revisá la carpeta de spam.")]
+  , form [onSubmit Confirm, novalidate True] [typed Wrote f "code" "Código" "" [attribute "inputmode" "numeric", attribute "autocomplete" "one-time-code", class_ "code"], ending f what [act (Send "") "Reenviar código" | on' f "waited"]]
+  , details [] [summary [] [text "¿Email equivocado? Cambiá tu dirección"], form [onSubmit (Send (f # "email")), novalidate True] [typed Wrote f "email" "Tu email" "" [type_ "email"], button [type_ "submit"] [text "Cambiarlo y mandar el código"]]] ]

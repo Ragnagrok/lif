@@ -8,19 +8,20 @@ import Data.List (intersect)
 import qualified Data.String as S
 import Data.Time (Time)
 import Lif.Money
+import World
 
 data Role = Admin | Manager | Counter | Accounting | Viewer
   deriving (Eq, Ord, Show, Read, Enum, Bounded, ToJson, FromJson)
 
 data May
-  = Redeem | Export | EditProducts | LoadCodes | Publish | EditBranches | EditMerchant | ChooseKinds
+  = Redeem | Export | EditProducts | LoadCodes | Publish | EditBranches | EditProfile | EditMerchant | ChooseKinds
   | SeeNumbers | SeePayouts | HandlePayouts | SeeBank | EditBank | HandleTeam | HandleKeys | SeeCatalog | SeeHistory | HandleShop | SetCoupons
   deriving (Eq, Ord, Show, Read, Enum, Bounded)
 
 can :: Role -> May -> Bool
 can role what = case role of
   Admin -> True
-  Manager -> what `elem` [Redeem, Export, EditProducts, LoadCodes, Publish, EditBranches, SeeNumbers, SeeBank, SeeCatalog, SeeHistory, SetCoupons]
+  Manager -> what `elem` [Redeem, Export, EditProducts, LoadCodes, Publish, EditBranches, EditProfile, SeeNumbers, SeeBank, SeeCatalog, SeeHistory, SetCoupons]
   Counter -> what `elem` [Redeem, Export]
   Accounting -> what `elem` [Export, SeeNumbers, SeePayouts, HandlePayouts, SeeBank, EditBank, SeeCatalog, SeeHistory]
   Viewer -> what `elem` [Export, SeeNumbers, SeeBank, SeeCatalog, SeeHistory]
@@ -96,6 +97,10 @@ moneyOf t = case S.breakOn "," (S.filter (\c -> not (S.elem c "$ ")) t) of
       [n] -> Just n
       n : ns | S.length n <= 3, all ((== 3) . S.length) ns -> Just (S.concat (n : ns))
       _ -> Nothing
+
+-- As it is looked for: without accents nor capitals.
+plain' :: String -> String
+plain' = S.map (\c -> fromMaybe c (lookup c (zip (unpack "áéíóúüñãõâêôç") (unpack "aeiouunaoaeoc")))) . S.toLower
 
 capital :: String -> String
 capital s = S.toUpper (S.take 1 s) ++ S.drop 1 s
@@ -267,25 +272,38 @@ data BankStatus = ToVerify | BankVerified | BankRejected | BankReplaced | Withdr
 
 data Country = Country {code, name, currency, zone, tax :: String}
 
+-- Those of Latin America come first, each paid in its own; the others are paid in dollars,
+-- but for Spain.
 countries :: [Country]
-countries =
+countries = latin ++ abroad
+
+latin, abroad :: [Country]
+latin =
   [ Country "AR" "Argentina" "ARS" "America/Argentina/Buenos_Aires" "CUIT"
   , Country "BO" "Bolivia" "BOB" "America/La_Paz" "NIT"
   , Country "BR" "Brasil" "BRL" "America/Sao_Paulo" "CNPJ"
   , Country "CL" "Chile" "CLP" "America/Santiago" "RUT"
   , Country "CO" "Colombia" "COP" "America/Bogota" "NIT"
   , Country "CR" "Costa Rica" "CRC" "America/Costa_Rica" "Cédula jurídica"
+  , Country "CU" "Cuba" "CUP" "America/Havana" "NIT"
+  , Country "DO" "República Dominicana" "DOP" "America/Santo_Domingo" "RNC"
   , Country "EC" "Ecuador" "USD" "America/Guayaquil" "RUC"
   , Country "GT" "Guatemala" "GTQ" "America/Guatemala" "NIT"
+  , Country "HN" "Honduras" "HNL" "America/Tegucigalpa" "RTN"
   , Country "MX" "México" "MXN" "America/Mexico_City" "RFC o CURP"
+  , Country "NI" "Nicaragua" "NIO" "America/Managua" "RUC"
   , Country "PA" "Panamá" "USD" "America/Panama" "RUC"
   , Country "PE" "Perú" "PEN" "America/Lima" "RUC"
   , Country "PY" "Paraguay" "PYG" "America/Asuncion" "RUC"
+  , Country "SV" "El Salvador" "USD" "America/El_Salvador" "NIT"
   , Country "UY" "Uruguay" "UYU" "America/Montevideo" "RUT"
-  , Country "ES" "España" "EUR" "Europe/Madrid" "NIF"
+  , Country "VE" "Venezuela" "VES" "America/Caracas" "RIF"
+  ]
+abroad =
+  [ Country "ES" "España" "EUR" "Europe/Madrid" "CIF / NIF"
   , Country "US" "Estados Unidos" "USD" "America/New_York" "EIN"
   , Country "FR" "Francia" "USD" "Europe/Paris" "SIREN"
-  ]
+  ] ++ [Country l.code l.name "USD" l.zone "Número de registro de la empresa" | l <- lands]
 
 -- What the people of a merchant are called for.
 contactRoles :: [String]
@@ -305,7 +323,7 @@ landsText :: Maybe [String] -> String
 landsText = maybe "Todos los países" (S.intercalate ", " . map (\c -> maybe c (.name) (country c)))
 
 currencies :: [String]
-currencies = ["ARS", "USD", "EUR", "BOB", "BRL", "CLP", "COP", "CRC", "GTQ", "MXN", "PEN", "PYG", "UYU"]
+currencies = ["ARS", "USD", "EUR", "BOB", "BRL", "CLP", "COP", "CRC", "CUP", "DOP", "GTQ", "HNL", "MXN", "NIO", "PEN", "PYG", "UYU", "VES"]
 
 -- What an account in a bank of that country is paid in.
 bankCurrency :: String -> String
@@ -313,17 +331,58 @@ bankCurrency c = case country c of
   Just x | c `elem` ["AR", "MX", "UY", "CO", "PE", "US"] -> x.currency
   _ -> "USD"
 
+-- How both are kept: SA is S.A., and a CUIT has its dashes.
+legalForm :: String -> String
+legalForm s = unwords (map form (words (S.toUpper s)))
+  where form w = fromMaybe w (lookup (S.replace "." "" w) [("SA", "S.A."), ("SRL", "S.R.L."), ("SAS", "S.A.S."), ("SH", "S.H.")])
+
+taxForm :: String -> String -> String
+taxForm land t = case (land, S.length ds) of
+  ("AR", 11) -> S.take 2 ds ++ "-" ++ S.take 8 (S.drop 2 ds) ++ "-" ++ S.drop 10 ds
+  ("BR", 14) -> S.take 2 ds ++ "." ++ S.take 3 (S.drop 2 ds) ++ "." ++ S.take 3 (S.drop 5 ds) ++ "/" ++ S.take 4 (S.drop 8 ds) ++ "-" ++ S.drop 12 ds
+  ("CL", _) | S.length bare > 7 -> S.dropEnd 1 bare ++ "-" ++ S.takeEnd 1 bare
+  ("US", 9) -> S.take 2 ds ++ "-" ++ S.drop 2 ds
+  _ -> bare
+  where
+    bare = S.filter (\c -> not (S.elem c " .-/")) (S.toUpper t)
+    ds = S.filter (`S.elem` "0123456789") t
+
 -- What is wrong with a document's number, as each country checks it.
 wrongTax :: String -> String -> Maybe String
 wrongTax c number = case c of
   "AR" | not (cuit ds) -> Just "El CUIT no es válido: revisá los números"
   "UY" | length ds /= 12 -> Just "El RUT tiene 12 números"
+       | not (eleven [4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] (\r -> if r == 11 then 0 else r)) -> Just "El RUT no es válido: revisá los números"
+  "CL" | length ds < 7 || not chilean -> Just "El RUT no es válido: revisá los números y lo que va después del guion"
+  "BR" | length ds /= 14 -> Just "El CNPJ tiene 14 números"
+       | not (brazilian 12 && brazilian 13) -> Just "El CNPJ no es válido: revisá los números"
+  "PE" | length ds /= 11 -> Just "El RUC tiene 11 números"
+       | not (eleven [5, 4, 3, 2, 7, 6, 5, 4, 3, 2] (`mod` 10)) -> Just "El RUC no es válido: revisá los números"
+  "EC" | length ds /= 13 -> Just "El RUC tiene 13 números"
   "MX" | S.length alnum `notElem` [12, 13, 18] -> Just "Un RFC tiene 12 o 13 caracteres, y una CURP 18"
+       | not (mexican alnum) -> Just "No parece un RFC ni una CURP: revisá las letras y los números"
+  "US" | length ds /= 9 -> Just "El EIN tiene 9 números"
   _ | S.length alnum < 5 -> Just "Falta el número"
   _ -> Nothing
   where
-    alnum = S.filter (\x -> x `S.elem` "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ0123456789") (S.toUpper number)
+    alnum = S.filter (\x -> x `S.elem` "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ&0123456789") (S.toUpper number)
     ds = digitsOf number
+    -- the last number says that the others are right
+    eleven weights check = last ds == Just (check (11 - mod (sum (zipWith (*) weights ds)) 11))
+    chilean = S.takeEnd 1 alnum == (case 11 - mod (sum (zipWith (*) (concat (replicate 3 [2, 3, 4, 5, 6, 7])) (reverse body))) 11 of { 11 -> "0"; 10 -> "K"; n -> show n })
+      where body = digitsOf (S.dropEnd 1 alnum)
+    brazilian n = drop n (take (n + 1) ds) == [if r < 2 then 0 else 11 - r]
+      where r = mod (sum (zipWith (*) (drop (13 - n) [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]) (take n ds))) 11
+
+-- An RFC, with the day of birth or of its foundation after three letters or four, or a CURP.
+mexican :: String -> Bool
+mexican t = letters (S.length t - (if S.length t == 18 then 14 else 9)) && length (digitsOf day) == 6
+  where
+    letters n = S.all (\c -> S.elem c "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ&") (S.take n t)
+    day = S.take 6 (S.drop (if S.length t == 12 then 3 else 4) t)
+
+curp :: String -> String -> Bool
+curp land t = land == "MX" && S.length (S.filter (\c -> not (S.elem c " -")) t) == 18
 
 digitsOf :: String -> [Int]
 digitsOf s = [d | c <- unpack s, Just d <- [read (pack [c])]]

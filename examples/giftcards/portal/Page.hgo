@@ -7,6 +7,7 @@ import Api
 import Books
 import Browser (forget, holding)
 import Bulk
+import qualified Confirm
 import Control.Concurrent (threadDelay)
 import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust, isNothing)
@@ -22,11 +23,13 @@ import Metrics
 import Office
 import Paid
 import Platform
+import qualified Profile
 import Publishing
 import Redeemed
 import Selling
 import Sheets
 import Till
+import qualified Topics
 import Vef
 import qualified Vef.Event as Event
 import Vef.Html hiding (start)
@@ -34,13 +37,14 @@ import Vef.Http (Error (..), Server (..), askTo, postJson)
 import Vef.Url
 
 data Screen
-  = Blank | Nowhere | Help'
-  | Entering' Entering.Model | Confirming Form
+  = Blank | Nowhere
+  | Entering' Entering.Model | Confirming Form | Choosing
+  | Help' [String] | Messages | Profile' Profile.Model
   | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Creating' Creating.Model | Sheets' Sheets.Model | Publishing' Publishing.Model
   | Books' Books.Model | Metrics' Metrics.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
   deriving (ToJson, FromJson)
 
-data Model = Model {url :: Url', who :: Loading (Maybe Me), screen' :: Screen, toast :: String, told :: Int, menu :: Bool, held :: Bool, leaving :: Maybe Url'}
+data Model = Model {url :: Url', who :: Loading (Maybe Me), screen' :: Screen, toast :: String, told :: Int, menu :: Bool, held :: Bool, leaving :: Maybe Url', approving :: Maybe Int} -- approving is a merchant that was in review when it was last seen
   deriving (ToJson, FromJson)
 
 -- An address, as it travels in the model.
@@ -52,12 +56,8 @@ data Msg
   | Pressed String
   | Who (Either Error Me)
   | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InCreating Creating.Msg | InSheets Sheets.Msg | InPublishing Publishing.Msg
-  | InBooks Books.Msg | InMetrics Metrics.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InPlatform Platform.Msg | InMarket Market.Msg
-  | Wrote String String
-  | Confirm'
-  | SendCode String
-  | Confirmed (Loading Done)
-  | CodeSent (Loading Done)
+  | InBooks Books.Msg | InMetrics Metrics.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InProfile Profile.Msg | InPlatform Platform.Msg | InMarket Market.Msg
+  | InConfirm Confirm.Msg
   | Menu Bool
   | Silence Int
   | Leave
@@ -74,8 +74,9 @@ program server = Pages {start = begin server, update = step server, subscription
 begin :: Server -> Url -> (Model, [Cmd Msg])
 begin server url = case url.path of
   "canal" : _ -> open server url m
+  ["terminos"] -> open server url m
   _ -> (m, [whoAsk server])
-  where m = Model {url = address url, who = Waiting, screen' = Blank, toast = "", told = 0, menu = False, held = False, leaving = Nothing}
+  where m = Model {url = address url, who = Waiting, screen' = Blank, toast = "", told = 0, menu = False, held = False, leaving = Nothing, approving = Nothing}
 
 -- What a screen waits for.
 listening :: Model -> [Sub Msg]
@@ -98,9 +99,11 @@ outside url = take 1 url.path `elem` [["entrar"], ["crear-cuenta"], ["invitacion
 open :: Server -> Url -> Model -> (Model, [Cmd Msg])
 open server url m0 = case url.path of
   "canal" : _ -> put Market' InMarket (Market.start server url)
+  ["terminos"] -> (m {screen' = Help' url.path}, [])
   _ | outside url -> put Entering' InEntering (Entering.start server url)
   _ -> case m.who of
-    Got (Just me) | not me.confirmed, not me.staff -> (m {screen' = Confirming blank}, [focus "code"])
+    Got (Just me) | url.path == ["confirmar"] -> if me.confirmed then (m, [goToInstead (at ["perfil", "pasos"] |> withParam "bienvenida" "1")]) else (m {screen' = Confirming blank}, focus "code" : map (fmap InConfirm) Confirm.start)
+                  | url.path == ["elegir"] -> if length me.others > 1 then (m {screen' = Choosing}, []) else (m, [goToInstead (at [])])
                   | "plataforma" : _ <- url.path, me.staff -> put Platform' InPlatform (Platform.start server url)
                   | Just seat <- me.merchant -> inside (Env {server, person = me, seat})
                   | me.staff -> (m, [goToInstead (at ["plataforma"])])
@@ -114,9 +117,11 @@ open server url m0 = case url.path of
     inside env = case url.path of
       [] | env.seat.role == Counter -> put Till' InTill (Till.begin env True "")
          | otherwise -> put Home' InHome (Home.start env)
+      ["ayuda", "mensajes"] -> (m {screen' = Messages}, [])
+      "ayuda" : rest -> (m {screen' = Help' rest}, [])
+      "perfil" : rest | may env SeeCatalog, rest == [] || may env EditProfile -> put Profile' InProfile (Profile.start env url)
       ["canjear"] | may env Redeem -> put Till' InTill (Till.start env url)
       ["canjear", "varios"] | may env Redeem -> put Bulk' InBulk (Bulk.start env)
-      ["ayuda"] -> (m {screen' = Help'}, [])
       "canjes" : _ -> put Redeemed' InRedeemed (Redeemed.start env url)
       "catalogo" : rest | may env EditProducts, take 1 rest == ["nuevo"] || take 1 (drop 1 rest) == ["alta"] -> put Creating' InCreating (Creating.start env url)
       "catalogo" : _ | may env SeeCatalog -> put Selling' InSelling (Selling.start env url)
@@ -142,6 +147,7 @@ loses m = case m.screen' of
   Creating' s -> Creating.unsaved s
   Publishing' s -> Publishing.unsaved s /= []
   Bulk' s -> Bulk.halfway s
+  Profile' s -> Profile.unsaved s
   _ -> False
 
 step' :: Server -> Msg -> Model -> (Model, [Cmd Msg])
@@ -155,13 +161,18 @@ step' server msg m = case msg of
   Pressed "/" | Got (Just me) <- m.who, Just seat <- me.merchant, can seat.role Redeem -> case m.screen' of
     Till' _ -> (m, [focus "code"])
     _ -> (m, [goTo (at ["canjear"])])
-  Who (Right me) -> let m' = m {who = Got (Just me)} in case m.screen' of
-    s | settled s -> (m', [])
-    _ -> open server here m'
+  Who (Right me) ->
+    let approving = case me.merchant of { Just s | s.status == Reviewing -> Just s.id; _ -> Nothing }
+        m' = m {who = Got (Just me), approving}
+        (m'', cs) = if settled m.screen' then (m', []) else open server here m'
+     in case me.merchant of
+          Just s | s.status == Approved, m.approving == Just s.id -> say "Tu cuenta está aprobada" m'' cs
+          _ -> (m'', cs)
   Who (Left (BadStatus 401 _)) -> open server here m {who = Got Nothing}
   Who (Left e) -> (m {who = case loaded (Left e) of { Lost why -> Lost why; _ -> Waiting }}, [])
-  InEntering x | Entering' s <- m.screen' -> let (s', cs, isIn) = Entering.update x s in
-    if isIn then (m {screen' = Blank, who = Waiting}, [goToInstead (at []), whoAsk server]) else (m {screen' = Entering' s'}, map (fmap InEntering) cs)
+  InEntering x | Entering' s <- m.screen' -> case Entering.update server x s of
+    (_, _, Just to) -> (m {screen' = Blank, who = Waiting}, [goToInstead to, whoAsk server])
+    (s', cs, Nothing) -> (m {screen' = Entering' s'}, map (fmap InEntering) cs)
   InMarket x | Market' s <- m.screen' -> news Market' InMarket (Market.update server x s)
   InPlatform x | Platform' s <- m.screen' -> news Platform' InPlatform (Platform.update server x s)
   InHome x | Home' s <- m.screen' -> withEnv (\env -> news Home' InHome (Home.update env x s))
@@ -177,15 +188,10 @@ step' server msg m = case msg of
   InPaid x | Paid' s <- m.screen' -> withEnv (\env -> news Paid' InPaid (Paid.update env x s))
   InAccounts x | Accounts' s <- m.screen' -> withEnv (\env -> news Accounts' InAccounts (Accounts.update env x s))
   InOffice x | Office' s <- m.screen' -> withEnv (\env -> news Office' InOffice (Office.update env x s))
-  Wrote k v | Confirming f <- m.screen' -> (m {screen' = Confirming (wrote k v f)}, [])
-  Confirm' | Confirming f <- m.screen' -> (m {screen' = Confirming (sent f)}, [ask server portal.confirmMail (f # "code") Confirmed])
-  SendCode address' | Confirming _ <- m.screen' -> (m, [ask server portal.sendMailCode address' CodeSent])
-  Confirmed r | Confirming f <- m.screen' -> case answered r f of
-    Right () -> (m {screen' = Blank, who = Waiting}, [whoAsk server])
-    Left f' -> (m {screen' = Confirming f'}, toWrong f')
-  CodeSent r | Confirming f <- m.screen' -> case answered r f of
-    Right () -> say "Te mandamos otro código" (m {screen' = Confirming blank}) [whoAsk server]
-    Left f' -> (m {screen' = Confirming f'}, toWrong f')
+  InProfile x | Profile' s <- m.screen' -> withEnv (\env -> news Profile' InProfile (Profile.update env x s))
+  InConfirm x | Confirming f <- m.screen' -> case Confirm.update server x f of
+    (_, _, _, True) -> (m {screen' = Blank, who = Waiting}, [whoAsk server])
+    (f', cs, what, _) -> news Confirming InConfirm (f', cs, what)
   Menu b -> (m {menu = b}, [])
   Silence n | n == m.told -> (m {toast = ""}, [])
   Leave -> (m, [perform_ forget, perform (Left' <$> postJson "/salir" ())])
@@ -218,14 +224,14 @@ titleOf :: Model -> String
 titleOf m = (case (fromAddress m.url).path of
   [] -> ""
   x : _ -> maybe "" (++ " · ") (lookup x titles)) ++ brand
-  where titles = [("canjear", "Canjear"), ("ayuda", "Ayuda"), ("canjes", "Canjes"), ("catalogo", "Catálogo"), ("publicaciones", "Publicaciones"), ("ventas", "Ventas"), ("metricas", "Métricas"), ("exportaciones", "Exportaciones"), ("liquidaciones", "Liquidaciones"), ("perfil", "Perfil"), ("banco", "Datos bancarios"), ("sucursales", "Sucursales"), ("equipo", "Equipo"), ("historial", "Historial"), ("configuracion", "Configuración"), ("desarrolladores", "Desarrolladores"), ("integraciones", "Integraciones"), ("plataforma", "Plataforma"), ("canal", "Beneficios"), ("entrar", "Entrar"), ("crear-cuenta", "Crear cuenta")]
+  where titles = [("confirmar", "Confirmá tu email"), ("elegir", "Elegí el comercio"), ("ayuda", "Ayuda"), ("terminos", "Términos y Condiciones"), ("canjear", "Canjear"), ("canjes", "Canjes"), ("catalogo", "Catálogo"), ("publicaciones", "Publicaciones"), ("ventas", "Ventas"), ("metricas", "Métricas"), ("exportaciones", "Exportaciones"), ("liquidaciones", "Liquidaciones"), ("perfil", "Perfil"), ("banco", "Datos bancarios"), ("sucursales", "Sucursales"), ("equipo", "Equipo"), ("historial", "Historial"), ("configuracion", "Configuración"), ("desarrolladores", "Desarrolladores"), ("integraciones", "Integraciones"), ("plataforma", "Plataforma"), ("canal", "Beneficios"), ("entrar", "Entrar"), ("crear-cuenta", "Crear cuenta")]
 
 -- The parts of Office, with those of money that are beside them.
 office, business, system :: Env -> [([String], String, Bool)]
 office env = business env ++ system env
-business env = [(["perfil"], "Perfil", may env SeeCatalog), (["banco"], "Datos bancarios", may env SeeBank && env.seat.money), (["sucursales"], "Sucursales", may env SeeCatalog), (["equipo"], "Equipo", may env HandleTeam)]
+business env = [(["perfil"], "Perfil del comercio", may env SeeCatalog), (["banco"], "Datos bancarios", may env SeeBank && env.seat.money), (["sucursales"], "Sucursales", may env SeeCatalog), (["equipo"], "Equipo", may env HandleTeam)]
 system env =
-  [ (["integraciones"], "Integraciones", may env SeeCatalog), (["desarrolladores"], "Desarrolladores", may env HandleKeys && (env.seat.keysOn || env.seat.keysLeft)), (["historial"], "Historial", may env SeeHistory)
+  [ (["integraciones"], "Integraciones", may env SeeCatalog), (["desarrolladores"], "Desarrolladores", may env HandleKeys && (env.seat.keysOn || env.seat.keysLeft)), (["historial"], "Historial", may env SeeHistory && env.seat.money)
   , (["configuracion"], "Configuración", may env EditMerchant) ]
 
 look :: Model -> Html Msg
@@ -234,6 +240,10 @@ look m = div []
       Entering' s -> InEntering <$> Entering.view brand s
       Market' s -> InMarket <$> Market.view brand s
       Confirming f -> confirming f
+      Help' ["terminos"] -> main_ [class_ "alone wide"] [p [class_ "brand"] [text brand], Topics.view "" ["terminos"]]
+      Choosing | Got (Just me) <- m.who -> main_ [class_ "alone"]
+        [ p [class_ "brand"] [text brand], h1 [] [text "¿Con qué comercio entrás?"]
+        , ul [class_ "shops"] [li [] [button [type_ "button", onClick (Change (show n))] [text name']] | (n, name') <- me.others], act Leave "Salir" ]
       _ -> case m.who of
         Got (Just me) -> shell me
         Lost why -> main_ [class_ "alone"] [notice "bad" [p [] [text why], a [class_ "button", href "/"] [text "Probar de nuevo"]]]
@@ -247,11 +257,7 @@ look m = div []
     many = case m.screen' of { Bulk' _ -> True; _ -> False }
     path' = (fromAddress m.url).path
     confirming f = main_ [class_ "alone"]
-      [ p [class_ "brand"] [text brand], h1 [] [text "Confirmá tu email"]
-      , p [] [text ("Te mandamos un código de 6 números a " ++ (case m.who of { Got (Just me) -> me.email; _ -> "tu email" }) ++ ".")]
-      , form [onSubmit Confirm', novalidate True] [typed Wrote f "code" "Código" "" [attribute "inputmode" "numeric", attribute "autocomplete" "one-time-code", class_ "code"], ending f "Confirmar" [act (SendCode "") "Mandarme otro"]]
-      , details [] [summary [] [text "¿Es otro el email?"], form [onSubmit (SendCode (f # "email")), novalidate True] [typed Wrote f "email" "Tu email" "" [type_ "email"], button [type_ "submit"] [text "Cambiarlo y mandar el código"]]]
-      , act Leave "Salir" ]
+      ([p [class_ "brand"] [text brand], h1 [] [text "Confirmá tu email"]] ++ map (fmap InConfirm) (Confirm.code (case m.who of { Got (Just me) -> me.email; _ -> "tu email" }) "Verificar y continuar" f) ++ [act Leave "Salir"])
     shell me = div [class_ (if m.menu then "shell open" else "shell")]
       [ header [class_ "bar"] [p [class_ "brand"] [text brand], button [type_ "button", class_ "plain", aria "expanded" (if m.menu then "true" else "false"), aria "controls" "menu", onClick (Menu (not m.menu))] [text (if m.menu then "Cerrar" else "Menú")]]
       , nav [id_ "menu", class_ "side", aria "label" "Portal"]
@@ -260,6 +266,7 @@ look m = div []
             ++ [p [class_ "store"] [text s.name] | Just s <- [me.merchant], length me.others <= 1]
             ++ concat [group name' items | (name', items) <- maybe [] (\seat -> groups (Env {server = noServer, person = me, seat})) me.merchant, not (null items)]
             ++ (if me.staff then group "Plataforma" [(["plataforma"], "Lo que espera"), (["plataforma", "comercios"], "Comercios"), (["plataforma", "publicaciones"], "Publicaciones"), (["plataforma", "liquidaciones"], "Liquidaciones"), (["plataforma", "facturacion"], "A quién se factura"), (["plataforma", "correos"], "Correos"), (["plataforma", "equipo"], "Equipo"), (["plataforma", "historial"], "Historial")] else [])
+            ++ [ul [class_ "helps"] [li [] [Topics.how (Topics.about (fromAddress m.url)) "Sobre esta pantalla"], li [] [goes ["ayuda"] "Ayuda"], li [] [a [href ("mailto:" ++ me.support)] [text "Escribinos"]]]]
             ++ [div [class_ "me"] [span [] [text me.name], span [class_ "hint"] [text (maybe "" (roleName' . (.role)) me.merchant)], small' Leave "Salir"]])
       , main_ [class_ "sheet"]
           ([notice "bad" [strong [] [text "Tu cuenta está suspendida. "], text s.statusNote] | Just s <- [me.merchant], s.status == Suspended]
@@ -276,11 +283,11 @@ look m = div []
     groups env =
       [ ("", [([], "Inicio")] ++ [(["canjear"], "Canjear") | may env Redeem])
       , ("Catálogo", if may env SeeCatalog then [(Selling.kindPath (Just k), snd (kindNames k)) | k <- [Discount, GiftCard, Voucher], k `elem` env.seat.kinds] ++ [(["publicaciones"], "Publicaciones")] else [])
-      , ("Actividad", [(["canjes"], "Canjes")] ++ [(["ventas"], "Ventas") | may env SeeNumbers] ++ [(["metricas"], "Métricas") | may env SeeNumbers] ++ [(["exportaciones"], "Exportaciones")] ++ [(["liquidaciones"], "Liquidaciones") | may env SeePayouts, env.seat.money])
+      , ("Actividad", [(["canjes"], "Canjes")] ++ [(["ventas"], "Ventas") | may env SeeNumbers, env.seat.money] ++ [(["metricas"], "Métricas") | may env SeeNumbers] ++ [(["exportaciones"], "Exportaciones")] ++ [(["liquidaciones"], "Liquidaciones") | may env SeePayouts, env.seat.money])
       , ("Mi comercio", [(to, t) | (to, t, True) <- business env]), ("Sistema", [(to, t) | (to, t, True) <- system env]) ]
     inner me = case (m.screen', me.merchant) of
       (Platform' s, _) -> InPlatform <$> Platform.view s
-      (Help', _) -> help (case m.who of { Got (Just me) -> me.support; _ -> "" })
+      (Messages, _) -> help (case m.who of { Got (Just me) -> me.support; _ -> "" })
       (Blank, _) -> p [role "status", class_ "waiting"] [text "Cargando…"]
       (s', Just seat) -> let env = Env {server = noServer, person = me, seat} in case s' of
          Home' s -> InHome <$> Home.view env s
@@ -296,6 +303,8 @@ look m = div []
          Paid' s -> InPaid <$> Paid.view env s
          Accounts' s -> InAccounts <$> Accounts.view env s
          Office' s -> InOffice <$> Office.view env s
+         Profile' s -> InProfile <$> Profile.view env s
+         Help' path'' -> Topics.view me.support path''
          _ -> nowhere
       _ -> nowhere
     nowhere = case m.who of

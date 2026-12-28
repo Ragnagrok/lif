@@ -22,7 +22,7 @@ data Model = Model
   { product :: Int, kind' :: Maybe Kind, step :: Maybe Creation -- 0 is one not saved yet, and no step is what it is
   , this :: Loading (Maybe ProductPage), pubs :: Loading [Pub], home :: Loading Home
   , form, saved, place :: Form -- of the step, as it was, and of a branch that is made on the way
-  , lots :: Maybe Lots.Model, pub :: Maybe Publishing.Model
+  , lots :: Maybe Lots.Model, pub :: Maybe Publishing.Model, logo :: Photos.Model
   , plain, sure, exits :: Bool, problem :: String }
   deriving (ToJson, FromJson)
 
@@ -40,9 +40,7 @@ data Msg
   | PlaceSaved (Loading (Either Wrong Int))
   | InLots Lots.Msg
   | InPub Publishing.Msg
-  | PickLogo
-  | Logo (Either String Upload)
-  | LogoSaved (Loading Done)
+  | InLogo Photos.Msg
   | Later Creation
   | Kept Creation (Loading Done)
   | Exit
@@ -60,7 +58,7 @@ start env url = case url.path of
      in ((base 0 Nothing) {this = Got Nothing, kind' = Just kind, form = f, saved = f}, [])
 
 base :: Int -> Maybe Creation -> Model
-base product step = Model {product, kind' = Nothing, step, this = Waiting, pubs = Waiting, home = Waiting, form = blank, saved = blank, place = blank, lots = Nothing, pub = Nothing, plain = False, sure = False, exits = False, problem = ""}
+base product step = Model {product, kind' = Nothing, step, this = Waiting, pubs = Waiting, home = Waiting, form = blank, saved = blank, place = blank, lots = Nothing, pub = Nothing, logo = Photos.logo, plain = False, sure = False, exits = False, problem = ""}
 
 stepWord :: Maybe Creation -> String
 stepWord = \case
@@ -84,7 +82,7 @@ unsaved m = case m.step of
   Just AtCodes -> maybe False Lots.touched m.lots
   Just AtPublication -> Publishing.changed m.form m.saved
   Just AtTerms -> maybe False (\p' -> any ((== "terms") . snd) (Publishing.unsaved p')) m.pub
-  Just AtImages -> maybe False (Photos.going . (.photos')) m.pub
+  Just AtImages -> maybe False (Photos.going . (.photos')) m.pub || Photos.going m.logo
   _ -> False
 
 isDraft :: Model -> Bool
@@ -145,12 +143,7 @@ update env msg m = case msg of
           Publishing.TermsSaved (Got (Right ())) | m.exits -> (m', [goTo (pageOf m)], news)
                                                  | otherwise -> (m', [keep AtImages], news)
           _ -> (m' {exits = m.exits && pub.terms.sending}, map (fmap InPub) cs, news)
-  PickLogo -> (m, [perform (Logo <$> chooseLogo)], Quiet)
-  Logo (Left why) -> (m {problem = why}, [], Quiet)
-  Logo (Right u) -> (m {problem = ""}, [ask env.server portal.saveLogo u LogoSaved], Quiet)
-  LogoSaved r -> case answered r blank of
-    Right () -> (m, [], Anew "Logo guardado")
-    Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
+  InLogo x -> let (logo, cs, news, _) = Photos.update env 0 0 x m.logo in (m {logo}, map (fmap InLogo) cs, news)
   Later s | m.step == Just AtImages, s == AtSummary, Just p' <- m.pub, Photos.going p'.photos' -> (m {problem = "Esperá a que terminen de subir las fotos, o sacá las que faltan"}, [], Quiet)
           | otherwise -> (m, [keep s], Quiet)
   Kept s r -> case answered r blank of
@@ -275,7 +268,7 @@ view env m = screen "Crear producto" []
     thePub part = [maybe nothing (\p' -> InPub <$> Publishing.viewPart env (Just part) p') m.pub]
 
     atImages =
-      [section [class_ "seen"] [h2 [] [text "Tu logo"], p [] [text "Subilo para seguir: sin él no podemos aprobar tu cuenta. Un cuadrado, sin bordes vacíos."], main' PickLogo "Subir el logo"] | not env.seat.logo]
+      [section [class_ "seen"] [h2 [] [text "Tu logo"], p [] [text "Subilo para seguir: sin él no podemos aprobar tu cuenta. Un cuadrado, sin bordes vacíos."], InLogo <$> Photos.viewLogo True (may env EditMerchant) env.seat.name Nothing m.logo] | not env.seat.logo]
         ++ [h2 [] [text "Imágenes"], p [] [text "Apaisadas (151:64), de al menos 1.200 píxeles de ancho. Te recomendamos cuatro, y sin texto, logos ni porcentajes encima. La primera es la portada."]]
         ++ thePub (Publishing.ItsPhotos, "")
         ++ [ form [onSubmit (if on' f "clean" then Later AtSummary else Wrote "missing" "1"), novalidate True]

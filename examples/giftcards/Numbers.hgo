@@ -7,7 +7,7 @@ import Api
 import Control.Monad
 import Counter
 import Data.List (nub, sort, sortOn)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust, isNothing, listToMaybe)
 import qualified Data.Map as Map
 
 import Data.Time (Time, addSeconds, toUnix)
@@ -198,21 +198,19 @@ home s branch = do
   -- at the counter, what was done there today
   latest <- redemptionsWhere s (if s.role == Counter then anyOf {since = today, branch, size = 5} else anyOf {size = 5})
   working <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant .&& x.status .== tag Active); pure (col countAll) })
-  any' <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant); page 1 0; pure (col x.id) })
-  stocked <- selectOne (do { l <- from lots; x <- from products; where_ (x.id .== l.productId .&& x.merchantId .== val s.merchant .&& l.status ./= tag Annulled); page 1 0; pure (col l.id) })
-  published <- selectOne (do { x <- from publications; where_ (x.merchantId .== val s.merchant .&& oneOf x.status (map show [InReview, PubActive, PubPaused])); page 1 0; pure (col x.id) })
+  made <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant .&& x.status ./= tag Ended); pure (col countAll) })
+  half <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant .&& x.status .== tag Draft .&& isThere x.step); descending x.id; page 1 0; pure ((,) <$> col x.id <*> col x.step) })
+  pubs <- select (do { x <- from publications; where_ (x.merchantId .== val s.merchant); descending x.id; pure ((,) <$> col x.id <*> tagged x.status) })
+  (checking, byChoice) <- fromMaybe (False, False) <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure ((,) <$> col (isThere m.reviewAt) <*> col m.alone) })
   mates <- selectOne (do { m <- from members; where_ (m.merchantId .== val s.merchant); pure (col countAll) })
   bs <- branchList s
-  bank <- bankList s.merchant
   invited <- selectOne (do { m <- from merchants; where_ (m.invitedBy .== some (val s.merchant)); pure (col countAll) })
-  let missing = lacks s.country kinds p
-      steps =
-        [ Step {title = "Completá el perfil", about = "Con esos datos aprobamos tu cuenta", to = "/perfil", done = missing == []}
-        , Step {title = "Cargá tus sucursales", about = "Para saber dónde se canjea cada código", to = "/sucursales", done = bs /= []}
-        , Step {title = "Creá tu primer producto", about = "Una gift card, un voucher o un descuento", to = "/catalogo/nuevo", done = isJust any'}
-        , Step {title = "Cargale códigos", about = "Sin códigos no hay qué vender", to = "/catalogo", done = isJust stocked}
-        , Step {title = "Armá la publicación", about = "Es lo que la gente ve en el canal", to = "/publicaciones", done = isJust published} ]
-          ++ [Step {title = "Cargá tu cuenta bancaria", about = "La verificamos y ahí te pagamos", to = "/banco", done = bank /= []} | any paid kinds, can s.role EditBank]
+  let begun =
+        if any ((`elem` [PubActive, PubPaused, PubClosed]) . snd) pubs then Nothing else
+          Just (Begun
+            { products = fromMaybe 0 made, half = half >>= \(ProductsId n, step) -> (n,) <$> (step >>= read)
+            , published = listToMaybe [(n, st) | wanted <- [InReview, PubDraft], (PublicationsId n, st) <- pubs, st == wanted] })
   pure (Home
-    { missing = if s.status == Approved then [] else missing, steps = if can s.role EditProducts && not (all (.done) steps) then steps else [], sold = if free then sold.money else [], noAgreement = if free then sold.unsettled else [], sales = if free then sold.orders else 0, redeemed = used
-    , activeProducts = fromMaybe 0 working, unlocated = length [() | b <- bs, b.active, b.spot == ""], invited = fromMaybe 0 invited, latest, todayHere, alone = mates == Just 1 })
+    { missing = lacks s.country kinds p, noVat = noVat s.country kinds p, checking, begun
+    , sold = if free then sold.money else [], noAgreement = if free then sold.unsettled else [], sales = if free then sold.orders else 0, handed = if free then sold.codes else 0, redeemed = used
+    , activeProducts = fromMaybe 0 working, unlocated = length [() | b <- bs, b.active, b.spot == ""], invited = fromMaybe 0 invited, latest, todayHere, alone = mates == Just 1 && not byChoice })

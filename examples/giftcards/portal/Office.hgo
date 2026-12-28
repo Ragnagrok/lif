@@ -1,6 +1,6 @@
--- The merchant itself: its profile, its places, its people, its keys,
--- its shop and what was done.
-module Office (Model, Msg, start, update, view) where
+-- What a merchant has besides its profile: its places, its people, its keys, its shop and
+-- what was done.
+module Office (Model, Msg, start, update, view, placesPart) where
 
 import Api
 import Browser (copy)
@@ -8,41 +8,35 @@ import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust)
 import qualified Data.String as S
 import Domain
-import Entering (vats)
 import Look
 import Phone
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
 
-data Which = Shortcuts | About | Places | People | Keys | TheShop | Past
+data Which = Shortcuts | Places | People | Keys | TheShop | Past
   deriving (Eq, Show, ToJson, FromJson)
 
 data Model = Model
   { which :: Which, form :: Form, open, sure, renewing :: Maybe Int, secret :: Maybe String, page' :: Int, problem :: String
-  , profile :: Loading Profile, places :: Loading [Branch], people :: Loading [Member], keys :: Loading [Key], shop :: Loading (Maybe Shop), past :: Loading (Listed Event) }
+  , places :: Loading [Branch], people :: Loading [Member], keys :: Loading [Key], shop :: Loading (Maybe Shop), past :: Loading (Listed Event) }
   deriving (ToJson, FromJson)
 
 data Msg
   = Wrote String String
   | Again
   | To Int
-  | Profile' (Loading Profile)
   | Places' (Loading [Branch])
   | People' (Loading [Member])
   | Keys' (Loading [Key])
   | Shop' (Loading (Maybe Shop))
   | Past' (Loading (Listed Event))
   | Open (Maybe Int) [(String, String)]
-  | CloseContact
   | Sure (Maybe Int)
   | Send
   | Sent (Loading Done)
   | SentPlace (Loading (Either Wrong Int))
   | GotKey (Loading (Either Wrong String))
-  | Pick
-  | Picked (Either String Upload)
-  | Kind' Kind Bool Bool
   | Toggle Branch
   | Copy String
   | Copied (Either String ())
@@ -57,13 +51,12 @@ data Msg
 start :: Env -> Url -> (Model, [Cmd Msg])
 start env url = (m, load env m)
   where
-    m = Model {which, form = blank, open = Nothing, sure = Nothing, renewing = Nothing, secret = Nothing, page' = 0, problem = "", profile = Waiting, places = Waiting, people = Waiting, keys = Waiting, shop = Waiting, past = Waiting}
-    which = case url.path of { "sucursales" : _ -> Places; "equipo" : _ -> People; "desarrolladores" : _ -> Keys; "integraciones" : _ -> TheShop; "historial" : _ -> Past; "configuracion" : _ -> Shortcuts; _ -> About }
+    m = Model {which, form = blank, open = Nothing, sure = Nothing, renewing = Nothing, secret = Nothing, page' = 0, problem = "", places = Waiting, people = Waiting, keys = Waiting, shop = Waiting, past = Waiting}
+    which = case url.path of { "sucursales" : _ -> Places; "equipo" : _ -> People; "desarrolladores" : _ -> Keys; "integraciones" : _ -> TheShop; "historial" : _ -> Past; _ -> Shortcuts }
 
 load :: Env -> Model -> [Cmd Msg]
 load env m = case m.which of
   Shortcuts -> []
-  About -> [ask env.server portal.profile () Profile']
   Places -> [ask env.server portal.branches () Places']
   People -> [ask env.server portal.team () People']
   Keys -> [ask env.server portal.keys () Keys']
@@ -75,14 +68,12 @@ update env msg m = case msg of
   Wrote k v -> (m {form = wrote k v f}, [], Quiet)
   Again -> (m, load env m, Quiet)
   To n -> let m' = m {page' = n} in (m', load env m', Quiet)
-  Profile' l -> (m {profile = l, form = case l of { Got p' | f == blank || f.sending -> profileForm p'; _ -> f }}, [], Quiet)
   Places' l -> (m {places = l}, [], Quiet)
   People' l -> (m {people = l}, [], Quiet)
   Keys' l -> (m {keys = l}, [], Quiet)
   Shop' l -> (m {shop = l}, [], Quiet)
   Past' l -> (m {past = l}, [], Quiet)
   Open o kvs -> (m {open = o, sure = Nothing, renewing = Nothing, secret = Nothing, problem = "", form = formOf kvs}, [focus k | isJust o, k : _ <- [map fst kvs]], Quiet)
-  CloseContact -> (m {open = Nothing, form = case m.profile of { Got p' -> profileForm p'; _ -> blank }}, [], Quiet)
   Sure s -> (m {sure = s, renewing = Nothing, problem = ""}, [], Quiet)
   Renewing s -> (m {renewing = s, sure = Nothing, problem = ""}, [], Quiet)
   Copy t -> (m, [perform (Copied <$> copy t)], Quiet)
@@ -95,12 +86,7 @@ update env msg m = case msg of
   GotKey r -> case answered r f of
     Right k -> (m {secret = Just k, open = Nothing, sure = Nothing, renewing = Nothing, form = blank}, load env m, Quiet)
     Left f' -> failed f'
-  Pick -> (m {problem = ""}, [perform (Picked <$> chooseFile ["image/png", "image/jpeg", "image/webp"])], Quiet)
-  Picked (Left why) -> (m {problem = why}, [], Quiet)
-  Picked (Right u) -> (m, [ask env.server portal.saveLogo u (Did "Logo guardado")], Quiet)
-  Kind' kind on ending' -> (m {sure = Nothing}, [ask env.server portal.setKind (SetKind {kind, on, ending = ending'}) (Did "Guardado")], Quiet)
   Drop n -> (m {sure = Nothing}, [case m.which of
-    About -> ask env.server portal.deleteContact n (Did "Contacto borrado")
     Places -> ask env.server portal.deleteBranch n (Did "Sucursal eliminada")
     People -> ask env.server portal.removeMember n (Did "Ya no puede entrar al portal")
     TheShop -> ask env.server portal.disconnectShop () (Did "Tienda desconectada")
@@ -109,22 +95,19 @@ update env msg m = case msg of
   Every on -> (m, [ask env.server portal.setEveryLot on (Did "Guardado")], Quiet)
   Retry n -> (m, [ask env.server portal.retryCoupon n (Did "Lo estamos creando de nuevo")], Quiet)
   Did said r -> case answered r f of
-    Right () -> (m {problem = "", open = Nothing, form = if m.which == About then f else blank}, load env m, Anew said)
+    Right () -> (m {problem = "", open = Nothing, form = blank}, load env m, Anew said)
     Left f' | isJust m.open -> (m {form = f'}, toWrong f', Quiet)
             | otherwise -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
   where
     f = m.form
     fmap' = \case { Got r -> Got (() <$ r); Lost why -> Lost why; Waiting -> Waiting }
     done said r = case answered r f of
-      Right () -> (m {open = Nothing, problem = "", form = if m.which /= About then blank else if m.open == Nothing then f {sending = False} else case m.profile of { Got p' -> profileForm p'; _ -> blank }}, load env m, Anew said)
+      Right () -> (m {open = Nothing, problem = "", form = blank}, load env m, Anew said)
       Left f' -> failed f'
     -- what is of no form that is open is said above
-    failed f' = if isJust m.open then (m {form = f'}, toWrong f', Quiet) else (m {form = f' {wrong = if m.which == About then f'.wrong else Nothing}, problem = maybe "" (.why) (if m.which == About then Nothing else f'.wrong)}, toWrong f', Quiet)
+    failed f' = if isJust m.open then (m {form = f'}, toWrong f', Quiet) else (m {form = f' {wrong = Nothing}, problem = maybe "" (.why) f'.wrong}, toWrong f', Quiet)
     opened = fromMaybe 0 m.open
     send = case m.which of
-      About | Just n <- m.open -> ask env.server portal.saveContact (Contact {id = n, name = f # "name", email = f # "email", phone = phoneOf f "phone", about = S.intercalate ", " [r | (i, r) <- zip [0 :: Int ..] contactRoles, i `elem` several f "about"]}) Sent
-            | Got p' <- m.profile -> ask env.server portal.saveProfile (fromForm f p') Sent
-            | otherwise -> perform (pure Again)
       Places -> ask env.server portal.saveBranch (Branch {id = opened, name = f # "name", address = f # "address", city = f # "city", province = f # "province", postal = f # "postal", country = f # "country", spot = f # "spot", phone = phoneOf f "phone", person = f # "person", notes = f # "notes", active = on' f "active"}) SentPlace
       People | opened == 0 -> ask env.server portal.invite (Member {id = 0, name = f # "name", email = f # "email", role = fromMaybe Counter (read (f # "role")), branches = several f "branches", waiting = True, you = False}) Sent
              | otherwise -> case f # "panel" of
@@ -134,53 +117,13 @@ update env msg m = case msg of
       Keys -> ask env.server portal.createKey (f # "name") GotKey
       _ -> ask env.server portal.connectShop (f # "address", f # "token") Sent
 
-profileForm :: Profile -> Form
-profileForm p' = formOf [("name", p'.name), ("legalName", p'.legalName), ("taxId", p'.taxId), ("address", p'.address), ("city", p'.city), ("category", p'.category), ("description", p'.description), ("email", p'.email), ("phone", p'.phone), ("web", p'.web), ("instagram", p'.instagram), ("facebook", p'.facebook), ("vat", maybe "" show p'.vat), ("countries", S.intercalate "," p'.countries)]
-
-fromForm :: Form -> Profile -> Profile
-fromForm f p' = p' {name = f # "name", legalName = f # "legalName", taxId = f # "taxId", address = f # "address", city = f # "city", category = f # "category", description = f # "description", email = f # "email", phone = f # "phone", web = f # "web", instagram = f # "instagram", facebook = f # "facebook", vat = read (f # "vat")}
-
 view :: Env -> Model -> Html Msg
 view env m = case m.which of
   Shortcuts -> screen "Configuración" [] [ul [class_ "steps"] [li [] [div [] [strong [] [text title'], p [class_ "hint"] [text about]], link (at [to'] |> withParam "desde" "configuracion") [class_ "button", aria "label" ("Ir a " ++ title')] [text "Ir"]] | (to', title', about, True) <-
     [ ("perfil", "Perfil del comercio", "Tu marca, tus datos fiscales, tus contactos y qué vendés", True), ("banco", "Datos bancarios", "Dónde te pagamos", env.seat.money), ("sucursales", "Sucursales", "Tus locales, y su lugar en el mapa", True), ("equipo", "Equipo", "Quién entra al portal, y con qué rol", True)
     , ("integraciones", "Integraciones", "Tu tienda online", True), ("desarrolladores", "Desarrolladores", "Las claves para tus sistemas", env.seat.keysOn || env.seat.keysLeft) ]]]
-  About -> screen "Perfil del comercio" [goesAct ["banco"] "Datos bancarios" | env.seat.money, may env SeeBank] (trouble : once' m.profile Again (\p' ->
-    [ div [class_ "logo-row"] [maybe (div [class_ "logo none"] [text (S.take 1 p'.name)]) (\n -> div [class_ "logo"] [picture n ("Logo de " ++ p'.name)]) p'.logo, div [] ([act Pick (if isJust p'.logo then "Cambiar el logo" else "Subir el logo") | mine] ++ [p [class_ "hint"] [text "JPG, PNG o WebP. Se ve cuadrado."]])]
-    , p [class_ "row"] ([text "Datos fiscales: ", case p'.taxStatus of { Verified -> mark "good" "Verificados"; Checking -> mark "" "En revisión"; ToCorrect -> mark "warn" "Para corregir" }] ++ [text p'.taxNote | p'.taxNote /= ""])
-    , if isJust m.open then nothing else if not mine then facts [("Razón social", text p'.legalName), (tax, text p'.taxId), ("Domicilio", text (p'.address ++ ", " ++ p'.city)), ("Descripción", text p'.description)] else
-        form [onSubmit Send, novalidate True]
-          ([ t "name" "Nombre comercial" "" [], area Wrote f "description" "Descripción" "Hasta 500 caracteres: la ve quien compra" 3
-           , div [class_ "pair"] [t "legalName" "Razón social" "" [], t "taxId" tax "" []], div [class_ "pair"] [t "address" "Domicilio fiscal" "" [], t "city" "Ciudad" "" []] ]
-            ++ [chosen Wrote f "vat" "Condición frente al IVA" "" (("", "Elegí una") : vats) | env.seat.country == "AR"]
-            ++ [ chosen Wrote f "category" "Rubro" "" (("", "Elegí uno") : [(c, c) | (c, _) <- categories]), div [class_ "pair"] [t "email" "Mail de contacto" "" [type_ "email"], t "phone" "Celular de contacto" "" [type_ "tel"]]
-               , t "web" "Sitio web" "" [type_ "url"], div [class_ "pair"] [t "instagram" "Instagram" "" [], t "facebook" "Facebook" "" []], ending f "Guardar el perfil" [] ]) ]
-      ++ [ section [] (h2 [] [text "Qué vendés"] : [div [class_ "kind-row"] ([slip k, span [] [text (if k `elem` env.seat.kinds then "Activo" else "Apagado")]]
-             ++ (if not (may env ChooseKinds) then [] else if m.sure == Just (fromEnum k) then [p [class_ "hint"] [text "Si tenés productos de este tipo, se terminan. Lo vendido sigue valiendo."], danger (Kind' k False True) "Dejar de venderlos", act (Sure Nothing) "Cancelar"]
-                 else if k `elem` env.seat.kinds then [small' (Sure (Just (fromEnum k))) "Dejar de vender"] else [act (Kind' k True False) "Empezar a vender"])) | k <- [GiftCard, Voucher, Discount]]) | m.open == Nothing ]
-      ++ [ section [] ([h2 [] [text "Contactos"], p [class_ "hint"] [text "Las personas de tu comercio con quienes hablamos. Sumá al menos una Comercial: la vamos a pedir para mandar publicaciones a revisión."]]
-             ++ (case m.open of
-                   Just n -> [form [onSubmit Send, novalidate True] [t "name" "Nombre" "" [], div [class_ "pair"] [t "email" "Email" "" [type_ "email"], phoned Wrote f "phone" "Celular"], ticks Wrote f "about" "Para qué" "Comercial es por tus publicaciones" (zip [0 ..] contactRoles), ending f (if n == 0 then "Agregar" else "Guardar") [act CloseContact "Cancelar"]]]
-                   Nothing -> [grid ["Nombre", "Email", "Celular", "Para qué", ""] [(show c.id, [text c.name, text c.email, text c.phone, text c.about, if mine then div [class_ "row"] [small' (Open (Just c.id) ([("name", c.name), ("email", c.email), ("about", fromSeveral [i | (i, r) <- zip [0 ..] contactRoles, r `elem` S.splitOn ", " c.about])] ++ phoneForm "phone" env.seat.country c.phone)) "Editar", small' (Drop c.id) "Borrar"] else nothing]) | c <- p'.contacts] | not (null p'.contacts)] ++ [act (Open (Just 0) (("name", "") : phoneForm "phone" env.seat.country "")) "Agregar un contacto" | mine])) ]))
-  Places -> screen "Sucursales" [main' (Open (Just 0) ([("name", ""), ("country", env.seat.country), ("active", "1")] ++ phoneForm "phone" env.seat.country "")) "Crear sucursal" | edits, m.open == Nothing] (trouble : once' m.places Again (\bs ->
-    [notice "warn" [strong [] [text "Cargá tus sucursales"], p [] [text "Si tenés un solo local, cargá uno igual: ordena los canjes y pone tu local en el mapa."]] | null bs, edits, m.open == Nothing]
-      ++ [notice "warn" [strong [] [text "Ubicá tu local"], p [] [text (plural n "sucursal activa está sin ubicar" "sucursales activas están sin ubicar" ++ ": los canales muestran tus productos a quien está cerca.")]] | n <- [length [() | x <- bs, x.active, x.spot == ""]], n > 0, edits, m.open == Nothing]
-      ++ [ form [onSubmit Send, novalidate True]
-             ((if null bs then [h2 [] [text "¿Dónde queda tu local?"]] ++ place ++ named else named ++ place)
-               ++ [div [class_ "pair"] [phoned Wrote f "phone" "Teléfono", t "person" "Encargado" "Opcional" []], area Wrote f "notes" "Notas" "Opcional: horarios, cómo llegar" 2, ending f "Guardar la sucursal" [act (Open Nothing []) "Cancelar"]]) | isJust m.open ]
-      ++ [ grid ["Nombre", "Dirección", "Teléfono", "Encargado", "Mapa", "Estado", ""] [(show b.id, [text b.name, text (S.intercalate ", " [x | x <- [b.address, b.city, b.province], x /= ""]), text b.phone, text b.person
-             , if b.spot == "" then mark "warn" "Sin ubicar" else mark "good" "Ubicada"
-             , if edits then button [type_ "button", class_ "plain", disabled f.sending, title (if b.active then "Desactivarla" else "Activarla"), onClick (Toggle b)] [state b] else state b
-             , if not edits then nothing else if m.sure == Just b.id then div [class_ "row"] [danger (Drop b.id) "Eliminarla", act (Sure Nothing) "Cancelar"] else div [class_ "row"] [small' (Open (Just b.id) (placeForm b)) "Editar", small' (Sure (Just b.id)) "Eliminar"]]) | b <- bs] | not (null bs) ]
-      ++ [p [class_ "hint"] [strong [] [text "¿Vendés por tu web? "], text "Tu tienda online no se carga como sucursal: son locales físicos, y van al mapa. Para que se use online, decilo en las condiciones de uso de cada publicación."]] ))
-    where
-      edits = may env EditBranches
-      state b = if b.active then mark "good" "Activa" else mark "" "Inactiva"
-      named = [t "name" "Nombre" "Como la conoce tu gente: Centro, Palermo" []]
-      place =
-        [ chosen Wrote f "country" "País" "" [(c.code, c.name) | c <- countries], t "address" "Dirección" "Calle y número" [], div [class_ "pair"] [t "city" "Ciudad" "" [], t "province" "Provincia o departamento" "" []]
-        , div [class_ "pair"] [t "postal" "Código postal" "Opcional" [], t "spot" "Lugar en el mapa" "Latitud y longitud, como -34.9058,-56.1913" []] ] ++ [act (Wrote "spot" "") "Quitar el pin" | f # "spot" /= ""]
-  People -> screen "Equipo" [main' (Open (Just 0) [("name", ""), ("role", show Counter)]) "Invitar a alguien" | m.open == Nothing] (trouble : once' m.people Again (\ms ->
+  Places -> screen "Sucursales" [] (placesPart env m)
+  People -> screen "Equipo" [main' (Open (Just 0) [("name", ""), ("role", show Counter)]) "Invitar a alguien" | m.open == Nothing] (trouble m : once' m.people Again (\ms ->
     [ form [onSubmit Send, novalidate True]
         [ div [class_ "pair"] [t "name" "Nombre" "" [], t "email" "Email" "Ahí le llega la invitación" [type_ "email"]], picks Wrote f "role" "Qué va a poder hacer" [(show r, roleName' r, does r) | r <- roles]
         , worksAt, ending f "Enviar invitación" [act (Open Nothing []) "Cancelar"] ] | m.open == Just 0 ]
@@ -200,7 +143,7 @@ view env m = case m.which of
             ++ [ending f "Cambiar el rol" [act (Open Nothing []) "Cancelar"]]
         "mail" -> [t "email" ("El email de " ++ x.name) "Si estaba mal, corregilo antes de mandarla" [type_ "email"], ending f "Reenviar" [act (Open Nothing []) "Cancelar"]]
         _ -> [h2 [] [text x.name], worksAt, ending f "Guardar" [act (Open Nothing []) "Cancelar"]])]
-  Keys -> screen "Desarrolladores" [main' (Open (Just 0) [("name", "")]) "Crear clave" | m.open == Nothing, m.secret == Nothing, env.seat.keysOn] (trouble :
+  Keys -> screen "Desarrolladores" [main' (Open (Just 0) [("name", "")]) "Crear clave" | m.open == Nothing, m.secret == Nothing, env.seat.keysOn] (trouble m :
     [notice "good" [strong [] [text "Tu clave secreta"], p [] [codeText k], p [] [text "Copiala ahora: después de cerrar este aviso no se puede ver de nuevo. Tratala como una contraseña: no la mandes por chat."], div [class_ "row"] [main' (Copy k) "Copiar", act Kept "Lo guardé"]] | Just k <- [m.secret]]
       ++ [p [class_ "lead"] [text "Con una clave, tu caja, tu tienda o tu programa se conectan sin que nadie inicie sesión, y pueden lo mismo que tu rol de hoy."]]
       ++ [notice "" [text "Tu comercio ya no tiene habilitadas las claves: podés ver y eliminar las que quedan, pero no crear ni renovar. Si las necesitás, escribinos."] | not env.seat.keysOn]
@@ -210,7 +153,7 @@ view env m = case m.which of
           , if m.sure == Just k.id then div [class_ "row"] ([danger (Drop k.id) "Eliminarla", act (Sure Nothing) "Cancelar"]) else if m.renewing == Just k.id then div [class_ "row"] [p [class_ "hint"] [text "La clave actual deja de funcionar en este momento, y la nueva queda a tu nombre."], main' (Renew k.id) "Renovar", act (Renewing Nothing) "Cancelar"]
               else div [class_ "row"] ([small' (Renewing (Just k.id)) "Renovar" | env.seat.keysOn, not k.expired] ++ [small' (Sure (Just k.id)) "Eliminar"])]) | k <- ks] | not (null ks)])
       ++ [section [] [h2 [] [text "Probala"], pre [class_ "terms"] [text ("curl " ++ env.person.address ++ "/api/v1/me/branches \\\n  -H \"Authorization: Bearer $CLAVE\"")], p [] [text "Si responde tus sucursales, anda. ", a [href "/docs/partner", target "_blank"] [text "Todo lo que se puede pedir, con ejemplos para copiar"]]]])
-  TheShop -> screen "Integraciones" [] (trouble : once' m.shop Again (\s -> case s of
+  TheShop -> screen "Integraciones" [] (trouble m : once' m.shop Again (\s -> case s of
     Just x | x.connected, m.open == Nothing ->
       [ facts [("Tienda", text x.name), ("Dirección", text x.url), ("Moneda", text x.currency), ("Estado", mark "good" "Conectada"), ("Lotes que crean cupones", text (show x.lots))]
       , fieldset [class_ "field picks"] (legend [] [text "Qué lotes crean cupones"] : [label [class_ (if x.everyLot == v then "pick on" else "pick")] [input [type_ "radio", name "every", checked (x.everyLot == v), disabled (not (may env HandleShop)), onInput (\_ -> Every v)] [], span [] [strong [] [text a'], small [] [text b]]] | (v, a', b) <- [(True, "Todos los que se canjean en mi sistema", "Los nuevos entran solos; podés dejar afuera los que quieras"), (False, "Sólo los que marque", "Lo elegís en cada lote")]])
@@ -224,9 +167,33 @@ view env m = case m.which of
   where
     f = m.form
     t = typed Wrote f
-    mine = may env EditMerchant
-    tax = maybe "Identificación fiscal" (.tax) (country env.seat.country)
-    trouble = div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]
+
+-- What is wrong that is of no form.
+trouble :: Model -> Html Msg
+trouble m = div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""]
+
+-- The branches, which a new merchant loads among its steps too.
+placesPart :: Env -> Model -> [Html Msg]
+placesPart env m = [div [class_ "row"] [main' (Open (Just 0) ([("name", ""), ("country", env.seat.country), ("active", "1")] ++ phoneForm "phone" env.seat.country "")) "Crear sucursal" | edits, m.open == Nothing], trouble m] ++ once' m.places Again (\bs ->
+    [notice "warn" [strong [] [text "Cargá tus sucursales"], p [] [text "Si tenés un solo local, cargá uno igual: ordena los canjes y pone tu local en el mapa."]] | null bs, edits, m.open == Nothing]
+      ++ [notice "warn" [strong [] [text "Ubicá tu local"], p [] [text (plural n "sucursal activa está sin ubicar" "sucursales activas están sin ubicar" ++ ": los canales muestran tus productos a quien está cerca.")]] | n <- [length [() | x <- bs, x.active, x.spot == ""]], n > 0, edits, m.open == Nothing]
+      ++ [ form [onSubmit Send, novalidate True]
+             ((if null bs then [h2 [] [text "¿Dónde queda tu local?"]] ++ place ++ named else named ++ place)
+               ++ [div [class_ "pair"] [phoned Wrote f "phone" "Teléfono", t "person" "Encargado" "Opcional" []], area Wrote f "notes" "Notas" "Opcional: horarios, cómo llegar" 2, ending f "Guardar la sucursal" [act (Open Nothing []) "Cancelar"]]) | isJust m.open ]
+      ++ [ grid ["Nombre", "Dirección", "Teléfono", "Encargado", "Mapa", "Estado", ""] [(show b.id, [text b.name, text (S.intercalate ", " [x | x <- [b.address, b.city, b.province], x /= ""]), text b.phone, text b.person
+             , if b.spot == "" then mark "warn" "Sin ubicar" else mark "good" "Ubicada"
+             , if edits then button [type_ "button", class_ "plain", disabled f.sending, title (if b.active then "Desactivarla" else "Activarla"), onClick (Toggle b)] [state b] else state b
+             , if not edits then nothing else if m.sure == Just b.id then div [class_ "row"] [danger (Drop b.id) "Eliminarla", act (Sure Nothing) "Cancelar"] else div [class_ "row"] [small' (Open (Just b.id) (placeForm b)) "Editar", small' (Sure (Just b.id)) "Eliminar"]]) | b <- bs] | not (null bs) ]
+      ++ [p [class_ "hint"] [strong [] [text "¿Vendés por tu web? "], text "Tu tienda online no se carga como sucursal: son locales físicos, y van al mapa. Para que se use online, decilo en las condiciones de uso de cada publicación."]])
+  where
+    f = m.form
+    t = typed Wrote f
+    edits = may env EditBranches
+    state b = if b.active then mark "good" "Activa" else mark "" "Inactiva"
+    named = [t "name" "Nombre" "Como la conoce tu gente: Centro, Palermo" []]
+    place =
+      [ chosen Wrote f "country" "País" "" [(c.code, c.name) | c <- countries], t "address" "Dirección" "Calle y número" [], div [class_ "pair"] [t "city" "Ciudad" "" [], t "province" "Provincia o departamento" "" []]
+      , div [class_ "pair"] [t "postal" "Código postal" "Opcional" [], t "spot" "Lugar en el mapa" "Latitud y longitud, como -34.9058,-56.1913" []] ] ++ [act (Wrote "spot" "") "Quitar el pin" | f # "spot" /= ""]
 
 placeForm :: Branch -> [(String, String)]
 placeForm b = [("name", b.name), ("address", b.address), ("city", b.city), ("province", b.province), ("postal", b.postal), ("country", b.country), ("spot", b.spot), ("person", b.person), ("notes", b.notes), ("active", if b.active then "1" else "")] ++ phoneForm "phone" b.country b.phone

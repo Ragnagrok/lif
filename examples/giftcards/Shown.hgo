@@ -93,7 +93,7 @@ contactJson c = object ["id" .= idOf "con" c.id, "name" .= c.name, "email" .= c.
 profileJson :: Seat -> [Kind] -> Profile -> Json
 profileJson s kinds p = object
   [ "id" .= idOf "org" (let MerchantsId n = s.merchant in n), "name" .= p.name, "status" .= nameIn merchantStates s.status, "country" .= s.country, "currency" .= s.currency, "timeZone" .= s.zone, "productKinds" .= map (nameIn kindNames') kinds
-  , "legalName" .= said p.legalName, "taxId" .= said p.taxId, "vatStatus" .= fmap (nameIn vats) p.vat, "address" .= said p.address, "city" .= said p.city, "category" .= said p.category, "description" .= said p.description
+  , "legalName" .= said p.legalName, "taxId" .= said p.taxId, "vatStatus" .= fmap (nameIn vats) p.vat, "address" .= said p.address, "city" .= said p.city, "province" .= said p.province, "postalCode" .= said p.postal, "category" .= said p.category, "description" .= said p.description
   , "email" .= said p.email, "phone" .= said p.phone, "website" .= said p.web, "instagram" .= said p.instagram, "facebook" .= said p.facebook, "countries" .= p.countries, "contacts" .= map contactJson p.contacts ]
 
 bankJson :: Bank -> Json

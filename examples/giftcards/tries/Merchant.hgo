@@ -96,7 +96,7 @@ account db s land details = do
   forM_ [x.id | x <- bs, x.status == ToVerify] (\i -> does db (Staff.judgeBank set (UsersId 0) (i, "")))
 
 uruguayan, elsewhere' :: [(String, String)]
-uruguayan = [("account", "001234567 00001"), ("taxId", "217654320019")]
+uruguayan = [("account", "001234567 00001"), ("taxId", "217654330015")]
 elsewhere' = [("account", "12345678"), ("swift", "abcdefgh")]
 
 -- What was sold until now is of a month that ended, and is settled.

@@ -1,0 +1,169 @@
+module MerchantTest
+  ( eachCountryChecksItsNumber, theNetsAreOfTheirPage, aNumberTakenIsSaidOnce, whatAKindNeedsIsAskedThere, aKindIsLeftWithNothingAlive, whatIsTheirsOnly
+  , whatCannotBeEmptied, theLastChosenComesFirst, howFarOneIs, theWorldSignsUp ) where
+
+import Access
+import Account
+import Api
+import Catalog
+import Control.Monad
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Domain
+import Kinds
+import Lif.Money
+import Lif.Safe
+import Lif.Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Numbers (home)
+import Publications
+import Sales ()
+import Schema
+import qualified Staff
+import Test.QuickCheck
+import World
+
+eachCountryChecksItsNumber :: Property
+eachCountryChecksItsNumber = ([(c, n) | (c, n) <- good, isJust (wrongTax c n)], [(c, n) | (c, n) <- bad, isNothing (wrongTax c n)]) === ([], [])
+  where
+    good = [("AR", "30-71234567-1"), ("UY", "217654330015"), ("CL", "76.086.428-5"), ("BR", "11.222.333/0001-81"), ("PE", "20100070970"), ("MX", "GOMC800101AB1"), ("MX", "A&B800101AB1"), ("MX", "GOMC800101HDFRRR09"), ("US", "12-3456789"), ("FR", "732829320"), ("JP", "1180301018771")]
+    bad = [("AR", "30-71234567-2"), ("UY", "217654330016"), ("UY", "21765433001"), ("CL", "76.086.428-6"), ("BR", "11.222.333/0001-80"), ("PE", "20100070971"), ("MX", "123456789012"), ("US", "12345678"), ("JP", "12")]
+
+theNetsAreOfTheirPage :: Property
+theNetsAreOfTheirPage =
+  ( map instagramOf ["@tucomercio", "tucomercio", "https://www.instagram.com/tucomercio/?hl=es", ""], map (either (const "") id . instagramOf) ["https://instagram.com/p/Cxyz", "instagram.com/reel/abc", "dos palabras"]
+  , map facebookOf ["facebook.com/tucomercio", "tucomercio", "https://m.facebook.com/pages/Uno/123"], map (either (const "") id . facebookOf) ["https://facebook.com/tucomercio/posts/1", "facebook.com/events/9"] )
+  === ([Right "@tucomercio", Right "@tucomercio", Right "@tucomercio", Right ""], ["", "", ""], [Right "https://facebook.com/tucomercio", Right "https://facebook.com/tucomercio", Right "https://facebook.com/pages/Uno/123"], ["", ""])
+
+-- One that has just come, with its mail confirmed.
+fresh' :: DB -> String -> [Kind] -> IO Seat
+fresh' db land kinds = do
+  mark <- token digits 10
+  code <- token letterDigits 8
+  let phone = if land == "AR" then "11 5555 0101" else if land == "UY" then "099 123 456" else "+44 7911 123456"
+  user <- does db (signUp set "hash" "123456" code (SignUp {kinds, merchant = "Nuevo " ++ mark, country = land, zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone, password = "secreta123", invite = "", heard = "", terms = True}))
+  who <- always db (whoIs "Portal" user Nothing) >>= \case { Just w -> pure w; Nothing -> error "nobody" }
+  _ <- does db (confirmMail set who "123456")
+  seatOf db user
+
+aNumberTakenIsSaidOnce :: Property
+aNumberTakenIsSaidOnce = onDatabase migrations $ \db -> do
+  a <- fresh' db "UY" [Discount]
+  b <- fresh' db "UY" [Discount]
+  pa <- always db (profile a)
+  does db (saveProfile set a pa {legalName = "Uno SA", taxId = "217654330015"})
+  taken <- always db (taxTaken b "21765433 0015")
+  pb <- always db (profile b)
+  once'' <- transaction db (savingProfile set b (False, pb {taxId = "217654330015"}))
+  still <- always db (profile b)
+  twice <- transaction db (savingProfile set b (True, pb {taxId = "217654330015"}))
+  mine <- always db (taxTaken b "217654330015")
+  pure (conjoin [taken === True, either (.field) (const "") once'' === "sure", still.taxId === "", twice === Right (), mine === True])
+
+-- What is asked for in Argentina to sell a card, by who only gave discounts.
+whatAKindNeedsIsAskedThere :: Property
+whatAKindNeedsIsAskedThere = onDatabase migrations $ \db -> do
+  s <- fresh' db "AR" [Discount]
+  p <- always db (profile s)
+  does db (saveLogo set s photo)
+  bare <- transaction db (setKind set s (Sell Voucher (Just Registered) here))
+  does db (saveProfile set s p {legalName = "uno srl", taxId = "30712345671", description = "Libros", category = "Otro"})
+  approved <- (.status) <$> seatOf db s.user
+  noPlace <- transaction db (setKind set s (Sell Voucher (Just Registered) (Place' {address = "", city = "", province = "", postal = ""})))
+  noVat' <- transaction db (setKind set s (Sell Voucher Nothing here))
+  done <- transaction db (setKind set s (Sell Voucher (Just Simplified) here))
+  after <- always db (profile s)
+  kinds <- always db (sells s.merchant)
+  emptied <- transaction db (saveProfile set s after {vat = Nothing})
+  pure (conjoin
+    [ S.isInfixOf "Razón social" (why bare) === True, approved === Approved, map (either (.field) (const "")) [noPlace, noVat', done, emptied] === ["address", "vat", "", "vat"]
+    , (after.legalName, after.taxId, after.address, after.vat) === ("UNO S.R.L.", "30-71234567-1", "Defensa 800", Just Simplified), (Voucher `elem` kinds) === True ])
+  where here = Place' {address = "Defensa 800", city = "Buenos Aires", province = "", postal = ""}
+
+aKindIsLeftWithNothingAlive :: Property
+aKindIsLeftWithNothingAlive = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  live <- product' db s (plainProduct "Café" (Good (units 300))) (Units 5 Here) (Days 30)
+  pub <- publish db s [live]
+  draft <- does db (saveProduct s (plainProduct "Té" (Good (units 200))))
+  withDraft <- transaction db (setKind set s (SellNoMore Voucher True))
+  does db (setKind set s (EraseDrafts Voucher))
+  stock <- (.stock) <$> always db (profile s)
+  unsure <- transaction db (setKind set s (SellNoMore Voucher False))
+  does db (setKind set s (SellNoMore Voucher True))
+  ended <- always db (selectOne (do { x <- from products; where_ (x.id .== val (ProductsId live)); pure (tagged x.status) }))
+  gone <- always db (selectOne (do { x <- from products; where_ (x.id .== val (ProductsId draft)); pure (tagged x.status) }))
+  status <- always db (selectOne (do { x <- from publications; where_ (x.id .== val (PublicationsId pub)); pure (tagged x.status) }))
+  does db (setKind set s (SellNoMore Discount False))
+  lone <- transaction db (setKind set s (SellNoMore GiftCard False))
+  pure (conjoin
+    [ why withDraft === "Tenés un borrador: borralo primero", [x | x@(k, _, _) <- stock, k == Voucher] === [(Voucher, 0, 1)], either (.field) (const "") unsure === "ending"
+    , ended === Just Ended, gone === (Nothing :: Maybe ProductStatus), status === Just PubPaused, S.isPrefixOf "Es lo único que vendés" (why lone) === True ])
+
+-- A manager writes the profile, but not where it sells; who is at the counter, nothing.
+whatIsTheirsOnly :: Property
+whatIsTheirsOnly = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  p <- always db (profile s)
+  does db (saveProfile set s {role = Manager} p {description = "De la mano", countries = ["UY", "AR"]})
+  after <- always db (profile s)
+  pure (conjoin [after.description === "De la mano", after.countries === ["UY"], [can r EditProfile | r <- [Admin, Manager, Domain.Counter, Accounting, Viewer]] === [True, True, False, False, False], [can r EditMerchant | r <- [Admin, Manager]] === [True, False]])
+
+whatCannotBeEmptied :: Property
+whatCannotBeEmptied = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- product' db s (plainProduct "Café" (Good (units 300))) (Units 5 Here) (Days 30)
+  _ <- publish db s [i]
+  p <- always db (profile s)
+  does db (saveProfile set s p {address = "Colonia 1", city = "Montevideo"})
+  _ <- purchase db i Nothing
+  does db (setKind set s (SellNoMore Voucher True))
+  does db (setKind set s (SellNoMore GiftCard True))
+  q <- always db (profile s)
+  noPlace <- transaction db (saveProfile set s q {address = ""})
+  noMail <- transaction db (saveProfile set s q {email = ""})
+  noPhone <- transaction db (saveProfile set s q {phone = ""})
+  other <- transaction db (saveProfile set s q {address = "Colonia 2"})
+  pure (map (either (.field) (const "")) [noPlace, noMail, noPhone, other] === ["address", "email", "phone", ""])
+
+theLastChosenComesFirst :: Property
+theLastChosenComesFirst = onDatabase migrations $ \db -> do
+  a <- fresh' db "UY" [Discount]
+  b <- fresh' db "UY" [Discount]
+  now <- always db moment
+  _ <- always db (insert (Members {id = fresh, merchantId = val b.merchant, userId = val a.user, role = tag Viewer, invitation = val Nothing, createdAt = val now, usedAt = val Nothing}))
+  let MerchantsId n = b.merchant
+      first = map fst . take 1 <$> always db (seats a.user)
+  before <- first
+  always db (enteredIn a.user n)
+  after <- first
+  pure ((before == [n], after) === (False, [n]))
+
+howFarOneIs :: Property
+howFarOneIs = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  let look = (\h -> (h.alone, h.begun)) <$> always db (home s Nothing)
+  new' <- look
+  i <- product' db s (plainProduct "Café" (Good (units 300))) (Units 5 Here) (Days 30)
+  made <- look
+  n <- does db (savePub s (SavePub {id = 0, name = "", short = "Algo rico", long = "", products = [i]}))
+  written' <- look
+  always db (worksAlone s)
+  does db (addPhoto s (n, photo))
+  p <- does db (mineIs s n)
+  does db (saveTerms s (n, p.terms))
+  does db (setPub s (n, InReview))
+  sent' <- look
+  does db (Staff.judgePub set runs (n, ""))
+  out <- look
+  pure ([new', made, written', sent', out] === [(True, Just (Begun 0 Nothing Nothing)), (True, Just (Begun 1 Nothing Nothing)), (True, Just (Begun 1 Nothing (Just (n, PubDraft)))), (False, Just (Begun 1 Nothing (Just (n, InReview)))), (False, Nothing)])
+
+theWorldSignsUp :: Property
+theWorldSignsUp = onDatabase migrations $ \db -> do
+  s <- fresh' db "JP" [GiftCard]
+  pure (conjoin
+    [ (s.country, s.currency, s.zone) === ("JP", "USD", "Asia/Tokyo"), length countries === length (nubbed (map (.code) countries)), [c.code | c <- countries, zs <- [zonesOf c.code], not (null zs), take 1 (map fst zs) /= [c.zone]] === []
+    , (length countries > 190) === True ])
+  where nubbed xs = foldr (\x ys -> if x `elem` ys then ys else x : ys) [] xs

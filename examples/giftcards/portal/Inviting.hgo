@@ -1,0 +1,20 @@
+-- The link that another merchant opens its account by, and how it is sent.
+module Inviting (inviting) where
+
+import Data.Encoding (percentEncode)
+import qualified Data.String as S
+import Look
+import Vef.Html
+
+inviting :: Env -> (String -> msg) -> Int -> Html msg
+inviting env copied invited = if env.seat.invite == "" then nothing else section [class_ "inviting"]
+  [ h2 [] [text "Invitá a otro comercio"]
+  , p [] [text "¿Conocés otro comercio que podría vender acá? Pasale tu link para que se registre."]
+  , div [class_ "row"]
+      [ codeText env.seat.invite, act (copied env.seat.invite) "Copiar"
+      , a [class_ "button", target "_blank", attribute "rel" "noopener", href ("https://wa.me/" ++ asked [("text", said)])] [text "Mandar por WhatsApp"]
+      , a [class_ "button", href ("mailto:" ++ asked [("subject", "Vendé gift cards, vouchers y descuentos"), ("body", said)])] [text "Mandar por mail"] ]
+  , if invited > 0 then p [class_ "hint"] [text ("Sumaste " ++ plural invited "comercio" "comercios" ++ " con tu link.")] else nothing ]
+  where
+    said = "Te invito a vender tus gift cards, vouchers y descuentos. Registrate con este link: " ++ env.seat.invite
+    asked kvs = "?" ++ S.intercalate "&" [k ++ "=" ++ percentEncode v | (k, v) <- kvs]

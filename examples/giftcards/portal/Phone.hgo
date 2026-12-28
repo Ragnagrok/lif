@@ -31,4 +31,4 @@ phoned w f name' title' = labelled f name' title' hint
     hint = case mobile land t of
       Right n | t /= "", n /= t -> "Queda " ++ n
               | t /= "" -> ""
-      _ -> "Un celular, con la característica" ++ S.concat [": " ++ d.like | d <- dials, d.code == land]
+      _ -> "Un celular, con la característica" ++ S.concat [": " ++ d.like | d <- dials, d.code == land, d.like /= ""]

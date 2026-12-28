@@ -46,7 +46,7 @@ sampleContact :: Contact
 sampleContact = Contact {id = 2, name = "Eva Ruiz", email = "eva@example.com", phone = "+598 99123456", about = "Comercial, Facturación"}
 
 sampleProfile :: Profile
-sampleProfile = Profile {name = "Café Aurora", legalName = "Aurora SRL", taxId = "219999990019", address = "18 de Julio 1420", city = "Montevideo", category = "Gastronomía", description = "Café de especialidad", email = "hola@example.com", phone = "+598 99123456"
+sampleProfile = Profile {name = "Café Aurora", legalName = "Aurora SRL", taxId = "219999990019", address = "18 de Julio 1420", city = "Montevideo", province = "Montevideo", postal = "11100", capitals = False, stock = [], category = "Gastronomía", description = "Café de especialidad", email = "hola@example.com", phone = "+598 99123456"
   , web = "https://example.com", instagram = "cafeaurora", facebook = "", vat = Just Registered, countries = ["UY"], logo = Nothing, taxStatus = Verified, taxNote = "", contacts = [sampleContact]}
 
 sampleMember :: Member

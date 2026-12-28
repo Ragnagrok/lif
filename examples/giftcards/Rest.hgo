@@ -17,6 +17,7 @@ import Data.Time (addSeconds)
 import Domain hiding (Place)
 import Endpoint
 import Exports (exportsOf, newExport, openTo, salesOf, taken)
+import Kinds
 import Lif.Clock
 import Lif.Money
 import Lif.Safe (letterDigits, limited, token)
@@ -181,7 +182,7 @@ groups db set =
   , Group {name = "Tu comercio", about = "", requests =
       [ endpoint "GET /me" "Quién sos" Reading Nothing (pure ()) (One (whoJson sampleSeat)) "De quién es la clave, y qué rol tiene hoy." (\s () -> pure (Right (One (whoJson s))))
       , endpoint "GET /me/profile" "Ver el perfil" Reading (Just SeeCatalog) (pure ()) (One (profileJson sampleSeat [GiftCard, Voucher] sampleProfile)) "" (\s () -> reading (One <$> whole' s))
-      , showing ["description", "website"] $ endpoint "PATCH /me/profile" "Cambiar el perfil" Writing (Just EditMerchant) profileFields (One (profileJson sampleSeat [GiftCard, Voucher] sampleProfile)) "Lo que no mandás queda como está."
+      , showing ["description", "website"] $ endpoint "PATCH /me/profile" "Cambiar el perfil" Writing (Just EditProfile) profileFields (One (profileJson sampleSeat [GiftCard, Voucher] sampleProfile)) "Lo que no mandás queda como está."
           (\s change -> writing (profile s >>= saveProfile set s . change >> One <$> whole' s))
       , showing ["name", "email", "roles"] $ endpoint "POST /me/contacts" "Agregar un contacto" Writing (Just EditMerchant) contactFields (Made (contactJson sampleContact)) ""
           (\s change -> writing (saveContact s (change noContact) >> newest contactJson . (.contacts) <$> profile s))
@@ -190,7 +191,10 @@ groups db set =
       , endpoint "DELETE /me/contacts/{id}" "Eliminar un contacto" Writing (Just EditMerchant) (inPath "con" "") Done "" (\s n -> writing (Done <$ deleteContact s n))
       , endpoint "PUT /me/product-kinds/{kind}" "Activar o desactivar un tipo de producto" Writing (Just ChooseKinds)
           ((,,) <$> must' (may InPath "kind" (choice kindNames') (JString "voucher") "") <*> must' (may InBody "active" flag (JBool True) "") <*> may InBody "endAll" flag (JBool False) "Al desactivarlo, vence los productos que quedan activos o pausados.")
-          (One (profileJson sampleSeat [GiftCard, Voucher] sampleProfile)) "" (\s (kind, on, ending) -> writing (setKind set s (SetKind {kind, on, ending = fromMaybe False ending}) >> One <$> whole' s))
+          (One (profileJson sampleSeat [GiftCard, Voucher] sampleProfile)) "" (\s (kind, on, ending) -> writing (do
+             p <- profile s
+             setKind set s (if on then Sell kind Nothing (Place' {address = p.address, city = p.city, province = p.province, postal = p.postal}) else SellNoMore kind (fromMaybe False ending))
+             One <$> whole' s))
       , endpoint "GET /me/branches" "Listar tus sucursales" Reading Nothing (pure ()) (One (toJson [branchJson sampleBranch])) "Si quien creó la clave tiene sucursales asignadas, sólo ésas."
           (\s () -> reading (One . toJson . map branchJson . filter (\b -> null s.mine || BranchesId b.id `elem` s.mine) <$> branchList s))
       , showing ["name", "address", "city", "phone"] $ endpoint "POST /me/branches" "Crear una sucursal" Writing (Just EditBranches) branchFields (Made (branchJson sampleBranch)) "" (\s change -> writing (saveBranch s (change (noBranch s)) >>= \n -> made . map branchJson . filter (\b -> b.id == n) <$> branchList s))
@@ -380,6 +384,7 @@ profileFields :: Takes (Profile -> Profile)
 profileFields = changes
   [ text' "name" 100 "Café Aurora" "" `sets` \v p -> p {name = v}, text' "legalName" 200 "Aurora SRL" "" `sets` \v p -> p {legalName = v}, text' "taxId" 40 "219999990019" "" `sets` \v p -> p {taxId = v}
   , may InBody "vatStatus" (choice vats) (JString "registered") "" `sets` \v p -> p {vat = Just v}, text' "address" 200 "18 de Julio 1420" "" `sets` \v p -> p {address = v}, text' "city" 100 "Montevideo" "" `sets` \v p -> p {city = v}
+  , text' "province" 100 "Montevideo" "" `sets` \v p -> p {province = v}, text' "postalCode" 20 "11100" "" `sets` \v p -> p {postal = v}
   , text' "category" 100 "Gastronomía" "" `sets` \v p -> p {category = v}, text' "description" 2000 "Café de especialidad" "" `sets` \v p -> p {description = v}, text' "email" 200 "hola@example.com" "" `sets` \v p -> p {email = v}, text' "phone" 40 "+598 99123456" "Un celular." `sets` \v p -> p {phone = v}
   , text' "website" 200 "https://example.com" "" `sets` \v p -> p {web = v}, text' "instagram" 100 "cafeaurora" "" `sets` \v p -> p {instagram = v}, text' "facebook" 200 "cafeaurora" "" `sets` \v p -> p {facebook = v}
   , may InBody "countries" (many 30 (written 2)) (toJson ["UY" :: String]) "Dónde ofrecés tus productos." `sets` \v p -> p {countries = v} ]

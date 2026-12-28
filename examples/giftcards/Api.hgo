@@ -63,16 +63,23 @@ data Named' = Named' {id :: Int, name :: String}
 
 data Home = Home
   { missing :: [(String, String)] -- what the profile lacks, and its field
-  , steps :: [Step], sold, noAgreement :: [(String, Money)], sales, redeemed, activeProducts, unlocated, invited :: Int, latest :: [Redemption], todayHere :: Int, alone :: Bool }
+  , noVat, checking, alone :: Bool -- that somebody of the platform has to look at it, and that nobody else is in its team
+  , begun :: Maybe Begun -- until its first publication is approved
+  , handed :: Int -- codes of this month, which is what a discount has
+  , sold, noAgreement :: [(String, Money)], sales, redeemed, activeProducts, unlocated, invited :: Int, latest :: [Redemption], todayHere :: Int }
   deriving (Eq, Show, ToJson, FromJson)
 
-data Step = Step {title, about, to :: String, done :: Bool}
+-- How far one is of selling: its first product that was left half made, if there is one, and
+-- the publication that is the furthest.
+data Begun = Begun {products :: Int, half :: Maybe (Int, Creation), published :: Maybe (Int, PubStatus)}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- The merchant -------------------------------------------------------
 
 data Profile = Profile
-  { name, legalName, taxId, address, city, category, description, email, phone, web, instagram, facebook :: String, vat :: Maybe Vat, countries :: [String]
+  { name, legalName, taxId, address, city, province, postal, category, description, email, phone, web, instagram, facebook :: String, vat :: Maybe Vat, countries :: [String]
+  , capitals :: Bool -- it is officially written in them
+  , stock :: [(Kind, Int, Int)] -- of each kind, how many drafts, and how many active or paused
   , logo :: Maybe Int, taxStatus :: TaxStatus, taxNote :: String, contacts :: [Contact] }
   deriving (Eq, Show, ToJson, FromJson)
 
@@ -80,7 +87,12 @@ data Contact = Contact {id :: Int, name, email, phone, about :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- To sell a kind or to stop, and whether what is alive of it is to be ended.
-data SetKind = SetKind {kind :: Kind, on, ending :: Bool}
+-- To sell a kind, with what it lacks and is asked for there; or no more, which its drafts
+-- and its active products do not let, unless they go first.
+data SetKind = Sell Kind (Maybe Vat) Place' | EraseDrafts Kind | SellNoMore Kind Bool
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Place' = Place' {address, city, province, postal :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- person is who is in charge of it.
@@ -355,12 +367,15 @@ data Coupon = Coupon {id :: Int, value, status, why, at :: String}
 data Portal f = Portal
   { me :: f () Me
   , invitation :: f String (Maybe Invitation)
+  , inviterName :: f String (Maybe String)
   , confirmMail :: f String Done
   , sendMailCode :: f String Done -- to another address, if it is not ""
   , setLang :: f String ()
   , home :: f (Maybe Int) Home
   , profile :: f () Profile
-  , saveProfile :: f Profile Done
+  , saveProfile :: f (Bool, Profile) Done
+  , taxTaken :: f String Bool
+  , alone :: f () Done
   , saveLogo :: f Upload Done
   , saveContact :: f Contact Done
   , deleteContact :: f Int Done

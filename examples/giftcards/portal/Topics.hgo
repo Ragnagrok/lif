@@ -1,0 +1,99 @@
+-- What each screen is for, in a few words, and the terms that who sells accepts.
+module Topics (view, about, how) where
+
+import Look
+import Vef.Html
+import Vef.Url
+
+-- Each is under a word, has a title and says so much.
+data Topic = Topic {word, title' :: String, says :: String}
+
+-- The topic of a screen.
+about :: Url -> String
+about url = case url.path of
+  "canjear" : _ -> "canjear"
+  "canjes" : _ -> "canjes"
+  "catalogo" : "nuevo" : _ -> "crear"
+  ["catalogo", _, "alta", _] -> "crear"
+  ["catalogo", _] -> "producto"
+  "catalogo" : _ -> "catalogo"
+  "publicaciones" : _ -> "publicaciones"
+  "perfil" : _ -> "perfil"
+  x : _ | x `elem` map (.word) topics -> x
+  _ -> "empezar"
+
+how :: String -> String -> Html msg
+how word t = a [href (address (at ["ayuda", word])), target "_blank", attribute "rel" "noopener"] [text t]
+
+view :: String -> [String] -> Html msg
+view support path' = case [t | t <- topics, [t.word] == path'] of
+  t : _ -> screen t.title' [goesAct ["ayuda"] "Todos los temas"] [termsOf t.says, write]
+  [] -> screen "Ayuda" [] [ul [class_ "topics"] [li [] [goes ["ayuda", t.word] t.title'] | t <- topics], write]
+  where write = p [class_ "hint"] [text "¿No está lo que buscás? Escribinos a ", a [href ("mailto:" ++ support)] [text support], text "."]
+
+topics :: [Topic]
+topics =
+  [ Topic "empezar" "Tus primeros pasos" $ unlines
+      [ "Desde que creás la cuenta hasta tu primera venta son seis pasos, y **Primeros pasos**, en Inicio, dice en cuál vas."
+      , "- **Confirmá tu mail** con el código de 6 números que te mandamos. Vale por 30 minutos: si venció, pedí otro."
+      , "- **Completá el perfil del comercio.** Con todos los datos y tu mail confirmado, la cuenta se aprueba sola."
+      , "- **Creá tu primer producto**: una gift card, un voucher o un descuento."
+      , "- **Mandá tu publicación a revisión.** Es lo que la gente ve en el canal, y necesita la cuenta aprobada."
+      , "- **La revisamos.** No tenés que hacer nada, y te avisamos por mail."
+      , "- **¡A vender!** Con la publicación aprobada, tus productos están a la venta."
+      , "Mientras la cuenta está en revisión podés cargar sucursales, crear productos, activarlos y cargarles códigos." ]
+  , Topic "perfil" "Perfil del comercio" $ unlines
+      [ "Son los datos que piden los canales para ofrecer tus productos, y tu contacto. Los podés cargar **paso a paso** o todos juntos."
+      , "- **Razón social y número fiscal**: se guardan en mayúsculas y con sus guiones, como te lo mostramos al escribir."
+      , "- **Domicilio fiscal**: sólo si vendés gift cards o vouchers."
+      , "- **Descripción y logo**: acompañan tu marca en los canales. El logo se recorta en cuadrado."
+      , "- **Mail y celular de contacto**: los podés cambiar, pero no dejar vacíos."
+      , "**Qué vendés**"
+      , "Un Administrador activa y desactiva los tipos de producto. Para desactivar uno no te tiene que quedar ningún producto vivo de ese tipo: los borradores se borran, y los activos o pausados se vencen. Lo que vendiste sigue valiendo."
+      , "**Si tu comercio es de México**"
+      , "Con el RFC o la CURP se aprueba tu cuenta, pero para facturar y cobrar tus liquidaciones hace falta el RFC." ]
+  , Topic "sucursales" "Sucursales" $ unlines
+      [ "Cargá una por cada local donde atendés, con su dirección y su lugar en el mapa. Sirven para decir dónde vale cada producto, y para que los canales te muestren a quien está cerca."
+      , "Una sucursal inactiva no canjea ni se muestra, y la podés activar de nuevo. Eliminarla es para la que cargaste de más." ]
+  , Topic "equipo" "Equipo" $ unlines
+      [ "Cada persona entra con su propio email y ve lo que le permite su rol."
+      , "- **Administrador**: todo, incluso el equipo, el banco y las claves.", "- **Encargado**: productos, códigos, publicaciones, sucursales y canjes."
+      , "- **Atención al público**: canjea, y ve los canjes de sus sucursales. No ve montos.", "- **Administración**: liquidaciones, facturas y datos bancarios.", "- **Solo lectura**: mira, sin cambiar nada."
+      , "La invitación llega por mail. Si no llegó, la podés reenviar, o corregir el email." ]
+  , Topic "crear" "Crear un producto" $ unlines
+      [ "El alta va en pasos y cada uno se guarda al seguir: podés salir en cualquiera y seguir después donde quedaste."
+      , "- **Producto**: qué es y cuánto vale. Con el producto activo ya no se cambian su nombre, su valor ni su moneda.", "- **Códigos**: los hacemos nosotros, o cargás los tuyos."
+      , "- **Publicación**: dónde se ofrece. La primera se escribe ahí mismo.", "- **Condiciones** e **Imágenes**: lo que lee y ve quien compra."
+      , "- **Resumen**: qué está y qué falta. Desde ahí se manda todo junto a revisión." ]
+  , Topic "catalogo" "Tu lista de productos" $ unlines
+      [ "Cada producto dice en qué está: en qué paso quedó su alta, si le faltan códigos, si espera revisión o si ya está a la venta."
+      , "Arriba filtrás por tipo y por estado, y buscás por nombre. La dirección de la página guarda lo que elegiste: la podés copiar." ]
+  , Topic "producto" "Los códigos de un producto" $ unlines
+      [ "Cada venta entrega un código, así que sin códigos no hay nada para vender. Se cargan en **lotes**, y cada lote tiene su vencimiento."
+      , "- **Los hacemos nosotros**: decís cuántos.", "- **Cargás los tuyos**: pegados, o de una planilla .xlsx o CSV de hasta 50.000 filas. Primero te mostramos qué se va a cargar y qué filas tienen un error; después se cargan en segundo plano y te avisamos por mail."
+      , "- **Un código para todos**, sólo en los descuentos.", "Los códigos se canjean en el portal, o en tu propia caja o tienda online." ]
+  , Topic "publicaciones" "Publicaciones" $ unlines
+      [ "Una publicación es la ficha que la gente ve en el canal: textos, fotos, condiciones de uso y los productos activos que ofrece."
+      , "Cuando está completa, avisás que está lista y la revisamos. Si hay algo para corregir te lo decimos. Una vez aprobada, los cambios de textos y fotos salen en el momento." ]
+  , Topic "canjear" "Canjear un código" $ unlines
+      [ "Escribí el código o pegalo, y tocá **Validar**. Te decimos si vale y qué se lleva el cliente. Recién con **Confirmar el canje** queda usado."
+      , "Desde cualquier pantalla, la tecla **/** te trae acá.", "**Si un código no pasa**"
+      , "- **Está vencido**: ya no se puede canjear.", "- **Ya se canjeó**: buscalo en Canjes y vas a ver cuándo y dónde.", "- **Es de otro comercio**: pedile al cliente que revise de quién es.", "- **No lo encontramos**: revisalo letra por letra." ]
+  , Topic "canjes" "Canjes" "Todo lo que se canjeó: cuándo, en qué sucursal y quién lo hizo. Se busca por código, por número o por producto, y se baja en una planilla."
+  , Topic "ventas" "Ventas" "Cada gift card, voucher o descuento que se entregó, con su importe, tu comisión y el estado de su código. Lo que se vendió antes de confirmar tu acuerdo comercial se calcula cuando lo confirmamos."
+  , Topic "metricas" "Métricas" "Cuánto vendiste y cuánto se canjeó en un período, comparado con el anterior, y qué productos y sucursales se movieron más."
+  , Topic "exportaciones" "Exportaciones" "Las planillas se preparan en segundo plano y te avisamos por mail cuando están. Cada una se puede bajar durante siete días, y después se borra: si la necesitás de nuevo, pedí otra."
+  , Topic "liquidaciones" "Liquidaciones" $ unlines
+      [ "Cuando cierra cada período, juntamos lo que te corresponde en una liquidación."
+      , "- **Gift cards**: se cobran con una orden de pago, sin factura.", "- **Vouchers**: subís tu factura, la revisamos y te pagamos."
+      , "Cuando te llegue el dinero, confirmalo. Si algo no cuadra, avisanos desde la misma liquidación." ]
+  , Topic "banco" "Datos bancarios" "Es la cuenta donde te pagamos. La verificamos antes de usarla. Si cargás otra, la anterior sigue hasta que la nueva quede verificada."
+  , Topic "integraciones" "Integraciones" "Con tu tienda online conectada, cada código que se vende se crea solo como cupón, y cuando alguien lo usa al pagar, el código queda usado."
+  , Topic "desarrolladores" "Claves de acceso" "Una clave deja que tu caja, tu tienda o tu programa se conecten sin que nadie inicie sesión, con lo que puede hacer quien la creó. Se ve una sola vez: guardala como una contraseña."
+  , Topic "historial" "Historial" "Quién cambió qué en tu comercio, y cuándo."
+  , Topic "terminos" "Términos y Condiciones para Comercios" $ unlines
+      [ "**1. Qué hacemos**", "Mostramos en nuestros canales las gift cards, los vouchers y los descuentos que tu comercio publica, entregamos sus códigos y te pagamos lo que corresponda."
+      , "**2. Lo que ofrecés**", "Tu comercio responde por lo que publica: que exista, que valga lo que dice y que se entregue en las condiciones escritas. Un código entregado se respeta hasta su vencimiento, aunque el producto deje de venderse."
+      , "**3. Comisión y pagos**", "La comisión es la de tu acuerdo comercial. Lo vendido se liquida cuando cierra cada período y se paga en la cuenta bancaria verificada de tu comercio."
+      , "**4. Tus datos**", "Los datos del comercio tienen que ser verdaderos y estar al día. Los de quienes compran se usan sólo para entregarles lo que compraron."
+      , "**5. Tu cuenta**", "Cada persona usa su propio usuario. Podemos suspender una cuenta que no cumpla con esto, y te decimos el motivo." ] ]

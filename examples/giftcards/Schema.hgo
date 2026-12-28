@@ -452,6 +452,7 @@ data Members f = Members
   , role :: f String
   , invitation :: f (Maybe String)
   , createdAt :: f Time
+  , usedAt :: f (Maybe Time)
   }
 
 members :: Named Members
@@ -459,8 +460,8 @@ members = theTable
 
 instance Table Members where
   tableName _ = "members"
-  columnsOf p = Members { id = named p "id", merchantId = named p "merchant_id", userId = named p "user_id", role = named p "role", invitation = named p "invitation", createdAt = named p "created_at" }
-  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "user_id" r.userId, to "role" r.role, to "invitation" r.invitation, to "created_at" r.createdAt]
+  columnsOf p = Members { id = named p "id", merchantId = named p "merchant_id", userId = named p "user_id", role = named p "role", invitation = named p "invitation", createdAt = named p "created_at", usedAt = named p "used_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "user_id" r.userId, to "role" r.role, to "invitation" r.invitation, to "created_at" r.createdAt, to "used_at" r.usedAt]
 
 data MerchantCountries f = MerchantCountries
   { merchantId :: f MerchantsId
@@ -527,6 +528,10 @@ data Merchants f = Merchants
   , createdAt :: f Time
   , termsAt :: f (Maybe Time)
   , reviewAt :: f (Maybe Time)
+  , province :: f String
+  , postal :: f String
+  , capitals :: f Bool
+  , alone :: f Bool
   }
 
 merchants :: Named Merchants
@@ -534,8 +539,8 @@ merchants = theTable
 
 instance Table Merchants where
   tableName _ = "merchants"
-  columnsOf p = Merchants { id = named p "id", name = named p "name", country = named p "country", currency = named p "currency", zone = named p "zone", vat = named p "vat", legalName = named p "legal_name", taxId = named p "tax_id", taxStatus = named p "tax_status", taxNote = named p "tax_note", address = named p "address", city = named p "city", category = named p "category", description = named p "description", logo = named p "logo", email = named p "email", phone = named p "phone", web = named p "web", instagram = named p "instagram", facebook = named p "facebook", status = named p "status", statusNote = named p "status_note", confirmed = named p "confirmed", inviteCode = named p "invite_code", invitedBy = named p "invited_by", heard = named p "heard", keysOn = named p "keys_on", asksOn = named p "asks_on", createdAt = named p "created_at", termsAt = named p "terms_at", reviewAt = named p "review_at" }
-  assigned r = [to "id" r.id, to "name" r.name, to "country" r.country, to "currency" r.currency, to "zone" r.zone, to "vat" r.vat, to "legal_name" r.legalName, to "tax_id" r.taxId, to "tax_status" r.taxStatus, to "tax_note" r.taxNote, to "address" r.address, to "city" r.city, to "category" r.category, to "description" r.description, to "logo" r.logo, to "email" r.email, to "phone" r.phone, to "web" r.web, to "instagram" r.instagram, to "facebook" r.facebook, to "status" r.status, to "status_note" r.statusNote, to "confirmed" r.confirmed, to "invite_code" r.inviteCode, to "invited_by" r.invitedBy, to "heard" r.heard, to "keys_on" r.keysOn, to "asks_on" r.asksOn, to "created_at" r.createdAt, to "terms_at" r.termsAt, to "review_at" r.reviewAt]
+  columnsOf p = Merchants { id = named p "id", name = named p "name", country = named p "country", currency = named p "currency", zone = named p "zone", vat = named p "vat", legalName = named p "legal_name", taxId = named p "tax_id", taxStatus = named p "tax_status", taxNote = named p "tax_note", address = named p "address", city = named p "city", category = named p "category", description = named p "description", logo = named p "logo", email = named p "email", phone = named p "phone", web = named p "web", instagram = named p "instagram", facebook = named p "facebook", status = named p "status", statusNote = named p "status_note", confirmed = named p "confirmed", inviteCode = named p "invite_code", invitedBy = named p "invited_by", heard = named p "heard", keysOn = named p "keys_on", asksOn = named p "asks_on", createdAt = named p "created_at", termsAt = named p "terms_at", reviewAt = named p "review_at", province = named p "province", postal = named p "postal", capitals = named p "capitals", alone = named p "alone" }
+  assigned r = [to "id" r.id, to "name" r.name, to "country" r.country, to "currency" r.currency, to "zone" r.zone, to "vat" r.vat, to "legal_name" r.legalName, to "tax_id" r.taxId, to "tax_status" r.taxStatus, to "tax_note" r.taxNote, to "address" r.address, to "city" r.city, to "category" r.category, to "description" r.description, to "logo" r.logo, to "email" r.email, to "phone" r.phone, to "web" r.web, to "instagram" r.instagram, to "facebook" r.facebook, to "status" r.status, to "status_note" r.statusNote, to "confirmed" r.confirmed, to "invite_code" r.inviteCode, to "invited_by" r.invitedBy, to "heard" r.heard, to "keys_on" r.keysOn, to "asks_on" r.asksOn, to "created_at" r.createdAt, to "terms_at" r.termsAt, to "review_at" r.reviewAt, to "province" r.province, to "postal" r.postal, to "capitals" r.capitals, to "alone" r.alone]
 
 newtype OrdersId = OrdersId Int
   deriving (Eq, Ord, Show)

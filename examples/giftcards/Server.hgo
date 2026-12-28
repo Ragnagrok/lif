@@ -174,7 +174,9 @@ sessions db set =
   , route "POST /salir" $ \r -> do
       forM_ (cookie session r) (always db . signOut)
       pure (gone session (gone inMerchant ok))
-  , route "POST /comercio" $ body $ \n _ -> pure (keeping inMerchant (show (n :: Int)) ok)
+  , route "POST /comercio" $ body $ \n r -> do
+      whoAsks db r >>= mapM_ (\w -> always db (enteredIn w.user n))
+      pure (keeping inMerchant (show (n :: Int)) ok)
   , route "POST /comprador" $ body $ \name _ ->
       let clean' = S.strip name in if clean' == "" || S.length clean' > 60 then no "name" "Escribí tu nombre" else pure (keeping buyerName clean' ok)
   ]

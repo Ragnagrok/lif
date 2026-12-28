@@ -135,12 +135,12 @@ view env m = screen (if m.atHome then "Hola, " ++ fst (S.breakOn " " env.person.
          , p [class_ "lead"] [text (if d.count == 0 then "Todavía no hubo canjes." else if d.count == 1 then "Hubo 1 canje." else "Hubo " ++ grouped d.count ++ " canjes."), text " ", link (at ["canjes"] |> withParam "desde" env.seat.today |> withParam "sucursal" (f # "branch")) [] [text "Ver todos"]] ]
            ++ [recent (S.drop 11 . (.at)) "Hora" d.rows | not (null d.rows)]
        else [h2 [] [text "Historial reciente"], if null d.before then empty' "Acá van a aparecer los códigos que canjees." [] else recent (dated . (.at)) "Cuándo" d.before] ++ [p [] [goes ["canjes"] "Ver todos los canjes"] | not (null d.before)]))
-  ] ++ [section [class_ "help"] [h2 [] [text "¿Un código no pasa?"], facts (take 3 [(t', text what) | (t', _, what) <- messages]), p [] [goes ["ayuda"] "Todos los mensajes, y qué hacer con cada uno"]] | m.atHome])
+  ] ++ [section [class_ "help"] [h2 [] [text "¿Un código no pasa?"], facts (take 3 [(t', text what) | (t', _, what) <- messages]), p [] [goes ["ayuda", "mensajes"] "Todos los mensajes, y qué hacer con cada uno"]] | m.atHome])
   where
     f = m.form
     recent time head' rs = grid ([head', "Número"] ++ ["Código" | not m.atHome] ++ ["Producto"] ++ ["Usó" | not m.atHome]) [(show r.id, [text (time r), goes ["canjes", show r.id] (rdm r.number)] ++ [codeText r.code | not m.atHome] ++ [text r.product] ++ [text (maybe r.offer (price r.currency) r.amount) | not m.atHome]) | r <- rs]
     spell = attribute "spellcheck" "false"
-    detail = [p [class_ "hint"] [text m.about] | m.about /= ""] ++ more ++ [p [] [goes ["ayuda"] "Qué significa y qué hacer"]]
+    detail = [p [class_ "hint"] [text m.about] | m.about /= ""] ++ more ++ [p [] [goes ["ayuda", "mensajes"] "Qué significa y qué hacer"]]
     more = case m.no of
       Just (AlreadyUsed at') | at' /= "" -> [p [class_ "hint"] [text ("Fue el " ++ dated at' ++ ". "), goes ["canjes"] "Buscalo en los canjes"]]
       Just (Expired at') | at' /= "" -> [p [class_ "hint"] [text ("Venció el " ++ dated at' ++ ".")]]

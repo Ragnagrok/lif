@@ -2,7 +2,6 @@
 module Look where
 
 import Api
-import Browser (square)
 import Control.Concurrent (threadDelay)
 import Control.Monad
 import Data.Json (FromJson, ToJson)
@@ -121,12 +120,6 @@ choosing most tooLarge types = do
     toUrl f >>= pure . \case
       Left why -> Left why
       Right url -> Right (Upload {name = File.name f, type_ = mimeType f, content = S.drop 1 (snd (S.breakOn "," url)), width = 0})
-
--- A logo is the middle of what was chosen, and no larger than it is ever shown.
-chooseLogo :: IO (Either String Upload)
-chooseLogo = choosing 8000000 "El archivo es demasiado grande: hasta 8 MB" ["image/png", "image/jpeg", "image/webp"] >>= \case
-  Left why -> pure (Left why)
-  Right u -> fmap (\url -> u {type_ = "image/png", content = S.drop 1 (snd (S.breakOn "," url))}) <$> square ("data:" ++ u.type_ ++ ";base64," ++ u.content) 512
 
 -- What tells one purchase or one redemption from every other, so that to send it
 -- twice is to do it once. Not from System.Random, which begins by the clock: a browser's

@@ -158,7 +158,7 @@ newClient set inviteCode t w c = do
     { id = fresh, name = val (S.strip c.name), country = val land.code, currency = val land.currency, zone = val land.zone, vat = val Nothing
     , legalName = val "", taxId = val "", taxStatus = tag Checking, taxNote = val "", address = val "", city = val "", category = val "", description = val "", logo = val Nothing
     , email = val (S.toLower (S.strip c.email)), phone = val "", web = val "", instagram = val "", facebook = val "", status = tag Reviewing, statusNote = val "", confirmed = val True
-    , inviteCode = val inviteCode, invitedBy = val Nothing, heard = val "", keysOn = val False, asksOn = val False, createdAt = val now, termsAt = val Nothing, reviewAt = val Nothing }) (\x -> col x.id)
+    , inviteCode = val inviteCode, invitedBy = val Nothing, heard = val "", keysOn = val False, asksOn = val False, createdAt = val now, termsAt = val Nothing, reviewAt = val Nothing, province = val "", postal = val "", capitals = val False, alone = val False }) (\x -> col x.id)
   insertAll [MerchantKinds {merchantId = val m, kind = tag k} | k <- c.kinds]
   insert (MerchantCountries {merchantId = val m, country = val land.code})
   s <- seatFor set w.user m

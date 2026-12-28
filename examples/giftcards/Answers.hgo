@@ -15,6 +15,7 @@ import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
 import Exports
+import Kinds
 import qualified Loads
 import Lif.Clock
 import Lif.Mail (Mail (..), mail)
@@ -24,7 +25,7 @@ import Network.HTTP.Call (Answer (..))
 import Numbers
 import Payouts
 import Publications
-import Schema (Codes (..), RedemptionsId (..), Users (..), codes, users)
+import Schema (Codes (..), Merchants (..), RedemptionsId (..), Users (..), codes, merchants, users)
 import Shop
 import qualified Staff
 import qualified Sales
@@ -39,12 +40,15 @@ portalOf :: DB -> Settings -> Portal (Answer Who)
 portalOf db set = Portal
   { me = Signed (\w () -> always db (me set w))
   , invitation = Anyone (\t -> always db (invitation set t))
+  , inviterName = Anyone (\c -> always db (inviterName c))
   , confirmMail = Signed (\w c -> join <$> transaction db (confirmMail set w c))
   , sendMailCode = Signed mailCode
   , setLang = Signed (\w l -> when (l `elem` ["es", "en", "pt"]) (always db (() <$ update users (\u -> [u.lang .= val l]) (\u -> u.id .== val w.user))))
   , home = reading Domain.Export home
   , profile = reading SeeCatalog (\s () -> profile s)
-  , saveProfile = writing EditMerchant (saveProfile set)
+  , saveProfile = writing EditProfile (savingProfile set)
+  , taxTaken = reading EditProfile taxTaken
+  , alone = writing HandleTeam (\s () -> worksAlone s)
   , saveLogo = writing EditMerchant (saveLogo set)
   , saveContact = writing EditMerchant saveContact
   , deleteContact = writing EditMerchant deleteContact
@@ -147,7 +151,9 @@ portalOf db set = Portal
             needs "email" "Tu email ya está confirmado" (not w.confirmed)
             taken <- selectOne (do { u <- from users; where_ (u.email .== val email); pure (col u.id) })
             needs "email" "Ese email ya tiene cuenta" (isNothing taken)
-            () <$ update users (\u -> [u.email .= val email]) (\u -> u.id .== val w.user)
+            _ <- update users (\u -> [u.email .= val email]) (\u -> u.id .== val w.user)
+            -- and that of the merchant, which was the same
+            forM_ w.seat (\s -> update merchants (\m -> [m.email .= val email]) (\m -> m.id .== val s.merchant .&& m.email .== val w.email))
           sendCode set w.user (if email == "" then w.email else email) code
 
 -- What is proposed does not rule yet, so its percentages are not told.

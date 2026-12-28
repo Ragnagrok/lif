@@ -1,0 +1,90 @@
+-- The countries of the world that have nothing of their own here: how they are called, the
+-- hour of most of them, and what is dialled before a number of theirs. And the hours that a
+-- country has, when it has several.
+module World (Land (..), lands, zonesOf) where
+
+data Land = Land {code, dial, name, zone :: String}
+
+lands :: [Land]
+lands =
+  [ Land "AF" "93" "Afganistán" "Asia/Kabul", Land "AL" "355" "Albania" "Europe/Tirane", Land "DE" "49" "Alemania" "Europe/Berlin"
+  , Land "AD" "376" "Andorra" "Europe/Andorra", Land "AO" "244" "Angola" "Africa/Luanda", Land "AG" "1268" "Antigua y Barbuda" "America/Antigua"
+  , Land "SA" "966" "Arabia Saudí" "Asia/Riyadh", Land "DZ" "213" "Argelia" "Africa/Algiers", Land "AM" "374" "Armenia" "Asia/Yerevan"
+  , Land "AU" "61" "Australia" "Australia/Sydney", Land "AT" "43" "Austria" "Europe/Vienna", Land "AZ" "994" "Azerbaiyán" "Asia/Baku"
+  , Land "BS" "1242" "Bahamas" "America/Nassau", Land "BD" "880" "Bangladés" "Asia/Dhaka", Land "BB" "1246" "Barbados" "America/Barbados"
+  , Land "BH" "973" "Baréin" "Asia/Bahrain", Land "BE" "32" "Bélgica" "Europe/Brussels", Land "BZ" "501" "Belice" "America/Belize"
+  , Land "BJ" "229" "Benín" "Africa/Porto-Novo", Land "BY" "375" "Bielorrusia" "Europe/Minsk", Land "BA" "387" "Bosnia y Herzegovina" "Europe/Sarajevo"
+  , Land "BW" "267" "Botsuana" "Africa/Gaborone", Land "BN" "673" "Brunéi" "Asia/Brunei", Land "BG" "359" "Bulgaria" "Europe/Sofia"
+  , Land "BF" "226" "Burkina Faso" "Africa/Ouagadougou", Land "BI" "257" "Burundi" "Africa/Bujumbura", Land "BT" "975" "Bután" "Asia/Thimphu"
+  , Land "CV" "238" "Cabo Verde" "Atlantic/Cape_Verde", Land "KH" "855" "Camboya" "Asia/Phnom_Penh", Land "CM" "237" "Camerún" "Africa/Douala"
+  , Land "CA" "1" "Canadá" "America/Toronto", Land "QA" "974" "Catar" "Asia/Qatar", Land "TD" "235" "Chad" "Africa/Ndjamena"
+  , Land "CZ" "420" "Chequia" "Europe/Prague", Land "CN" "86" "China" "Asia/Shanghai", Land "CY" "357" "Chipre" "Asia/Nicosia"
+  , Land "VA" "379" "Ciudad del Vaticano" "Europe/Vatican", Land "KM" "269" "Comoras" "Indian/Comoro", Land "CG" "242" "Congo" "Africa/Brazzaville"
+  , Land "KP" "850" "Corea del Norte" "Asia/Pyongyang", Land "KR" "82" "Corea del Sur" "Asia/Seoul", Land "CI" "225" "Côte d’Ivoire" "Africa/Abidjan"
+  , Land "HR" "385" "Croacia" "Europe/Zagreb", Land "DK" "45" "Dinamarca" "Europe/Copenhagen", Land "DM" "1767" "Dominica" "America/Dominica"
+  , Land "EG" "20" "Egipto" "Africa/Cairo", Land "AE" "971" "Emiratos Árabes Unidos" "Asia/Dubai", Land "ER" "291" "Eritrea" "Africa/Asmara"
+  , Land "SK" "421" "Eslovaquia" "Europe/Bratislava", Land "SI" "386" "Eslovenia" "Europe/Ljubljana", Land "EE" "372" "Estonia" "Europe/Tallinn"
+  , Land "SZ" "268" "Esuatini" "Africa/Mbabane", Land "ET" "251" "Etiopía" "Africa/Addis_Ababa", Land "PH" "63" "Filipinas" "Asia/Manila"
+  , Land "FI" "358" "Finlandia" "Europe/Helsinki", Land "FJ" "679" "Fiyi" "Pacific/Fiji", Land "GA" "241" "Gabón" "Africa/Libreville"
+  , Land "GM" "220" "Gambia" "Africa/Banjul", Land "GE" "995" "Georgia" "Asia/Tbilisi", Land "GH" "233" "Ghana" "Africa/Accra"
+  , Land "GD" "1473" "Granada" "America/Grenada", Land "GR" "30" "Grecia" "Europe/Athens", Land "GN" "224" "Guinea" "Africa/Conakry"
+  , Land "GQ" "240" "Guinea Ecuatorial" "Africa/Malabo", Land "GW" "245" "Guinea-Bisáu" "Africa/Bissau", Land "GY" "592" "Guyana" "America/Guyana"
+  , Land "HT" "509" "Haití" "America/Port-au-Prince", Land "HU" "36" "Hungría" "Europe/Budapest", Land "IN" "91" "India" "Asia/Kolkata"
+  , Land "ID" "62" "Indonesia" "Asia/Jakarta", Land "IQ" "964" "Irak" "Asia/Baghdad", Land "IR" "98" "Irán" "Asia/Tehran"
+  , Land "IE" "353" "Irlanda" "Europe/Dublin", Land "IS" "354" "Islandia" "Atlantic/Reykjavik", Land "MH" "692" "Islas Marshall" "Pacific/Majuro"
+  , Land "SB" "677" "Islas Salomón" "Pacific/Guadalcanal", Land "IL" "972" "Israel" "Asia/Jerusalem", Land "IT" "39" "Italia" "Europe/Rome"
+  , Land "JM" "1876" "Jamaica" "America/Jamaica", Land "JP" "81" "Japón" "Asia/Tokyo", Land "JO" "962" "Jordania" "Asia/Amman"
+  , Land "KZ" "7" "Kazajistán" "Asia/Almaty", Land "KE" "254" "Kenia" "Africa/Nairobi", Land "KG" "996" "Kirguistán" "Asia/Bishkek"
+  , Land "KI" "686" "Kiribati" "Pacific/Tarawa", Land "KW" "965" "Kuwait" "Asia/Kuwait", Land "LA" "856" "Laos" "Asia/Vientiane"
+  , Land "LS" "266" "Lesoto" "Africa/Maseru", Land "LV" "371" "Letonia" "Europe/Riga", Land "LB" "961" "Líbano" "Asia/Beirut"
+  , Land "LR" "231" "Liberia" "Africa/Monrovia", Land "LY" "218" "Libia" "Africa/Tripoli", Land "LI" "423" "Liechtenstein" "Europe/Vaduz"
+  , Land "LT" "370" "Lituania" "Europe/Vilnius", Land "LU" "352" "Luxemburgo" "Europe/Luxembourg", Land "MK" "389" "Macedonia del Norte" "Europe/Skopje"
+  , Land "MG" "261" "Madagascar" "Indian/Antananarivo", Land "MY" "60" "Malasia" "Asia/Kuala_Lumpur", Land "MW" "265" "Malaui" "Africa/Blantyre"
+  , Land "MV" "960" "Maldivas" "Indian/Maldives", Land "ML" "223" "Mali" "Africa/Bamako", Land "MT" "356" "Malta" "Europe/Malta"
+  , Land "MA" "212" "Marruecos" "Africa/Casablanca", Land "MU" "230" "Mauricio" "Indian/Mauritius", Land "MR" "222" "Mauritania" "Africa/Nouakchott"
+  , Land "FM" "691" "Micronesia" "Pacific/Pohnpei", Land "MD" "373" "Moldavia" "Europe/Chisinau", Land "MC" "377" "Mónaco" "Europe/Monaco"
+  , Land "MN" "976" "Mongolia" "Asia/Ulaanbaatar", Land "ME" "382" "Montenegro" "Europe/Podgorica", Land "MZ" "258" "Mozambique" "Africa/Maputo"
+  , Land "MM" "95" "Myanmar (Birmania)" "Asia/Yangon", Land "NA" "264" "Namibia" "Africa/Windhoek", Land "NR" "674" "Nauru" "Pacific/Nauru"
+  , Land "NP" "977" "Nepal" "Asia/Kathmandu", Land "NE" "227" "Níger" "Africa/Niamey", Land "NG" "234" "Nigeria" "Africa/Lagos"
+  , Land "NO" "47" "Noruega" "Europe/Oslo", Land "NZ" "64" "Nueva Zelanda" "Pacific/Auckland", Land "OM" "968" "Omán" "Asia/Muscat"
+  , Land "NL" "31" "Países Bajos" "Europe/Amsterdam", Land "PK" "92" "Pakistán" "Asia/Karachi", Land "PW" "680" "Palaos" "Pacific/Palau"
+  , Land "PG" "675" "Papúa Nueva Guinea" "Pacific/Port_Moresby", Land "PL" "48" "Polonia" "Europe/Warsaw", Land "PT" "351" "Portugal" "Europe/Lisbon"
+  , Land "GB" "44" "Reino Unido" "Europe/London", Land "CF" "236" "República Centroafricana" "Africa/Bangui", Land "CD" "243" "República Democrática del Congo" "Africa/Kinshasa"
+  , Land "RW" "250" "Ruanda" "Africa/Kigali", Land "RO" "40" "Rumanía" "Europe/Bucharest", Land "RU" "7" "Rusia" "Europe/Moscow"
+  , Land "WS" "685" "Samoa" "Pacific/Apia", Land "KN" "1869" "San Cristóbal y Nieves" "America/St_Kitts", Land "SM" "378" "San Marino" "Europe/San_Marino"
+  , Land "VC" "1784" "San Vicente y las Granadinas" "America/St_Vincent", Land "LC" "1758" "Santa Lucía" "America/St_Lucia", Land "ST" "239" "Santo Tomé y Príncipe" "Africa/Sao_Tome"
+  , Land "SN" "221" "Senegal" "Africa/Dakar", Land "RS" "381" "Serbia" "Europe/Belgrade", Land "SC" "248" "Seychelles" "Indian/Mahe"
+  , Land "SL" "232" "Sierra Leona" "Africa/Freetown", Land "SG" "65" "Singapur" "Asia/Singapore", Land "SY" "963" "Siria" "Asia/Damascus"
+  , Land "SO" "252" "Somalia" "Africa/Mogadishu", Land "LK" "94" "Sri Lanka" "Asia/Colombo", Land "ZA" "27" "Sudáfrica" "Africa/Johannesburg"
+  , Land "SD" "249" "Sudán" "Africa/Khartoum", Land "SS" "211" "Sudán del Sur" "Africa/Juba", Land "SE" "46" "Suecia" "Europe/Stockholm"
+  , Land "CH" "41" "Suiza" "Europe/Zurich", Land "SR" "597" "Surinam" "America/Paramaribo", Land "TH" "66" "Tailandia" "Asia/Bangkok"
+  , Land "TW" "886" "Taiwán" "Asia/Taipei", Land "TZ" "255" "Tanzania" "Africa/Dar_es_Salaam", Land "TJ" "992" "Tayikistán" "Asia/Dushanbe"
+  , Land "PS" "970" "Territorios Palestinos" "Asia/Hebron", Land "TL" "670" "Timor-Leste" "Asia/Dili", Land "TG" "228" "Togo" "Africa/Lome"
+  , Land "TO" "676" "Tonga" "Pacific/Tongatapu", Land "TT" "1868" "Trinidad y Tobago" "America/Port_of_Spain", Land "TN" "216" "Túnez" "Africa/Tunis"
+  , Land "TM" "993" "Turkmenistán" "Asia/Ashgabat", Land "TR" "90" "Turquía" "Europe/Istanbul", Land "TV" "688" "Tuvalu" "Pacific/Funafuti"
+  , Land "UA" "380" "Ucrania" "Europe/Kyiv", Land "UG" "256" "Uganda" "Africa/Kampala", Land "UZ" "998" "Uzbekistán" "Asia/Tashkent"
+  , Land "VU" "678" "Vanuatu" "Pacific/Efate", Land "VN" "84" "Vietnam" "Asia/Ho_Chi_Minh", Land "YE" "967" "Yemen" "Asia/Aden"
+  , Land "DJ" "253" "Yibuti" "Africa/Djibouti", Land "ZM" "260" "Zambia" "Africa/Lusaka", Land "ZW" "263" "Zimbabue" "Africa/Harare" ]
+
+-- The commonest first, or none if there is only one.
+zonesOf :: String -> [(String, String)]
+zonesOf = \case
+  "AR" -> [("America/Argentina/Buenos_Aires", "Buenos Aires"), ("America/Argentina/Catamarca", "Catamarca"), ("America/Argentina/Cordoba", "Córdoba, Santa Fe, Entre Ríos y el litoral"), ("America/Argentina/Jujuy", "Jujuy"), ("America/Argentina/La_Rioja", "La Rioja"), ("America/Argentina/Mendoza", "Mendoza"), ("America/Argentina/Rio_Gallegos", "Santa Cruz"), ("America/Argentina/Salta", "Salta, Neuquén, La Pampa y Río Negro"), ("America/Argentina/San_Juan", "San Juan"), ("America/Argentina/San_Luis", "San Luis"), ("America/Argentina/Tucuman", "Tucumán"), ("America/Argentina/Ushuaia", "Tierra del Fuego")]
+  "BR" -> [("America/Sao_Paulo", "Brasilia, San Pablo y Río"), ("America/Bahia", "Bahía"), ("America/Fortaleza", "Fortaleza"), ("America/Recife", "Recife"), ("America/Belem", "Belém"), ("America/Manaus", "Manaos"), ("America/Cuiaba", "Cuiabá"), ("America/Campo_Grande", "Campo Grande"), ("America/Porto_Velho", "Porto Velho"), ("America/Boa_Vista", "Boa Vista"), ("America/Rio_Branco", "Río Branco"), ("America/Noronha", "Fernando de Noronha")]
+  "MX" -> [("America/Mexico_City", "Ciudad de México"), ("America/Monterrey", "Monterrey"), ("America/Merida", "Mérida"), ("America/Cancun", "Cancún"), ("America/Chihuahua", "Chihuahua"), ("America/Ciudad_Juarez", "Ciudad Juárez"), ("America/Hermosillo", "Hermosillo"), ("America/Mazatlan", "Mazatlán"), ("America/Tijuana", "Tijuana")]
+  "US" -> [("America/New_York", "Este (Nueva York)"), ("America/Chicago", "Centro (Chicago)"), ("America/Denver", "Montaña (Denver)"), ("America/Phoenix", "Arizona (Phoenix)"), ("America/Los_Angeles", "Pacífico (Los Ángeles)"), ("America/Anchorage", "Alaska"), ("Pacific/Honolulu", "Hawái")]
+  "CL" -> [("America/Santiago", "Santiago"), ("America/Punta_Arenas", "Magallanes"), ("America/Coyhaique", "Aysén"), ("Pacific/Easter", "Isla de Pascua")]
+  "EC" -> [("America/Guayaquil", "Quito y Guayaquil"), ("Pacific/Galapagos", "Galápagos")]
+  "ES" -> [("Europe/Madrid", "Península y Baleares"), ("Atlantic/Canary", "Canarias")]
+  "PT" -> [("Europe/Lisbon", "Continente"), ("Atlantic/Madeira", "Madeira"), ("Atlantic/Azores", "Azores")]
+  "CA" -> [("America/Toronto", "Este (Toronto)"), ("America/Winnipeg", "Centro (Winnipeg)"), ("America/Regina", "Saskatchewan"), ("America/Edmonton", "Montaña (Edmonton)"), ("America/Vancouver", "Pacífico (Vancouver)"), ("America/Halifax", "Atlántico (Halifax)"), ("America/St_Johns", "Terranova")]
+  "AU" -> [("Australia/Sydney", "Sídney y Melbourne"), ("Australia/Brisbane", "Brisbane"), ("Australia/Adelaide", "Adelaida"), ("Australia/Darwin", "Darwin"), ("Australia/Perth", "Perth"), ("Australia/Hobart", "Hobart")]
+  "RU" -> [("Europe/Moscow", "Moscú"), ("Europe/Kaliningrad", "Kaliningrado"), ("Europe/Samara", "Samara"), ("Asia/Yekaterinburg", "Ekaterimburgo"), ("Asia/Omsk", "Omsk"), ("Asia/Krasnoyarsk", "Krasnoyarsk"), ("Asia/Irkutsk", "Irkutsk"), ("Asia/Yakutsk", "Yakutsk"), ("Asia/Vladivostok", "Vladivostok"), ("Asia/Magadan", "Magadán"), ("Asia/Kamchatka", "Kamchatka")]
+  "ID" -> [("Asia/Jakarta", "Yakarta"), ("Asia/Makassar", "Macasar"), ("Asia/Jayapura", "Jayapura")]
+  "NZ" -> [("Pacific/Auckland", "Auckland"), ("Pacific/Chatham", "Chatham")]
+  "MN" -> [("Asia/Ulaanbaatar", "Ulán Bator"), ("Asia/Hovd", "Hovd")]
+  "CD" -> [("Africa/Kinshasa", "Kinshasa"), ("Africa/Lubumbashi", "Lubumbashi")]
+  "PG" -> [("Pacific/Port_Moresby", "Puerto Moresby"), ("Pacific/Bougainville", "Bougainville")]
+  "KI" -> [("Pacific/Tarawa", "Tarawa"), ("Pacific/Enderbury", "Kanton"), ("Pacific/Kiritimati", "Kiritimati")]
+  "FM" -> [("Pacific/Pohnpei", "Pohnpei"), ("Pacific/Kosrae", "Kosrae"), ("Pacific/Chuuk", "Chuuk")]
+  _ -> []

@@ -76,7 +76,7 @@ main = do
   logo <- picture "logo" 512
   ok "logo" (saveLogo set s0 logo)
   p <- always db (profile s0)
-  ok "profile" (saveProfile set s0 p {legalName = "Aurora Cafés SRL", taxId = "217654320019", address = "18 de Julio 1420", city = "Montevideo", category = "Gastronomía", description = "Café de especialidad, tortas del día y meriendas. Tres locales en Montevideo.", email = "hola@example.com", phone = "099 123 456", web = "https://aurora.example.com", instagram = "@cafeaurora"})
+  ok "profile" (saveProfile set s0 p {legalName = "Aurora Cafés SRL", taxId = "217654330015", address = "18 de Julio 1420", city = "Montevideo", category = "Gastronomía", description = "Café de especialidad, tortas del día y meriendas. Tres locales en Montevideo.", email = "hola@example.com", phone = "099 123 456", web = "https://aurora.example.com", instagram = "@cafeaurora"})
   let MerchantsId m = s0.merchant
       runs = Who {user = boss, name = "Romina Paz", email = "equipo@example.com", lang = "es", staff = True, confirmed = True, seat = Nothing}
   ok "tax" (Staff.does set boss (m, TaxOk))
@@ -84,7 +84,7 @@ main = do
   ok "asks" (Staff.does set boss (m, SetAsks True))
   ok "agreement" (Staff.does set boss (m, Agree (Agreement {cardPoints = 1000, voucherPoints = 1200, every = Month, days = 10, confirmed = True, since = ""})))
   s <- seatNow
-  let account = NewBank {country = "UY", holder = "Aurora Cafés SRL", bank = "Banco República", details = [("account", "001234567 00001"), ("taxId", "217654320019")], proof = Nothing}
+  let account = NewBank {country = "UY", holder = "Aurora Cafés SRL", bank = "Banco República", details = [("account", "001234567 00001"), ("taxId", "217654330015")], proof = Nothing}
   ok "company" (saveCompany (Company {country = "UY", name = set.brand ++ " Uruguay S.A.", taxName = "RUT", taxId = "210000000018", address = "Calle de ejemplo 123, Montevideo"}))
   ok "company" (saveCompany (Company {country = "", name = set.brand ++ " International LLC", taxName = "EIN", taxId = "00-0000000", address = "100 Example Street, Wilmington, Delaware, Estados Unidos"}))
   sealed <- seal secret (sealing account.details)
@@ -107,7 +107,7 @@ main = do
   ok "confirm" (() <$ confirmMail set hugo "000000")
   s2 <- always db (whoIs "Portal" other Nothing) >>= \w -> case w >>= (.seat) of { Just x -> pure x; Nothing -> putStrLn "no seat" >> exitWith (ExitFailure 1) }
   p2 <- always db (profile s2)
-  ok "profile" (saveProfile set s2 p2 {legalName = "Puerto Libros SA", taxId = "30-71234567-1", address = "Defensa 800", city = "Buenos Aires", category = "Librerías", description = "Libros usados y nuevos."})
+  ok "profile" (saveProfile set s2 p2 {legalName = "Puerto Libros SA", taxId = "30-71234567-1", address = "Defensa 800", city = "Buenos Aires", category = "Librería y regalos", description = "Libros usados y nuevos."})
   let theirs = NewBank {country = "AR", holder = "Hugo Lima", bank = "Banco del Sur", details = [("account", "2850590940090418135201"), ("alias", "PUERTO.LIBROS"), ("taxId", "20-12345678-6")], proof = Just (Upload {name = "constancia.pdf", type_ = "application/pdf", content = paper "Constancia de cuenta" [("Titular", "Hugo Lima"), ("CBU", "2850590940090418135201")], width = 0})}
   sealed2 <- seal secret (sealing theirs.details)
   ok "bank" (addBank s2 sealed2 theirs)
@@ -117,7 +117,7 @@ main = do
   ok "confirm" (() <$ confirmMail set nadia "000000")
   s3 <- always db (whoIs "Portal" only Nothing) >>= \w -> case w >>= (.seat) of { Just x -> pure x; Nothing -> putStrLn "no seat" >> exitWith (ExitFailure 1) }
   p3 <- always db (profile s3)
-  ok "profile" (saveProfile set s3 p3 {legalName = "Nadia Acosta", taxId = "218765430012", category = "Belleza", description = "Cortes, color y peinados."})
+  ok "profile" (saveProfile set s3 p3 {legalName = "Nadia Acosta", taxId = "218765430016", category = "Belleza y bienestar", description = "Cortes, color y peinados."})
   -- what it sells
   let product name description offer asks = ok name (saveProduct s (Product {id = 0, name, description, offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = ""}))
       lot i stock when_' = do

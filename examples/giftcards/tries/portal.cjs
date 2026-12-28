@@ -37,14 +37,14 @@ require('./people.cjs')(({ trial, buy }) => [
   }),
   trial('a new merchant signs up and gets ready to sell', async person => {
     const n = Date.now(), email = `nueva${n}@example.com`, eva = await person(), staff = await person('equipo@example.com');
-    await eva.go('/entrar'); await eva.follow('Creá tu cuenta');
-    await eva.click('Crear la cuenta'); await eva.wronged();
+    await eva.go('/entrar'); await eva.follow('Registrate');
+    await eva.click('Crear cuenta'); await eva.wronged();
     await eva.page.getByText(/^Gift cards: saldo/).click(); await eva.page.getByText(/^Descuentos: un/).click();
-    await eva.write('Nombre de tu comercio', 'Librería ' + n); await eva.write('Tu nombre', 'Eva Prueba'); await eva.write('Tu email', email); await eva.write('Tu celular', '099 555 123'); await eva.write('Contraseña', 'secreta123');
-    await eva.page.getByText('Acepto los Términos y Condiciones').click(); await eva.click('Crear la cuenta'); await eva.see('Confirmá tu email');
-    await eva.write('Código', '000000'); await eva.click('Confirmar'); await eva.wronged();
+    await eva.write('Nombre comercial', 'Librería ' + n); await eva.write('Nombre y apellido', 'Eva Prueba'); await eva.write('Tu email', email); await eva.write('Tu celular', '099 555 123'); await eva.write('Contraseña', 'secreta123');
+    await eva.page.getByText('Acepto los Términos y Condiciones').click(); await eva.click('Crear cuenta'); await eva.see('Confirmá tu email');
+    await eva.write('Código', '000000'); await eva.click('Verificar y continuar'); await eva.wronged();
     let code; for (let i = 0; i < 40 && !code; i++) { const { rows } = await staff.call('mail', { text: email, which: '', page: 0 }); code = rows[0] && (rows[0].body.match(/\b\d{6}\b/) || [])[0]; if (!code) await eva.page.waitForTimeout(200); }
-    await eva.write('Código', code); await eva.click('Confirmar'); await eva.see('Primeros pasos'); await eva.picture('first-steps');
+    await eva.write('Código', code); await eva.click('Verificar y continuar'); await eva.see('¡Tu cuenta está lista!'); await eva.follow('Inicio'); await eva.see('Primeros pasos'); await eva.picture('first-steps');
     await eva.go('/catalogo/nuevo?tipo=GiftCard'); await eva.write('Nombre', 'Para leer'); await eva.write('Monto', '1.500'); await eva.click('Guardar y salir');
     await eva.page.getByRole('heading', { name: 'Para leer' }).waitFor(); await eva.follow('Crear lote'); await eva.choose('Se canjean en el portal'); await eva.write('¿Cuántos códigos?', '25'); await eva.choose('Sin vencimiento'); await eva.click('Cargar los códigos'); await eva.see('25 códigos'); await eva.click('Activar'); await eva.see('El producto está activo');
     await eva.go('/sucursales'); await eva.click('Crear sucursal'); await eva.write('Nombre', 'La única'); await eva.write('Dirección', 'Colonia 10'); await eva.write('Ciudad', 'Montevideo'); await eva.click('Guardar la sucursal'); await eva.page.locator('td', { hasText: 'La única' }).waitFor();

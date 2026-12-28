@@ -2,21 +2,27 @@
 module Home (Model, Msg, start, update, view) where
 
 import Api
+import Browser (copy)
+import qualified Confirm
 import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust)
 import qualified Data.String as S
 import Domain
+import qualified Topics
+import Inviting
 import Look
 import Vef
 import Vef.Html hiding (start)
 import Vef.Url
 
-data Model = Model {home :: Loading Home, code' :: String}
+data Model = Model {home :: Loading Home, code' :: String, confirm :: Form}
   deriving (ToJson, FromJson)
 
-data Msg = Got' (Loading Home) | Again | Wrote String | Look'
+data Msg = Got' (Loading Home) | Again | Wrote String | Look' | InConfirm Confirm.Msg | Alone | Hidden (Loading Done) | Copy String | Copied (Either String ())
 
 start :: Env -> (Model, [Cmd Msg])
-start env = (Model {home = Waiting, code' = ""}, load env)
+start env = (m, load env ++ [InConfirm <$> c | not env.person.confirmed, c <- Confirm.start])
+  where m = Model {home = Waiting, code' = "", confirm = blank}
 
 load :: Env -> [Cmd Msg]
 load env = [ask env.server portal.home (case branchesOf env of { [b] -> Just b.id; _ -> Nothing }) Got']
@@ -26,32 +32,88 @@ update env msg m = case msg of
   Got' h -> (m {home = h}, [], Quiet)
   Again -> (m, load env, Quiet)
   Wrote c -> (m {code' = c}, [], Quiet)
+  InConfirm x ->
+    let (confirm, cs, news, isIt) = Confirm.update env.server x m.confirm
+        m' = m {confirm}
+     in if isIt then (m', load env, Anew "Tu mail está confirmado") else (m', map (fmap InConfirm) cs, news)
+  Alone -> (m, [ask env.server portal.alone () Hidden], Quiet)
+  Hidden _ -> (m, load env, Quiet)
+  Copy t -> (m, [perform (Copied <$> copy t)], Quiet)
+  Copied r -> (m, [], either (\_ -> Say "No pudimos copiarlo: seleccionalo y copialo a mano") (\_ -> Say "Copiado") r)
   Look' -> (m, [goTo (at ["canjear"] |> withParam "codigo" (S.strip m.code'))], Quiet)
 
 view :: Env -> Model -> Html Msg
-view env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) []
-  ([ div [class_ "desk"] [form [class_ "quick", onSubmit Look']
+view env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) ([goesAct ["catalogo"] "Ver tus productos" | may env SeeCatalog] ++ [goesMain ["catalogo", "nuevo"] "Crear producto" | may env EditProducts])
+  (once' m.home Again (\h -> case h.begun of { Just b -> [firstSteps env m h b]; Nothing -> reminders env m h })
+   ++ [ div [class_ "desk"] [form [class_ "quick", onSubmit Look']
        [ label [for_ "quick"] [text "¿Te traen un código?"]
        , div [class_ "row"] [input [id_ "quick", type_ "text", class_ "code", value m.code', onInput Wrote, attribute "autocomplete" "off", attribute "spellcheck" "false"] [], button [type_ "submit", class_ "main"] [text "Validar"]] ], today]
    | may env Redeem ]
-   ++ once' m.home Again (\h ->
-     [notice "warn" [p [] [text "Tu cuenta está en revisión. Para aprobarla falta: "], ul [] [li [] [goes ["perfil"] what] | (what, _) <- h.missing]] | not (null h.missing)]
-       ++ (if null h.steps then [] else
-         [ section [] [h2 [] [text "Primeros pasos"], ol [class_ "steps"] [li [class_ (if st.done then "done" else "")]
-             [ div [] [strong [] [text st.title], p [class_ "hint"] [text st.about]]
-             , if st.done then mark "good" "Hecho" else link (fromAddress st.to) [class_ "button"] [text "Empezar"] ] | st <- h.steps]] ])
-       ++ [ dl [class_ "stats"]
-              ([stat "Vendido este mes" (sums h.sold) (plural h.sales "venta" "ventas") | may env SeeNumbers]
-                ++ [stat "Canjes del mes" (grouped h.redeemed) (if may env Redeem then "" else "Hoy, " ++ show h.todayHere)] ++ [stat "Productos a la venta" (show h.activeProducts) "" | may env SeeCatalog]) ]
-       ++ [notice "" [text ("De lo vendido, " ++ sums h.noAgreement ++ " todavía no tienen comisión ni neto: se calculan cuando confirmemos tu acuerdo comercial.")] | not (null h.noAgreement)]
-       ++ [notice "" [text (plural h.unlocated "sucursal no tiene" "sucursales no tienen" ++ " su lugar en el mapa. "), goes ["sucursales"] "Marcarlo"] | h.unlocated > 0, may env EditBranches]
-       ++ [ section []
+   ++ (case m.home of
+     Got h ->
+       [ dl [class_ "stats"]
+              ((if env.seat.money then [stat "Vendido este mes" (sums h.sold) (plural h.sales "venta" "ventas") | may env SeeNumbers] else [stat "Entregados este mes" (grouped h.handed) (if h.handed == 1 then "código" else "códigos") | may env SeeNumbers])
+                ++ [stat "Canjes del mes" (grouped h.redeemed) (if may env Redeem then "" else "Hoy, " ++ show h.todayHere)] ++ [stat "Productos activos" (show h.activeProducts) "" | may env SeeCatalog])
+       , div [] [notice "" [text ("De lo vendido, " ++ sums h.noAgreement ++ " todavía no tienen comisión ni neto: se calculan cuando confirmemos tu acuerdo comercial.")] | not (null h.noAgreement)]
+       , section []
               [ h2 [] [text "Últimos canjes"]
               , if null h.latest then empty' "Acá van a aparecer los códigos que canjees." [] else
-                  grid ["Número", "Cuándo", "Producto", "Usó", "Sucursal"] [(show r.id, [goes ["canjes", show r.id] (rdm r.number), text (dated r.at), text r.product, text (maybe r.offer (price r.currency) r.amount), text r.branch]) | r <- h.latest] ] ]
-       ++ [notice "" [strong [] [text "Invitá a tu equipo. "], text "Quien atiende puede canjear con su propio usuario. ", goes ["equipo"] "Invitar"] | h.alone, may env HandleTeam]))
+                  grid ["Número", "Cuándo", "Producto", "Usó", "Sucursal"] [(show r.id, [goes ["canjes", show r.id] (rdm r.number), text (dated r.at), text r.product, text (maybe r.offer (price r.currency) r.amount), text r.branch]) | r <- h.latest] ]
+       , inviting env Copy h.invited ]
+     _ -> []))
   where
     today = div [class_ "desk-stub"] (case m.home of
       Got h -> [span [] [text "Hoy"], span [class_ "worth"] [text (show h.todayHere)], span [] [text (if h.todayHere == 1 then "canje" else "canjes")]]
       _ -> [])
     stat t n about = div [class_ "stat"] [dt [] [text t], dd [] [strong [] [text n], span [class_ "hint"] [text about]]]
+
+-- From a new account to the first sale. All see how far it is, and each step has its button
+-- for who may do it.
+firstSteps :: Env -> Model -> Home -> Begun -> Html Msg
+firstSteps env m h b = section [class_ "first"]
+  [ h2 [] [text "Primeros pasos"]
+  , ol [class_ "steps numbered"] [li (class_ (if ok then "done" else if Just n == now then "now" else "") : [aria "current" "step" | Just n == now])
+      [div [] ([strong [] [text t]] ++ (if ok then [] else body)), if ok then mark "good" "Hecho" else if Just n == now then div [class_ "row"] (button' ++ [Topics.how topic "Cómo se hace"]) else nothing] | (n, (ok, t, topic, body, button')) <- numbered] ]
+  where
+    numbered = zip [1 :: Int ..] steps
+    now = case [n | (n, (False, _, _, _, _)) <- numbered] of { n : _ -> Just n; [] -> Nothing }
+    said t = [p [class_ "hint"] [text t]]
+    half = [(n, creationName s) | Just (n, s) <- [b.half]]
+    goOn = [goesMain ["catalogo", show n, "alta"] "Seguir el alta" | (n, _) <- half, may env EditProducts]
+    lacking = needed env h
+    steps =
+      [ (env.person.confirmed, "Confirmá tu mail", "empezar"
+        , if env.person.confirmed then [] else if env.seat.role == Admin then map (fmap InConfirm) (Confirm.code env.person.email "Confirmar" m.confirm) else said "Lo confirma un Administrador, con el código que le mandamos.", [])
+      , (lacking == [], "Completá el perfil del comercio", "perfil"
+        , said ("Falta: " ++ S.intercalate ", " lacking ++ "."), [goesMain ["perfil", "pasos"] "Completar perfil" | may env EditProfile])
+      , (b.products > 0 && null half || isJust b.published, "Creá tu primer " ++ (case env.seat.kinds of { [k] -> S.toLower (fst (kindNames k)); _ -> "producto" }) |> feminine, "crear"
+        , said (case half of { (_, step) : _ -> "Quedó a medias, en el paso " ++ step ++ "."; [] -> "Qué es, cuánto vale y sus códigos." }), if null half then [goesMain ["catalogo", "nuevo"] "Crear" | may env EditProducts] else goOn)
+      , (maybe False ((== InReview) . snd) b.published, "Mandá tu publicación a revisión", "publicaciones"
+        , said ("Es lo que la gente ve en el canal." ++ (if env.seat.status == Approved then "" else " Tu cuenta todavía no está aprobada: podés armarla igual, y mandarla cuando lo esté."))
+        , case b.published of
+            _ | not (null half) -> goOn
+            Just (n, _) -> [goesMain ["publicaciones", show n] "Ir a la publicación" | may env EditProducts]
+            Nothing -> [goesMain ["publicaciones"] "Armar la publicación" | may env EditProducts])
+      , (False, "Revisamos tu publicación", "publicaciones", said "No tenés que hacer nada: te avisamos por mail.", [])
+      , (False, "¡A vender!", "empezar", said "Con la publicación aprobada, tus productos están a la venta.", []) ]
+        |> withReview
+    -- all that was asked for is there, and somebody has to look at it
+    withReview xs = case xs of
+      [mail, (True, _, topic, _, _), c, d, e, g] | env.seat.status == Reviewing, env.person.confirmed, h.checking -> [mail, (True, "Completá el perfil del comercio", topic, [], []), c, onReview d, e, g]
+      _ -> xs
+    onReview (ok, t, topic, body, bs) = (ok, t, topic, body ++ said "Estamos revisando tu cuenta: una persona la mira, y te avisamos por mail.", bs)
+    feminine t = if t == "Creá tu primer gift card" then "Creá tu primera gift card" else t
+
+-- What the profile lacks. Who only gives discounts uploads the logo with the first of them.
+needed :: Env -> Home -> [String]
+needed env h = [what | (what, field) <- h.missing, not (env.seat.kinds == [Discount] && field == "logo" && isJust h.begun)]
+
+-- Once something was approved, what there is still to do.
+reminders :: Env -> Model -> Home -> [Html Msg]
+reminders env m h =
+  [notice "warn" (h2 [] [text "Confirmá tu mail para terminar"] : map (fmap InConfirm) (Confirm.code env.person.email "Confirmar" m.confirm)) | not env.person.confirmed, env.seat.role == Admin]
+    ++ [notice "warn" [strong [] [text "Completá tu perfil para empezar a vender"], ul [] [li [] [text what] | (what, _) <- h.missing], div [class_ "row"] [goesMain ["perfil", "pasos"] "Completar perfil"]] | h.missing /= [], may env EditProfile]
+    ++ [notice "" [strong [] [text "Estamos revisando tu cuenta."], text " Una persona la mira, y te avisamos por mail."] | h.checking, env.seat.status == Reviewing]
+    ++ [notice "warn" [strong [] [text "Completá tu condición frente al IVA. "], text "Con ella sabemos si la comisión va con IVA o sin IVA. ", goes ["perfil"] "Completarla"] | h.noVat, may env EditProfile]
+    ++ [notice "" [text (plural h.unlocated "sucursal no tiene" "sucursales no tienen" ++ " su lugar en el mapa. "), goes ["sucursales"] "Marcarlo"] | h.unlocated > 0, may env EditBranches]
+    ++ [notice "" [strong [] [text "Sumá a tu equipo"], p [] [text "Quien atiende puede canjear con su propio usuario, sin ver montos."], div [class_ "row"] [goesAct ["equipo"] "Ir a Equipo", small' Alone "Ahora no"]] | h.alone, env.seat.status == Approved, may env HandleTeam]
