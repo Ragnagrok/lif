@@ -147,11 +147,23 @@ one was changed: sections with their prices, and a line for who waits. The avera
 | to write it, in thousands of tokens | 566 | 1,536 |
 | to change it | 573 | 786 |
 | lines of the program at the end | 700 | 1,700 |
-| orders in a second, with four hundred buyers | 700 to 1,400 | 1,800 to 4,300 |
 
-All of them passed every check, so what Líf gives here is less to write and to read, and what it costs is
-speed. They are few, of one task, made by who makes Líf, and Líf's agents had a version of it that had
-been corrected after a first round. None of them used `Flow`, which they saw: they wrote it with jobs.
+All of them passed every check, so what Líf gives here is less to write and to read. They are few, of one task, made by
+who makes Líf, and Líf's agents had a version of it that had been corrected after a first round. None of them used
+`Flow`, which they saw: they wrote it with jobs.
+
+And the speed, of Líf's example of a box office against what one of those agents wrote with Laravel Go, over a Postgres that
+waits for its disk:
+
+| in a second | Líf | Laravel Go |
+| --- | --- | --- |
+| orders, 100 buyers of 100 events | 7,900 | 4,100 |
+| orders, 400 buyers of one event | 2,400 | 800 |
+| orders, one buyer | 520 | 590 |
+| orders read, 100 at once | 44,000 | 57,000 |
+
+Líf does together the purchases that wait for the same row, with one write to the disk. It takes more processor for each,
+though, up to twice: with a Postgres that does not wait for the disk, Laravel Go sells two to four times as much.
 [How it was measured](https://github.com/Ragnagrok/lif/blob/main/bench/agents/README.md).
 
 ## What there is

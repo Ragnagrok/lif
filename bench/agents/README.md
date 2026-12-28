@@ -43,6 +43,28 @@ what it costs, and in what is left written. The averages of three chains:
 - **Neither queue was used as it comes by all.** The three of Laravel wrote a table of their own: its queue pushes a job after the commit, so a kill in between loses it. One of Líf
   did too, for what idle workers cost.
 
+## The speed again, 2026-12-28
+
+Líf's engine was made again after that: statements that wait for nobody go in one trip, those who write the same row go
+together, and a job begins when it is written. `examples/boxoffice`, which is by who makes Líf, against the program that
+one of the three agents wrote with Laravel Go. Orders in a second (and orders read, in the last row), the middle of five rounds in turns:
+
+| | Líf | Laravel Go | Líf, no disk | Laravel Go, no disk |
+| --- | --- | --- | --- | --- |
+| one buyer | 521 | 587 | 1353 | 2678 |
+| 100 buyers of one event | 2373 | 809 | 1967 | 8584 |
+| 400 buyers of one event | 2391 | 808 | 2004 | 8344 |
+| 100 buyers of 100 events | 7858 | 4100 | 9465 | 19334 |
+| 100 readers | 43545 | 56860 | 28235 | 45021 |
+
+- **With a Postgres that waits for its disk,** as one with orders in it has to, Líf sells two or three times as much when there are many
+  buyers. Of a hundred in one event, 99 of 100 purchases took less than 49 ms, and 360 ms in Laravel Go. Those who wait
+  for the same row are done in one commit, and the disk is what costs.
+- **Without it** (`fsync=off`), Laravel Go sells two to four times as much: Líf takes from 1.6 to 2.2 times the processor for an order.
+- One buyer alone, and who reads, are faster in Laravel Go in both.
+- It is one machine, where other things ran, and the rounds with the disk are uneven: Laravel's with 100 events went from 1575 to 4408,
+  and Líf's from 7203 to 8916.
+
 ## What it changed
 
 - The three chains of Líf left its serializable transactions for `loosely` and locks written by hand, since a crowd on one row was slow. It was not needed to be right: one of
