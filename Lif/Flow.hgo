@@ -287,9 +287,9 @@ flowing (Flows name _) body = trying Nothing 60 $ handling (jobsOf (Flows name F
       gone <- readIORef place
       case end of
         Right (Went ()) | gone < Map.size saved -> stuck r name 3600 Nothing ("it ended after " ++ show gone ++ " steps, and had given " ++ show (Map.size saved) ++ ": this program is not the one that began it")
-                        | otherwise -> job.alive >> looselyWith another job.db (unhurried >> Over <$ finish r)
+                        | otherwise -> job.alive >> looselyWith another job.db (unhurried >> JobOver <$ finish r)
         Right (Late _) -> pure (Left "a time ended out of its within")
-        Right Resting -> pure (Right Stays)
+        Right Resting -> pure (Right JobStays)
         Right (Stuck most limit why) -> stuck r name most limit why
         Left why | S.isInfixOf death why -> error why
                  | otherwise -> stuck r name 3600 Nothing why
@@ -321,7 +321,7 @@ stuck r name most limit why = do
     rows <- sql [T "update lif_flows set failures = failures + 1, why = ", P ("=" ++ why), T " where id = ", P (put r.flow), T " returning failures"]
     let times = case rows of { [[n]] | Just k <- get n -> k; _ -> 1 }
         wait = min most (2 ^ min 20 (times - 1)) :: Int
-    Back <$ sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", step = ", P ("=" ++ at), T ", run_at = least(now() + make_interval(secs => ", P (put wait), T "::int), ", P (put limit), T "::timestamptz) where id = ", P (put r.job.number)]
+    JobBack <$ sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", step = ", P ("=" ++ at), T ", run_at = least(now() + make_interval(secs => ", P (put wait), T "::int), ", P (put limit), T "::timestamptz) where id = ", P (put r.job.number)]
 
 -- A flow that cannot go on, since when it was started, and why.
 data Trouble = Trouble {name :: String, of' :: String, since :: Time, why :: String}

@@ -130,4 +130,11 @@ require('./people.cjs')(({ trial, buy }) => [
     await tomas.go('/plataforma/comercios'); await tomas.see('Esta página no está');
     await staff.go('/plataforma/correos'); await staff.page.locator('details').first().waitFor(); await staff.picture('staff-mails'); await staff.go('/plataforma/historial'); await staff.page.locator('tbody tr').first().waitFor(); await staff.picture('staff-deeds');
   }),
+  trial('the work in the background is for who works here, and nobody else', async person => {
+    const staff = await person('equipo@example.com'), ana = await person('ana@example.com');
+    await staff.go('/plataforma'); const [work] = await Promise.all([staff.context.waitForEvent('page'), staff.follow('Trabajo de fondo')]);
+    await work.getByRole('heading', { name: 'Queues' }).waitFor(); await staff.picture('staff-work', work);
+    await work.getByRole('link', { name: 'Planned' }).click(); await work.getByText('close-periods').first().waitFor();
+    const seen = await ana.page.goto(new URL('/trabajo', work.url()).href); if (seen.status() !== 403) throw new Error('a merchant sees the work in the background');
+  }),
 ]);

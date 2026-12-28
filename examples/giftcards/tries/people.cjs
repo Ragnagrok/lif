@@ -51,7 +51,7 @@ module.exports = async trials => {
       see: text => page.getByText(text).first().waitFor(),
       // what is wrong is said, and then the focus goes there: until it does, nobody writes
       wronged: () => page.locator('.wrong').first().waitFor().then(() => page.waitForTimeout(200)),
-      picture: name => pictures && page.waitForTimeout(700).then(() => page.screenshot({ path: `${pictures}/${name}.png` })),
+      picture: (name, of = page) => pictures && of.waitForTimeout(700).then(() => of.screenshot({ path: `${pictures}/${name}.png` })),
       call: async (name, body) => (await context.request.post(`${at}/calls/${name}`, { data: JSON.stringify(body ?? []), headers: { 'Content-Type': 'application/json' } })).json(),
     };
     return me;

@@ -24,8 +24,8 @@ import Payouts
 import Schema
 
 sheets, toTell :: Queue Int
-sheets = queue "sheets"
-toTell = queue "sheet-ready"
+sheets = labelled (\n -> "sheet " ++ show n) (queue "sheets")
+toTell = labelled (\n -> "sheet " ++ show n) (queue "sheet-ready")
 
 -- What there is, and who may ask for it.
 kindsOf :: [(String, (String, May))]

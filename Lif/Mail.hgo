@@ -37,4 +37,4 @@ mailsAs page server = case server of
         Left why -> pure (Left why)
         Right () -> do
           j.alive
-          loosely j.db (sql [T "update lif_mail set sent_at = now() where job = ", P (put j.number)] >> surely ((\there -> if there then Over else Stays) <$> crossOut j.number))
+          loosely j.db (sql [T "update lif_mail set sent_at = now() where job = ", P (put j.number)] >> surely ((\there -> if there then JobOver else JobStays) <$> crossOut j.number))

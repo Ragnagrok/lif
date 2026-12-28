@@ -1,6 +1,6 @@
 -- Codes of one's own, from a sheet. What it has is looked at first and kept for a day;
 -- then the worker loads them by parts, and the lot sells when all are in.
-module Loads (preview, startLoad, loadsOf, handler, forgetPreviews, look) where
+module Loads (preview, startLoad, loadsOf, handler, loading, forgetPreviews, look) where
 
 import Access
 import Api
@@ -92,7 +92,7 @@ startLoad s ask = do
   enqueue loading ask.load
 
 loading :: Queue Int
-loading = queue "load-codes"
+loading = labelled (\n -> "sheet " ++ show n) (queue "load-codes")
 
 -- A part of a sheet, and then the next: each is written whole or not at all, and says up
 -- to which code it got. One that somebody took meanwhile is left out.

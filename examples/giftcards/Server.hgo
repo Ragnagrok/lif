@@ -9,7 +9,7 @@ import Account
 import Answers
 import Api
 import Control.Concurrent (forkIO)
-import Control.Concurrent.Async (concurrently)
+import Control.Concurrent.Async (concurrently, concurrently_)
 import Control.Monad
 import Counter (forgetPeople)
 import Data.Encoding (base64DecodeBytes)
@@ -22,14 +22,17 @@ import Domain
 import qualified Exports
 import qualified Loads
 import FakeShop
+import Lif.Alarm hiding (News (..))
+import qualified Lif.Alarm as Alarm
 import Lif.Clock
 import Letters (page)
-import Lif.Mail (mailsAs)
+import Lif.Mail (mailing, mailsAs)
 import Lif.Migration (migrate)
 import Lif.Queue
 import Lif.Safe
 import Lif.Schedule
 import Lif.Sql hiding (to)
+import Lif.Watch (watch)
 import Migrations
 import Network.HTTP.Call (callRoutes)
 import Network.HTTP.Server hiding (Handler, Settings)
@@ -78,7 +81,7 @@ working :: DB -> Settings -> Maybe (String, String) -> IO ()
 working db set smtp = do
   let handlers = mailsAs (page set) smtp : Exports.handlers db set ++ Loads.handler set : doing closing closeOf : doing assuming (assume . PayoutsId) : doing reminding (remind set . PayoutsId) : Shop.handlers db set.secret
   -- several at once: a shop that does not answer does not hold the mails
-  _ <- forkIO (work db 3 handlers)
+  _ <- forkIO (concurrently_ (work db 3 handlers) (alarms db late))
   keep db
     [ planned "close-periods" (daily 9) (\at -> Staff.everyone >>= mapM_ (\(MerchantsId n) -> enqueue closing (n, at)))
     , planned "assume-received" (daily 3) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue assuming n)) -- 00:00 in Argentina
@@ -90,6 +93,16 @@ working db set smtp = do
     , planned "sweep-coupons" (daily 7) (\_ -> Shop.sweep)
     ]
   where
+    -- who works here is told once when something is late, and once when it is not any more
+    late =
+      [ alarm "payouts" (waitsOver closing 900) (tells "Los cierres de período están atrasados")
+      , alarm "codes" (waitsOver Loads.loading 900) (tells "Las cargas de códigos están atrasadas")
+      , alarm "mails" (waitsOver mailing 900) (tells "Los correos están atrasados")
+      ]
+    tells what = \case
+      Alarm.Began why -> tellStaff what ("Se ve en " ++ set.address ++ workAt ++ "\n\n" ++ why)
+      Alarm.Ended _ -> tellStaff (what ++ ": ya no") ("Se puso al día. Se ve en " ++ set.address ++ workAt)
+
     -- One transaction for each merchant and each payout: one of them all would
     -- meet whoever is selling, again and again, and undo everyone's for one.
     closeOf (n, at) = do
@@ -97,16 +110,20 @@ working db set smtp = do
       zone <- selectOne (do { x <- from merchants; where_ (x.id .== val m); pure (col x.zone) })
       () <$ closePeriod set (dayAt (fromMaybe "UTC" zone) at) m
 
+-- Where the work in the background is seen and commanded, by who works in the platform.
+workAt :: String
+workAt = "/trabajo"
+
 -- A merchant, and the hour it was planned for: what passed while nobody was
 -- there is closed period by period.
 closing :: Queue (Int, Time)
-closing = queue "close-period"
+closing = labelled (\(n, _) -> "merchant " ++ show n) (queue "close-period")
 
 assuming :: Queue Int
-assuming = queue "assume-received"
+assuming = labelled (\n -> "payout " ++ show n) (queue "assume-received")
 
 reminding :: Queue Int
-reminding = queue "remind-received"
+reminding = labelled (\n -> "payout " ++ show n) (queue "remind-received")
 
 -- The server -----------------------------------------------------------
 
@@ -114,7 +131,7 @@ serving :: DB -> Settings -> String -> IO ()
 serving db set port = do
   shopRoutes <- fakeShop "UYU" "permiso-de-prueba" set.address
   let calls = callRoutes (counted db) (portalOf db set) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set)
-      all' = sessions db set ++ [fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ [route "GET /docs/partner" (\_ -> pure (html (reference set (groups db set))))] ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
+      all' = sessions db set ++ [fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ watch db workAt (fmap (maybe False (.staff)) . whoAsks db) ++ [route "GET /docs/partner" (\_ -> pure (html (reference set (groups db set))))] ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
   listen ("localhost:" ++ port) >>= \case
     Left why -> putStrLn why >> exitWith (ExitFailure 1)
     Right l -> do

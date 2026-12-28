@@ -99,7 +99,7 @@ data Job = Job {db :: DB, number :: Int, payload :: String, try :: Int, alive ::
 
 -- It was crossed out; it goes on being there, as a flow that waits, or was of another; or it could not go on, and was
 -- put back already.
-data End = Over | Stays | Back
+data End = JobOver | JobStays | JobBack
 
 handling :: Queue a -> (Job -> IO (Either String End)) -> Handler
 handling q does = Handler {queue = q.name, most = Just 8, longest = 3600, several = Nothing, pace = Nothing, does}
@@ -113,7 +113,7 @@ doing q f = handling q $ \j -> case decode j.payload of
     j.alive
     done <- transaction j.db $ do
       there <- crossOut j.number
-      if there then Over <$ f x else pure Stays
+      if there then JobOver <$ f x else pure JobStays
     j.alive
     pure done
 
@@ -130,7 +130,7 @@ telling q f = handling q $ \j -> case decode j.payload of
         j.alive
         done <- transaction j.db (crossOut j.number)
         j.alive
-        pure (fmap (\there -> if there then Over else Stays) done)
+        pure (fmap (\there -> if there then JobOver else JobStays) done)
 
 crossOut :: Int -> Tx e Bool
 crossOut n = surely (not . null <$> sql [T "delete from lif_jobs where id = ", P (put n), T " returning 1"])
@@ -255,9 +255,9 @@ performing alive db tally handlers j = do
   stopped <- currentContext >>= goEnded
   let count what = remember tally j what end (max 0 (round (diffSeconds end began * 1000)))
   case either Left (fromMaybe (Left "it took more than five minutes")) result of
-    Right Over -> count Finished
-    Right Stays -> pure ()
-    Right Back -> count Again
+    Right JobOver -> count Finished
+    Right JobStays -> pure ()
+    Right JobBack -> count Again
     Left why | S.isInfixOf death why -> quietly db [T "update lif_jobs set worker = null where id = ", P (put j.number)]
              | Left _ <- stopped -> pure ()
              | otherwise -> do
