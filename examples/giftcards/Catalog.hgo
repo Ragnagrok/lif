@@ -2,7 +2,7 @@
 module Catalog where
 
 import Access
-import Account (kindName)
+import Account (endProduct, kindName)
 import qualified Api
 import Api (Asks (..), ChangeLot (..), LotChange (..), Named' (..), NewLot (..), Product (..), ProductPage (..), When (..), Wrong (..), wrong)
 import Control.Monad
@@ -488,9 +488,8 @@ setProduct s (n, to') = do
     (Active, Ended) -> pure ()
     (Paused, Ended) -> pure ()
     _ -> refuse (wrong "Ese producto no puede pasar a ese estado")
-  if to' == Ended then endProductOf p else () <$ update products (\x -> [x.status .= tag to']) (\x -> x.id .== val p)
+  if to' == Ended then endProduct p else () <$ update products (\x -> [x.status .= tag to']) (\x -> x.id .== val p)
   Access.note s (case to' of { Active -> "Activó un producto"; Paused -> "Pausó un producto"; _ -> "Venció un producto" })
-  where endProductOf p = () <$ update products (\x -> [x.status .= tag Ended]) (\x -> x.id .== val p)
 
 deleteProduct :: Seat -> Int -> Tx Wrong ()
 deleteProduct s n = do

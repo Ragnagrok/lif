@@ -50,3 +50,10 @@ func WeekOf(day string) string {
 }
 
 func Valid(zone string) bool { _, err := time.LoadLocation(zone); return err == nil && zone != "" }
+
+// DaysBetween is how many days after a comes b.
+func DaysBetween(a, b string) int {
+	from, _ := time.Parse(time.DateOnly, a)
+	to, _ := time.Parse(time.DateOnly, b)
+	return int(to.Sub(from).Hours() / 24)
+}

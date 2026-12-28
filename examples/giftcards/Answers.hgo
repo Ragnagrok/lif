@@ -1,0 +1,183 @@
+-- What the server answers to each call of the pages, and who may ask it: this
+-- is the one place that says so.
+module Answers (portalOf, staffOf, channelOf) where
+
+import Access
+import Account
+import Api
+import Catalog
+import Control.Monad
+import Counter
+import qualified Data.Csv as Csv
+import Data.Json (encode)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Domain
+import Exports
+import Lif.Clock
+import Lif.Mail (Mail (..), mail)
+import Lif.Safe
+import Lif.Sql hiding (to)
+import Network.HTTP.Call (Answer (..))
+import Numbers
+import Payouts
+import Publications
+import Schema (Codes (..), RedemptionsId (..), Users (..), codes, users)
+import Shop
+import qualified Staff
+import qualified Sales
+
+-- Of someone in a merchant, whose role may do it. The server refuses the rest.
+seated :: May -> (Seat -> a -> IO b) -> Answer Who a b
+seated may go = Only (\w -> maybe False (\s -> can s.role may) w.seat) (\w a -> case w.seat of
+  Just s -> go s a
+  Nothing -> error "Only lets in those with a seat")
+
+portalOf :: DB -> Settings -> [(String, String)] -> Portal (Answer Who)
+portalOf db set bill = Portal
+  { me = Signed (\w () -> always db (me w))
+  , confirmMail = Signed (\w c -> join <$> transaction db (confirmMail set w c))
+  , sendMailCode = Signed mailCode
+  , setLang = Signed (\w l -> when (l `elem` ["es", "en", "pt"]) (always db (() <$ update users (\u -> [u.lang .= val l]) (\u -> u.id .== val w.user))))
+  , home = reading Domain.Export home
+  , profile = reading SeeCatalog (\s () -> profile s)
+  , saveProfile = writing EditMerchant (saveProfile set)
+  , saveLogo = writing EditMerchant (saveLogo set)
+  , saveContact = writing EditMerchant saveContact
+  , deleteContact = writing EditMerchant deleteContact
+  , setKind = writing ChooseKinds (setKind set)
+  , agreement = reading SeePayouts (\s () -> agreement s)
+  , branches = reading SeeCatalog (\s () -> branchList s)
+  , saveBranch = writing EditBranches saveBranch
+  , deleteBranch = writing EditBranches deleteBranch
+  , team = reading HandleTeam (\s () -> team s)
+  , invite = seated HandleTeam (\s m -> token letterDigits 40 >>= \t -> transaction db (invite set t s m))
+  , inviteAgain = seated HandleTeam (\s x -> token letterDigits 40 >>= \t -> transaction db (inviteAgain set t s x))
+  , setRole = writing HandleTeam setRole
+  , setMemberBranches = writing HandleTeam setMemberBranches
+  , removeMember = writing HandleTeam removeMember
+  , keys = reading HandleKeys (\s () -> keyList s)
+  , createKey = seated HandleKeys (\s n -> token letterDigits 40 >>= \t -> transaction db (createKey t s n))
+  , renewKey = seated HandleKeys (\s n -> token letterDigits 40 >>= \t -> transaction db (renewKey t s n))
+  , deleteKey = writing HandleKeys deleteKey
+  , banks = reading SeeBank (\s () -> bankList s.merchant)
+  , addBank = seated EditBank (\s b -> seal set.secret (encode b {proof = Nothing}) >>= \sealed -> transaction db (addBank s sealed b))
+  , withdrawBank = writing EditBank withdrawBank
+  , history = reading SeeHistory events
+  , products = reading SeeCatalog (\s () -> productsOf s Nothing)
+  , product = reading SeeCatalog productPage
+  , saveProduct = writing EditProducts saveProduct
+  , setProduct = writing EditProducts setProduct
+  , deleteProduct = writing EditProducts deleteProduct
+  , createLot = seated LoadCodes (\s l -> token letterDigits 30 >>= \seed -> transaction db (createLot seed s l))
+  , readLot = seated LoadCodes (\_ sheet' -> readCodes sheet')
+  , changeLot = writing LoadCodes changeLot
+  , setCoupons = writing SetCoupons setCoupons
+  , pubs = reading SeeCatalog (\s () -> pubsOf s Nothing)
+  , pub = reading SeeCatalog (\s n -> firstOf <$> pubsOf s (Just n))
+  , savePub = writing Publish savePub
+  , previewTerms = writing Publish previewTerms
+  , saveTerms = writing Publish saveTerms
+  , addPhoto = writing Publish addPhoto
+  , movePhoto = writing Publish movePhoto
+  , deletePhoto = writing Publish deletePhoto
+  , setPub = writing Publish setPub
+  , tryCode = seated Redeem (\s t -> transaction db (tryCode s t))
+  , verify = seated Redeem (\s v -> transaction db (verify set.secret s v))
+  , confirm = seated Redeem (\s c -> transaction db (confirm Nothing s c))
+  , tryMany = writing Redeem tryMany
+  , confirmMany = seated Redeem (\s b -> if length b.codes > 100 then pure (Left (wrong "Hasta 100 por vez")) else
+      Right <$> forM b.codes (\c -> either (\why -> BulkLine {code = c, product = "", offer = "", currency = "", amount = Nothing, result = CannotBe why}) id <$> transaction db (confirmOne s b c)))
+  , redemptions = reading Domain.Export (\s a -> do
+      rs <- redemptionsWhere s (asked a)
+      n <- howMany s (asked a)
+      pure (Listed {rows = rs, count = n}))
+  , redemption = reading Domain.Export (\s n -> firstOf <$> redemptionsWhere s anyOf {one = Just (RedemptionsId n)})
+  , reports = reading Domain.Export reportsOf
+  , sales = reading SeeNumbers salesOf
+  , numbers = reading SeeNumbers numbers
+  , payouts = reading SeePayouts (\s () -> payoutsOf (Just s.merchant) Nothing)
+  , payout = reading SeePayouts (\s n -> payoutPage s bill n)
+  , sendInvoice = writing HandlePayouts sendInvoice
+  , received = writing HandlePayouts received
+  , complain = writing HandlePayouts complain
+  , exports = reading Domain.Export (\s () -> exportsOf s)
+  , newExport = seated Domain.Export (\s e -> token letterDigits 30 >>= \seed -> transaction db (newExport seed s e))
+  , shop = reading SeeCatalog (\s () -> shopOf' s)
+  , connectShop = seated HandleShop (\s x -> connectShop db s (seal set.secret) x)
+  , setEveryLot = writing HandleShop setEveryLot
+  , disconnectShop = writing HandleShop (\s () -> disconnectShop s)
+  , retryCoupon = writing SetCoupons retryCoupon
+  }
+  where
+    reading :: May -> (Seat -> a -> Tx () b) -> Answer Who a b
+    reading may go = seated may (\s a -> always db (go s a))
+    writing :: May -> (Seat -> a -> Tx Wrong b) -> Answer Who a (Either Wrong b)
+    writing may go = seated may (\s a -> transaction db (go s a))
+    -- to the address there is, or to another, that is then the one there is
+    mailCode w address = limited db ("mail-code/" ++ show w.user) 5 3600 >>= \case
+      Left wait -> pure (Left (wrong ("Ya te mandamos varios códigos. Probá de nuevo en " ++ show (quot (wait + 59) 60) ++ " minutos")))
+      Right _ -> do
+        code <- token digits 6
+        transaction db $ do
+          let email = S.toLower (S.strip address)
+          when (email /= "" && email /= w.email) $ do
+            needs "email" "Ese email no es válido" (goodEmail email)
+            needs "email" "Tu email ya está confirmado" (not w.confirmed)
+            taken <- selectOne (do { u <- from users; where_ (u.email .== val email); pure (col u.id) })
+            needs "email" "Ese email ya tiene cuenta" (isNothing taken)
+            () <$ update users (\u -> [u.email .= val email]) (\u -> u.id .== val w.user)
+          sendCode set w.user (if email == "" then w.email else email) code
+    readCodes sheet' = do
+      let rows' = either (const (map pure (lines sheet'))) id (Csv.decodeWith (if S.elem ';' sheet' then Csv.Semicolon else Csv.Comma) (fromMaybe sheet' (S.stripPrefix "\xFEFF" sheet')))
+          cells = [S.strip c | c : _ <- rows', S.strip c /= ""]
+          values = case cells of
+            c : cs | S.toLower c `elem` ["código", "codigo", "códigos", "codigos", "code"] -> cs
+            cs -> cs
+      there <- always db (select (do { c <- from codes; where_ (oneOf (lower c.value) (map S.toLower values)); pure (col (lower c.value)) }))
+      pure (marked there values)
+    marked _ [] = []
+    marked seen (c : cs) = (c, not (wrongCode c) && not (S.toLower c `elem` seen)) : marked (S.toLower c : seen) cs
+
+firstOf :: [a] -> Maybe a
+firstOf = \case
+  x : _ -> Just x
+  [] -> Nothing
+
+staffOf :: DB -> Settings -> Staff (Answer Who)
+staffOf db set = Staff
+  { clients = reading (\() -> Staff.clients)
+  , does = writing (Staff.does set)
+  , judgeBank = writing (Staff.judgeBank set)
+  , waitingPubs = Only (.staff) (\_ () -> either (const []) id <$> transaction db Staff.waitingPubs)
+  , judgePub = writing (Staff.judgePub set)
+  , seenPub = writing (Staff.seenPub set)
+  , allPayouts = reading (\() -> payoutsOf Nothing Nothing)
+  , acceptInvoice = writing (acceptInvoice set)
+  , pay = writing (pay set)
+  , rejectPayout = writing (rejectPayout set)
+  , solveIssue = writing (solveIssue set)
+  , closePeriods = Only (.staff) (\_ day -> do
+      all' <- always db Staff.everyone
+      concat <$> forM all' (\m -> map formattedPayout <$> always db (closePeriod set day m)))
+  , mail = reading (\() -> Staff.mailsSent)
+  }
+  where
+    reading :: (a -> Tx () b) -> Answer Who a b
+    reading go = Only (.staff) (\_ a -> always db (go a))
+    writing :: (a -> Tx Wrong ()) -> Answer Who a Done
+    writing go = Only (.staff) (\_ a -> transaction db (go a))
+
+-- Who buys is only a name here: a real channel has its own accounts.
+channelOf :: DB -> Settings -> Channel (Answer String)
+channelOf db set = Channel
+  { benefits = Anyone (\() -> always db benefits)
+  , buy = Signed (\buyer b -> do
+      code <- token letterDigits 12
+      sealed <- forM b.person (seal set.secret . encode)
+      transaction db (Sales.buy code sealed buyer b))
+  , bought = Signed (\buyer () -> always db (Sales.boughtBy buyer Nothing))
+  , fillPerson = Signed (\buyer (n, person) -> do
+      sealed <- seal set.secret (encode person)
+      transaction db (Sales.fillPerson buyer sealed (n, person)))
+  }

@@ -1,0 +1,28 @@
+-- The periods that a payout is of. A day is a text, as in Lif.Clock.
+module Periods (closed, periodName, ofMonth) where
+
+import Domain
+import Lif.Clock
+import qualified Data.String as S
+
+-- The last one that was over when this day began: its first day and its last.
+closed :: Every -> String -> (String, String)
+closed every today = case every of
+  Month -> (addMonths first (-1), addDays first (-1))
+  Fortnight
+    | S.drop 8 today > "15" -> (first, addDays first 14)
+    | otherwise -> (addDays (addMonths first (-1)) 15, addDays first (-1))
+  Week -> let monday = addDays today (1 - weekdayOf today) in (addDays monday (-7), addDays monday (-1))
+  where first = ofMonth today
+
+ofMonth :: String -> String
+ofMonth day = S.take 8 day ++ "01"
+
+periodName :: Every -> String -> String
+periodName every since = case every of
+  Month -> month
+  Fortnight -> (if S.drop 8 since == "01" then "1.ª" else "2.ª") ++ " quincena de " ++ month
+  Week -> "Semana " ++ weekOf since
+  where
+    month = fromMaybe "" (lookup (S.take 2 (S.drop 5 since)) names) ++ " de " ++ S.take 4 since
+    names = [("01", "enero"), ("02", "febrero"), ("03", "marzo"), ("04", "abril"), ("05", "mayo"), ("06", "junio"), ("07", "julio"), ("08", "agosto"), ("09", "septiembre"), ("10", "octubre"), ("11", "noviembre"), ("12", "diciembre")]

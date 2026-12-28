@@ -1,0 +1,64 @@
+-- A shop on the web that stands for a real one: it keeps coupons, and when one
+-- is used in an order it tells who made it, as a shop's webhook does.
+module FakeShop (fakeShop) where
+
+import Control.Concurrent.MVar
+import Control.Monad
+import qualified Crypto.Hash as Hash
+import Data.Json
+import qualified Data.Map as Map
+import Data.Map (Map)
+import qualified Data.String as S
+import Network.HTTP.Server
+import Network.HTTP (send)
+import Shop (Spec (..), Store (..), Used (..))
+
+data Kept = Kept {spec :: Spec, left :: Maybe Int}
+
+data State = State {coupons :: Map String Kept, orders :: Int, down :: Bool}
+
+-- Its routes under /tienda, the token it takes, and where it tells of an order.
+fakeShop :: String -> String -> String -> IO [Route]
+fakeShop currency secret own = do
+  state <- newMVar (State {coupons = Map.empty, orders = 100, down = False})
+  let allowed r go
+        | header "Authorization" r /= Just ("Bearer " ++ secret) = pure (withStatus 401 (text "Ese permiso no es de esta tienda"))
+        | otherwise = readMVar state >>= \s -> if s.down then pure (withStatus 503 (text "La tienda está caída")) else go
+      key = S.toLower . pathValue "code"
+  pure
+    [ route "GET /tienda/api/store" (\r -> allowed r (pure (json (Store {name = "Tienda de prueba", currency}))))
+    , route "POST /tienda/api/coupons" (\r -> allowed r (case decode r.body of
+        Left why -> pure (withStatus 422 (text why))
+        Right spec -> modifyMVar state $ \s -> pure (case Map.lookup (S.toLower spec.code) s.coupons of
+          Just k | k.spec /= spec -> (s, withStatus 422 (text "Ya hay un cupón con ese código y otras condiciones"))
+          Just _ -> (s, json True)
+          Nothing -> (s {coupons = Map.insert (S.toLower spec.code) (Kept {spec, left = spec.uses}) s.coupons}, withStatus 201 (json True)))))
+    , route "PUT /tienda/api/coupons/{code}" (\r -> allowed r (case decodeWith (field "until") r.body of
+        Left why -> pure (withStatus 422 (text why))
+        Right until -> modifyMVar state (\s -> pure (s {coupons = Map.adjust (\k -> k {spec = k.spec {until}}) (key r) s.coupons}, json True))))
+    , route "DELETE /tienda/api/coupons/{code}" (\r -> allowed r (modifyMVar state (\s -> pure (s {coupons = Map.delete (key r) s.coupons}, json True))))
+    , route "GET /tienda" (\r -> html . shown (fromMaybe "" (queryParam "dice" r)) <$> readMVar state)
+    , route "POST /tienda/caida" (\_ -> modifyMVar_ state (\s -> pure (s {down = not s.down})) >> pure (redirect "/tienda"))
+    , route "POST /tienda/comprar" (\r -> do
+        let code = S.toLower (S.strip (fromMaybe "" (formValue "code" r)))
+        result <- modifyMVar state $ \s -> pure (case Map.lookup code s.coupons of
+          Just k | k.left /= Just 0 -> (s {coupons = Map.insert code (k {left = subtract 1 <$> k.left}) s.coupons, orders = s.orders + 1}, Just (k.spec.code, s.orders + 1))
+          _ -> (s, Nothing))
+        case result of
+          Nothing -> pure (redirect "/tienda?dice=no")
+          Just (coupon, n) -> do
+            let body = encode (Used' {coupon, order = show n})
+            _ <- send (withHeader "X-Signature" (Hash.hmacSha256 secret body) (withBody "application/json" body (request "POST" (own ++ fromMaybe "" (formValue "to" r)))))
+            pure (redirect ("/tienda?dice=" ++ show n)))
+    ]
+  where
+    shown said s = unlines
+      ([ "<!doctype html><html lang=es><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Tienda de prueba</title>"
+       , "<style>body{font:16px/1.5 system-ui;max-width:40rem;margin:2rem auto;padding:0 1rem}td,th{text-align:left;padding:.3rem 1rem .3rem 0}input,button{font:inherit;padding:.3rem .6rem}</style>"
+       , "<h1>Tienda de prueba</h1><p>Hace de la tienda online de un comercio. Su dirección es <code>" ++ escapeHtml own ++ "/tienda/api</code> y su permiso <code>" ++ escapeHtml secret ++ "</code>.</p>"
+       , case said of { "" -> ""; "no" -> "<p><b>Ese cupón no sirve.</b></p>"; n -> "<p><b>Listo: orden " ++ escapeHtml n ++ ".</b></p>" }
+       , "<form method=post action=/tienda/caida><button>" ++ (if s.down then "Levantar la tienda" else "Hacer que se caiga") ++ "</button></form>"
+       , "<table><tr><th>Cupón<th>Vale<th>Usos<th></tr>" ]
+      ++ [ "<tr><td><code>" ++ escapeHtml k.spec.code ++ "</code><td>" ++ escapeHtml (k.spec.kind ++ " " ++ k.spec.value ++ k.spec.product) ++ "<td>" ++ maybe "sin límite" show k.left
+           ++ "<td><form method=post action=/tienda/comprar><input type=hidden name=code value='" ++ escapeHtml k.spec.code ++ "'><input name=to size=18 value='/avisos/tienda/1' aria-label='A quién avisa'> <button>Usar en una compra</button></form>" | (_, k) <- Map.toList s.coupons ]
+      ++ ["</table>"])

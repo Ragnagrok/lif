@@ -1,0 +1,60 @@
+-- What the API says, in three languages.
+module Words (Lang (..), langOf, refusalIn, general) where
+
+import Api (Refusal (..))
+import Counter (refusalText)
+import qualified Data.String as S
+
+data Lang = Es | En | Pt
+  deriving (Eq, Show)
+
+-- The first that it asks for and there is.
+langOf :: String -> Lang
+langOf header = case [l | part <- S.splitOn "," header, Just l <- [lookup (S.toLower (S.take 2 (S.strip part))) [("es", Es), ("en", En), ("pt", Pt)]]] of
+  l : _ -> l
+  [] -> Es
+
+refusalIn :: Lang -> Refusal -> String
+refusalIn lang r = case lang of
+  Es -> refusalText r
+  En -> fst (both r)
+  Pt -> snd (both r)
+
+both :: Refusal -> (String, String)
+both = \case
+  NotFound -> ("We could not find that code. Check how it is written.", "Não encontramos esse código. Verifique se está bem escrito.")
+  OtherMerchant -> ("This code belongs to another merchant and cannot be redeemed here.", "Este código é de outro estabelecimento e não pode ser usado aqui.")
+  OtherOfYours store -> ("This code belongs to " ++ store ++ ", another merchant you have access to. Switch to it to redeem the code.", "Este código é de " ++ store ++ ", outro estabelecimento ao qual você tem acesso. Troque de estabelecimento para usá-lo.")
+  AlreadyUsed _ -> ("This code has already been redeemed.", "Este código já foi usado.")
+  AlreadyReported -> ("This code was already reported as used.", "O uso deste código já foi informado.")
+  Expired _ -> ("This code has expired.", "Este código está vencido.")
+  NotSold -> ("This code has not been sold yet, so it cannot be redeemed.", "Este código ainda não foi vendido, então não pode ser usado.")
+  NotHere -> ("This code is redeemed in your own system (your till or your online shop). Redeem it there.", "Este código é usado no seu sistema (seu caixa ou sua loja online). Use-o lá.")
+  ForAll' -> ("This is one code for everyone: it is not redeemed here, but in your till or your online shop.", "É um código para todos: não é usado aqui, e sim no seu caixa ou na sua loja online.")
+  WrongBranch -> ("This product is not redeemed at the chosen branch.", "Este produto não é usado na filial escolhida.")
+  BranchNeeded -> ("Choose which branch you are at to redeem.", "Escolha em qual filial você está para poder usar.")
+  NotYourBranch -> ("You cannot redeem at this branch. Talk to a manager.", "Você não pode usar códigos nesta filial. Fale com um gerente.")
+  TooMuch _ -> ("The amount is more than what the gift card has left. Validate the code again to see its balance.", "O valor é maior que o saldo do gift card. Valide o código de novo para ver o saldo.")
+  NoParts -> ("It is used all at once: a part of it cannot be redeemed.", "É usado de uma só vez: não é possível usar só uma parte.")
+  DataMissing -> ("The details of the person using the code are missing. They have to fill them in where they got it.", "Faltam os dados de quem usa o código. A pessoa precisa preenchê-los onde o recebeu.")
+  NotVerified -> ("The document check has expired or was used for another redemption. Verify the document again.", "A verificação do documento venceu ou já foi usada. Verifique o documento de novo.")
+  NotAsked -> ("This code does not ask for a document: redeem it directly.", "Este código não pede documento: use-o diretamente.")
+  Locked n -> ("The document did not match several times in a row. Try again in " ++ show n ++ " minutes.", "O documento não coincidiu várias vezes seguidas. Tente de novo em " ++ show n ++ " minutos.")
+  NotAllowed -> ("Your role cannot redeem codes. Talk to your merchant's administrator.", "Seu perfil não pode usar códigos. Fale com o administrador.")
+  Repeated -> ("That request was already used for something else.", "Esse pedido já foi usado para outra coisa.")
+  AskedElsewhere -> ("It asks for a document: redeem it on its own.", "Pede documento: use-o individualmente.")
+
+general :: Lang -> String -> String
+general lang code = case lookup code texts of
+  Just (es, en, pt) -> case lang of { Es -> es; En -> en; Pt -> pt }
+  Nothing -> code
+  where
+    texts =
+      [ ("UNAUTHENTICATED", ("Falta la clave o no es válida.", "The key is missing or not valid.", "A chave está faltando ou não é válida."))
+      , ("ACCOUNT_CLOSED", ("La cuenta del comercio está dada de baja.", "The merchant's account is closed.", "A conta do estabelecimento foi encerrada."))
+      , ("FORBIDDEN", ("El rol de quien creó la clave no puede hacer eso.", "The role of whoever created the key cannot do that.", "O perfil de quem criou a chave não pode fazer isso."))
+      , ("API_KEY_SCOPE_MISSING", ("La clave no tiene el permiso que hace falta.", "The key lacks the needed permission.", "A chave não tem a permissão necessária."))
+      , ("API_KEY_SESSION_REQUIRED", ("Eso se hace sólo desde el portal.", "That can only be done in the portal.", "Isso só pode ser feito no portal."))
+      , ("NOT_FOUND", ("No existe lo que pediste.", "What you asked for does not exist.", "O que você pediu não existe."))
+      , ("VALIDATION_FAILED", ("Hay datos que faltan o no son válidos. Revisá los campos marcados.", "Some data is missing or not valid. Check the marked fields.", "Há dados que faltam ou não são válidos. Verifique os campos marcados."))
+      , ("TOO_MANY_REQUESTS", ("Demasiados pedidos. Esperá un momento.", "Too many requests. Wait a moment.", "Pedidos demais. Espere um momento.")) ]

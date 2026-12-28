@@ -1,0 +1,172 @@
+-- The server from outside, with the demonstration's data: Demo.hgo, then
+-- Server.hgo all PORT, and hago run -i . tries/Web.hgo http://localhost:PORT
+module Main where
+
+import Api
+import Control.Concurrent (threadDelay)
+import Control.Monad
+import Data.IORef
+import Data.Json
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Lif.Safe (letterDigits, token)
+import Network.HTTP
+import Network.HTTP.Call (Call, callPath)
+import System.Environment (getArgs)
+import System.Exit
+
+-- Who asks, by the cookies they have.
+data Browser = Browser {at :: String, jar :: IORef [(String, String)]}
+
+browser :: String -> IO Browser
+browser at = Browser at <$> newIORef []
+
+ask :: Browser -> String -> String -> String -> IO Response
+ask b method path body = do
+  cookies <- readIORef b.jar
+  let r = withHeader "Cookie" (S.intercalate "; " [k ++ "=" ++ v | (k, v) <- cookies]) (request method (b.at ++ path))
+  send (if body == "" then r else withBody "application/json" body r) >>= \case
+    Left why -> putStrLn why >> exitWith (ExitFailure 1)
+    Right a -> do
+      forM_ (header "Set-Cookie" a) (\c -> let (k, v) = S.breakOn "=" (fst (S.breakOn ";" c)) in modifyIORef b.jar (\js -> (k, S.drop 1 v) : [j | j <- js, fst j /= k]))
+      pure a
+
+calling :: (ToJson a, FromJson b) => Browser -> Call a b -> a -> IO (Either Int b)
+calling b c x = do
+  a <- ask b "POST" (callPath c) (encode x)
+  if a.status /= 200 then pure (Left a.status) else either (\e -> putStrLn (callPath c ++ ": " ++ e ++ " " ++ S.take 200 a.body) >> exitWith (ExitFailure 1)) (pure . Right) (decode a.body)
+
+signedAs :: String -> String -> IO Browser
+signedAs at email = do
+  b <- browser at
+  _ <- ask b "POST" "/sesion" (encode (LogIn {email, password = "demo12345"}))
+  pure b
+
+main :: IO ()
+main = getArgs >>= \case
+  [at] -> trial at
+  _ -> putStrLn "usage: Web.hgo http://localhost:PORT"
+
+trial :: String -> IO ()
+trial at = do
+  bad <- newIORef (0 :: Int)
+  mark <- token letterDigits 6
+  let ok what good = putStrLn ((if good then "ok    " else "WRONG ") ++ what) >> unless good (modifyIORef bad (+ 1))
+      soon what test = go (40 :: Int) where
+        go n = test >>= \good -> if good || n == 0 then ok what good else threadDelay 250000 >> go (n - 1)
+  nobody <- browser at
+  ana <- signedAs at "ana@example.com"
+  carla <- signedAs at "carla@example.com"
+  diego <- signedAs at "diego@example.com"
+  staff' <- signedAs at "equipo@example.com"
+  -- who may do what
+  r <- calling nobody portal.me ()
+  ok "nobody has no page of their own" (either (== 401) (const False) r)
+  r <- calling carla portal.me ()
+  ok "Carla serves at the counter of Centro" (case r of { Right m | Just h <- m.merchant -> h.role == Counter && h.mine == [1]; _ -> False })
+  let everything = Asked {since = "", until = "", text = "", branch = Nothing, page = 0}
+  r <- calling carla portal.sales everything
+  ok "and does not see the sales" (either (== 403) (const False) r)
+  r <- calling carla portal.redemptions everything
+  ok "but the redemptions of her branch" (case r of { Right l -> l.rows /= [] && all (\x -> x.branch == "Centro") l.rows; _ -> False })
+  r <- calling ana portal.redemptions everything
+  r' <- calling ana portal.redemptions everything {page = 1}
+  ok "a page has 30, and the next others" (case (r, r') of { (Right a, Right b) -> length a.rows == 30 && a.count > 100 && not (any (`elem` a.rows) b.rows); _ -> False })
+  r <- calling diego portal.saveProduct (Product {id = 0, name = "x", description = "", offer = Good (units 5), currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""})
+  ok "Diego keeps the accounts, and makes no products" (either (== 403) (const False) r)
+  r <- calling ana staff.clients ()
+  ok "Ana does not run the platform" (either (== 403) (const False) r)
+  r <- calling staff' staff.clients ()
+  ok "who runs it sees the merchants" (case r of { Right cs -> any (\c -> c.name == "Café Aurora") cs; _ -> False })
+  -- files
+  r <- calling ana portal.exports ()
+  let sheet = case r of { Right (x : _) | Just f <- x.file -> "/archivos/" ++ show f; _ -> "/archivos/0" }
+  a <- ask ana "GET" sheet ""
+  ok "a sheet has its heading and is downloaded" (a.status == 200 && S.isInfixOf "Número;Fecha;Código" a.body && maybe False (S.isPrefixOf "attachment") (header "Content-Disposition" a))
+  b <- ask carla "GET" sheet ""
+  c <- ask nobody "GET" sheet ""
+  ok "and not by others" (b.status == 404 && c.status == 404)
+  r <- calling nobody channel.benefits ()
+  let photos = case r of { Right bs -> concatMap (.photos) bs; _ -> [] }
+  a <- ask nobody "GET" ("/archivos/" ++ maybe "0" show (head photos)) ""
+  ok "a photo is for anyone" (a.status == 200 && header "Content-Type" a == Just "image/png")
+  -- the API
+  key <- calling ana portal.createKey ("Caja " ++ mark) >>= \case { Right (Right k) -> pure k; e -> print e >> exitWith (ExitFailure 1) }
+  buyer <- browser at
+  _ <- ask buyer "POST" "/comprador" (encode ("Prueba " ++ mark))
+  let buying product amount person ref = calling buyer channel.buy (Buy {product, amount, reference = ref, person}) >>= \case { Right (Right x) -> pure x; e -> print e >> exitWith (ExitFailure 1) }
+      api k method path body = do
+        let q = withHeader "Authorization" ("Bearer " ++ k) (withHeader "Accept-Language" "en" (request method (at ++ "/api/v1" ++ path)))
+        send (if body == [] then q else withBody "application/json" (encode (object body)) q) >>= either (\e -> putStrLn e >> exitWith (ExitFailure 1)) pure
+      saying path a = either (const "") id (decodeWith (within path) a.body)
+      raw path a = either (const JNull) id (decodeWith (within path) a.body)
+  a <- api "gck_no" "GET" "/me/branches" []
+  ok "a key that is not one: 401" (a.status == 401 && saying ["error", "code"] a == "UNAUTHENTICATED")
+  a <- api key "GET" "/me/branches" []
+  ok "the branches, and how many requests are left" (a.status == 200 && S.isInfixOf "brn_1" a.body && isJust (header "X-RateLimit-Remaining" a))
+  a <- api key "POST" "/me/redemption/validate" ["branchId" .= "brn_1"]
+  ok "without a code: 422, and which field" (a.status == 422 && saying ["error", "code"] a == "VALIDATION_FAILED" && raw ["error", "details", "code"] a /= JNull)
+  a <- api key "POST" "/me/redemption/validate" ["code" .= "NOTHERE99", "branchId" .= "brn_1"]
+  ok "a code that is not there: 404, in English" (a.status == 404 && saying ["error", "message"] a == "We could not find that code. Check how it is written.")
+  card <- buying 1 Nothing Nothing (mark ++ "-1")
+  a <- api key "POST" "/me/redemption/validate" ["code" .= S.toLower card.code, "branchId" .= "brn_1"]
+  ok "a card, with what it has" (a.status == 200 && saying ["data", "currentBalance", "amount"] a == "1000.0000" && saying ["data", "balanceUsage"] a == "multiple" && raw ["data", "beneficiary"] a == JNull)
+  a <- api key "POST" "/me/redemption/confirm" ["code" .= card.code, "branchId" .= "brn_1", "amount" .= "350.50", "metadata" .= object ["ticket" .= mark]]
+  ok "a part of it is used" (a.status == 201 && saying ["data", "remainingBalance", "amount"] a == "649.5000" && saying ["data", "metadata", "ticket"] a == mark)
+  let red = saying ["data", "id"] a
+  a <- api key "POST" "/me/redemption/confirm" ["code" .= card.code, "branchId" .= "brn_1", "amount" .= "650"]
+  ok "and no more than what is left" (a.status == 422 && saying ["error", "code"] a == "AMOUNT_EXCEEDS_BALANCE")
+  a <- api key "GET" ("/me/redemptions/" ++ red) []
+  ok "a redemption by its id" (a.status == 200 && saying ["data", "id"] a == red)
+  a <- api key "GET" "/me/redemptions?per_page=5&page=2" []
+  ok "the history, by pages" (a.status == 200 && raw ["meta", "current_page"] a == toJson (2 :: Int) && raw ["meta", "per_page"] a == toJson (5 :: Int))
+  snack <- buying 3 Nothing (Just (Person {document = "1.234.567-8", fullName = "Rosa Prueba"})) (mark ++ "-2")
+  a <- api key "POST" "/me/redemption/confirm" ["code" .= snack.code, "branchId" .= "brn_1"]
+  ok "one that asks for the document is not redeemed without it" (a.status == 422 && saying ["error", "code"] a == "BENEFICIARY_NOT_VERIFIED")
+  a <- api key "POST" "/me/redemption/verify-beneficiary" ["code" .= snack.code, "branchId" .= "brn_1", "documentNumber" .= "999"]
+  ok "another document does not match, and it says no name" (a.status == 200 && raw ["data", "match"] a == JBool False && raw ["data", "attemptsRemaining"] a == toJson (4 :: Int) && not (S.isInfixOf "Rosa" a.body))
+  a <- api key "POST" "/me/redemption/verify-beneficiary" ["code" .= snack.code, "branchId" .= "brn_1", "documentNumber" .= "12345678"]
+  ok "the right one does, however it is written" (raw ["data", "match"] a == JBool True && saying ["data", "fullName"] a == "Rosa Prueba")
+  a <- api key "POST" "/me/redemption/confirm" ["code" .= snack.code, "branchId" .= "brn_1"]
+  b <- api key "POST" "/me/redemption/confirm" ["code" .= snack.code, "branchId" .= "brn_1"]
+  ok "and then it is redeemed, once" (a.status == 201 && b.status == 422 && saying ["error", "code"] b == "CODE_ALREADY_REDEEMED")
+  -- the shop
+  _ <- calling ana portal.disconnectShop ()
+  r <- calling ana portal.connectShop (at ++ "/tienda/api", "otro")
+  ok "a shop that does not take the token is not connected" (case r of { Right (Left w) -> w.field == "token"; _ -> False })
+  r <- calling ana portal.connectShop (at ++ "/tienda/api", "permiso-de-prueba")
+  ok "with the right one it is" (r == Right (Right ()))
+  cake <- buying 5 Nothing Nothing (mark ++ "-3")
+  let couponOf code = calling ana portal.shop () >>= pure . \case { Right (Just s) -> find (\x -> x.value == code) s.coupons; _ -> Nothing }
+  soon "a code sold for the shop is a coupon in it" ((\x -> fmap (.status) x == Just "Creado") <$> couponOf cake.code)
+  form at "/tienda/comprar" [("code", cake.code), ("to", "/avisos/tienda/1")]
+  soon "used in an order, the shop tells" ((\x -> fmap (.status) x == Just "Usado") <$> couponOf cake.code)
+  r <- calling buyer channel.bought ()
+  ok "and the code is used" (case r of { Right bs -> [x.status | x <- bs, x.code == cake.code] == ["Usado"]; _ -> False })
+  a <- ask nobody "POST" "/avisos/tienda/1" (encode (object ["coupon" .= cake.code, "order" .= "1"]))
+  ok "nobody else can tell it" (a.status == 403)
+  form at "/tienda/caida" []
+  later <- buying 5 Nothing Nothing (mark ++ "-4")
+  soon "with the shop down, the coupon waits" ((\x -> fmap (.status) x == Just "Creándose") <$> couponOf later.code)
+  form at "/tienda/caida" []
+  -- out
+  _ <- ask carla "POST" "/salir" ""
+  r <- calling carla portal.me ()
+  ok "who signs out is out" (either (== 401) (const False) r)
+  -- the limit, at the end since it takes the key's minute
+  statuses <- forM [1 .. 125 :: Int] (\_ -> (.status) <$> api key "GET" "/me/branches" [])
+  a <- api key "GET" "/me/branches" []
+  ok "more than 120 in a minute: 429, and when to come back" (429 `elem` statuses && a.status == 429 && isJust (header "Retry-After" a))
+  readIORef bad >>= \n -> if n == 0 then putStrLn "all is well" else putStrLn (show n ++ " wrong") >> exitWith (ExitFailure 1)
+
+-- What is at the end of a path of fields.
+within :: FromJson a => [String] -> Decoder a
+within = \case
+  [] -> decoder
+  [k] -> field k
+  k : ks -> fieldWith k (within ks)
+
+form :: String -> String -> [(String, String)] -> IO ()
+form at path fields = () <$ send (withBody "application/x-www-form-urlencoded" (S.intercalate "&" [k ++ "=" ++ S.replace "/" "%2F" v | (k, v) <- fields]) (request "POST" (at ++ path)))

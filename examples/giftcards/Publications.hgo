@@ -1,0 +1,298 @@
+-- What a channel shows of a merchant's products: its texts, its photos, and the
+-- terms of use, which are written from what the merchant has loaded.
+module Publications where
+
+import Access
+import Account (kindName)
+import Api
+import Catalog
+import Control.Monad
+import Data.Json (Json, toJson)
+import Data.List (intersect, nub, sortOn)
+import Data.Maybe (catMaybes)
+import qualified Data.String as S
+
+import Domain
+import Lif.Clock
+
+import Lif.Sql
+import Schema
+
+standard :: Kind -> Terms
+standard kind = Terms
+  { used = InStore, shop = "", steps = "", days = "", booking = "", combines = False, several = kind == GiftCard
+  , perPerson = "", minimum = "", cap = "", excludes = "", refunds = "", notes = "" }
+
+-- One of its products, with what the terms say of it.
+data Item = Item
+  { id :: ProductsId, name :: String, offer :: Offer, currency :: String, status :: ProductStatus, everywhere :: Bool, lands :: [String], places :: [String], working :: Int, lots :: [Batch], asks :: Maybe Json }
+
+itemsOf :: MerchantsId -> [ProductsId] -> Tx e [Item]
+itemsOf merchant ids = fmap catMaybes $ forM ids $ \p -> do
+  found <- selectOne (do { x <- from products; where_ (x.id .== val p .&& x.merchantId .== val merchant); pure ((,,,,,) <$> col x.name <*> readOffer x <*> col x.currency <*> tagged x.status <*> col x.everywhere <*> col x.asks) })
+  forM found $ \(name, offer, currency, status, everywhere, asks) -> do
+    lands <- select (do { c <- from productCountries; where_ (c.productId .== val p); ascending c.country; pure (col c.country) })
+    chosen <- select (do { x <- from productBranches; b <- from branches; where_ (x.productId .== val p .&& b.id .== x.branchId .&& isNull b.deletedAt); ascending b.id; pure ((,) <$> col b.name <*> col b.active) })
+    all' <- select (do { b <- from branches; where_ (b.merchantId .== val merchant .&& isNull b.deletedAt .&& b.active); unless everywhere (where_ (oneOf b.country lands)); pure (col b.name) })
+    now <- moment
+    lots <- filter (\b -> statusAt now b == Selling) <$> batches p
+    let open = [n | (n, True) <- chosen]
+    pure (Item {id = p, name, offer, currency, status, everywhere, lands, places = open, working = if null chosen then length all' else length open, lots, asks})
+
+productsOfPub :: PublicationsId -> Tx e [ProductsId]
+productsOfPub p = select (do { x <- from publicationProducts; where_ (x.publicationId .== val p); ascending x.position; pure (col x.productId) })
+
+-- The countries where all of them are used. Nothing is any.
+together :: [Item] -> Maybe [String]
+together is = case [i.lands | i <- is, not i.everywhere] of
+  [] -> Nothing
+  l : ls -> Just (foldl intersect l ls)
+
+shownText :: [Item] -> String
+shownText is = case together is of
+  Nothing -> "Todos los países"
+  Just ls -> S.intercalate ", " (map (\c -> maybe c (.name) (country c)) ls)
+
+-- Whether what it says of where is so: a branch that works, an address.
+cannotUse :: String -> Terms -> [Item] -> Maybe Wrong
+cannotUse web t is
+  | t.used /= Online, i : _ <- [i | i <- is, i.working == 0] = Just (Wrong {field = "used", why = "Para usarlo en el local, cada producto tiene que tener al menos una sucursal activa: a " ++ i.name ++ " le falta"})
+  | t.used /= InStore, not (S.isPrefixOf "https://" (shopOf web t)) = Just (Wrong {field = "shop", why = "Para usarlo online, cargá la dirección de tu tienda o un sitio web con https en tu perfil"})
+  | otherwise = Nothing
+
+shopOf :: String -> Terms -> String
+shopOf web t = if S.strip t.shop == "" then web else S.strip t.shop
+
+wrongTerms :: Terms -> Maybe Wrong
+wrongTerms t = case [(f, "Va sin links ni los signos < y >") | (f, x) <- free, S.any (`S.elem` "<>") x || S.isInfixOf "http" x] ++ [("notes", "Hasta 1.000 caracteres") | S.length t.notes > 1000]
+    ++ [("shop", "Tiene que empezar con https://") | S.strip t.shop /= "", not (S.isPrefixOf "https://" (S.strip t.shop))] of
+  (field, why) : _ -> Just (Wrong {field, why})
+  [] -> Nothing
+  where free = [("steps", t.steps), ("days", t.days), ("perPerson", t.perPerson), ("minimum", t.minimum), ("cap", t.cap), ("excludes", t.excludes), ("refunds", t.refunds), ("notes", t.notes)]
+
+-- The whole text, as who buys reads it. A line that starts with - is of a list.
+termsText :: String -> String -> String -> Terms -> [Item] -> String
+termsText zone web legal t is = S.intercalate "\n\n" (filter (/= "") [part "Vigencia" validity, part "Dónde se usa" wheres, part "Cómo se usa" how, part "Condiciones" rules, part "Importante" important])
+  where
+    part title ls = case filter (/= "") ls of
+      [] -> ""
+      xs -> "**" ++ title ++ "**\n" ++ S.intercalate "\n" (map ("- " ++) xs)
+    lots' = concatMap (.lots) is
+    kinds = map (kindOf . (.offer)) is
+    same f = nub (map f lots')
+    validity =
+      [ case same (.expiry) of
+          [] -> ""
+          [e] -> expiryWords e
+          _ -> "La fecha de vencimiento figura junto al código."
+      , case same (.sellUntil) of
+          [Just d] -> "Se vende hasta el " ++ dayAt zone d ++ " o hasta agotar stock."
+          _ -> "Hasta agotar stock." ]
+    expiryWords = \case
+      Never -> "No vence."
+      DaysAfterSale n -> "Vence a los " ++ show n ++ " días de la compra."
+      On d -> "Vence el " ++ dayAt zone d ++ "."
+    wheres =
+      [ case t.used of { InStore -> "En el local."; Online -> "Online, en " ++ shopOf web t ++ "."; Both -> "En el local y online, en " ++ shopOf web t ++ "." }
+      , if t.used == Online then "" else case nub (map (.places) is) of
+          [ps] | ps /= [] -> "Sucursales: " ++ S.intercalate ", " ps ++ "."
+          pss | all null pss -> "En todas las sucursales."
+              | otherwise -> S.intercalate ". " [i.name ++ ": " ++ (if null i.places then "todas las sucursales" else S.intercalate ", " i.places) | i <- is] ++ "."
+      , "Vale en: " ++ shownText is ++ "." ]
+    how = case filter (/= "") (map S.strip (lines t.steps)) of
+      [] -> standardSteps web t
+      ls -> ls
+    rules =
+      [ if S.strip t.days == "" then "Cualquier día y horario." else "Días y horarios: " ++ end t.days
+      , if S.strip t.booking == "" then "" else "Con reserva: " ++ end t.booking
+      , if t.combines then "Se combina con otras promociones." else "No se combina con otras promociones."
+      , if t.several then "Se pueden usar varios códigos en una misma compra." else "Un código por compra."
+      , said "Límite por persona: " t.perPerson, said "Compra mínima: " t.minimum, said "Tope de descuento: " t.cap, said "No incluye: " t.excludes ]
+        ++ nub (concatMap value is)
+    said what x = if S.strip x == "" then "" else what ++ end x
+    end x = let y = S.strip x in if S.isSuffixOf "." y then y else y ++ "."
+    value i = case i.offer of
+      Card _ Many -> ["Se puede usar en varias compras, hasta agotar el saldo."]
+      Card _ Once -> ["**Se usa en una sola compra: si queda saldo, se pierde.**"]
+      Off m c -> ["Descuento de " ++ price i.currency m ++ " sobre el total de la compra" ++ (if c == "" then "" else ", " ++ c) ++ ". No se devuelve la diferencia si la compra es menor."]
+      Gift what with -> [capital (S.strip (if with == "" then "se entrega " ++ what else with ++ ", se entrega " ++ what)) ++ ". No se canjea por dinero."]
+      _ -> []
+    important = map end (filter (/= "") (map S.strip (lines t.notes)))
+      ++ ["Es un mismo código para todos: puede agotarse." | any ((== ByAll) . (.kind)) lots']
+      ++ [if S.strip t.refunds == "" then (if any paid kinds then "Una vez comprado no tiene devolución, salvo lo que diga la ley." else "") else "Devoluciones: " ++ end t.refunds, legal]
+
+standardSteps :: String -> Terms -> [String]
+standardSteps web t = case t.used of
+  InStore -> store
+  Online -> online
+  Both -> store ++ online
+  where
+    store = ["En el local: mostrá el código antes de pagar."]
+    online = ["Online: elegí tus productos en " ++ shopOf web t ++ " y escribí el código antes de pagar."]
+
+clause :: String
+clause = "La disponibilidad y la vigencia dependen del comercio, que es quien presta el servicio o entrega el producto."
+
+pubsOf :: Seat -> Maybe Int -> Tx e [Pub]
+pubsOf s one = do
+  found <- select $ do
+    b <- from publications
+    where_ (b.merchantId .== val s.merchant)
+    whenJust_ one (\n -> b.id .== val (PublicationsId n))
+    descending b.id
+    pure ((,,,,,,,,,,,,) <$> col b.id <*> col b.name <*> col b.short <*> col b.long <*> tagged b.kind <*> col b.currency <*> tagged b.status <*> col b.note <*> kept b.terms <*> col b.termsOk <*> col b.seenAt <*> col b.hidden <*> col b.pausedAt)
+  web <- fromMaybe "" <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.web) })
+  forM found $ \(p@(PublicationsId n), name, short, long, kind, currency, status, note', terms, termsOk, seen, hidden, paused) -> do
+    is <- productsOfPub p >>= itemsOf s.merchant
+    photos <- select (do { x <- from Schema.photos; where_ (x.publicationId .== val p); ascending x.position; ascending x.id; pure ((\(PhotosId i) (FilesId file) width -> Photo {id = i, file, width}) <$> col x.id <*> col x.fileId <*> col x.width) })
+    let use = [w.why | Just w <- [cannotUse web terms is]]
+    pure (Pub
+      { id = n, name = if name == "" then named' s.store kind is else name, short, long, kind, currency, status, note = note', terms, termsOk, products = [PubProduct {id = i', name = i.name, offer = offerText i.currency i.offer, status = i.status} | i <- is, let ProductsId i' = i.id], photos
+      , lacks = ["La descripción corta" | S.strip short == ""] ++ ["Al menos una foto" | null photos] ++ ["Condiciones de uso sin revisar" | not termsOk] ++ use
+      , stops = ["No tiene ningún producto" | null is] ++ ["Tiene un producto en borrador: " ++ i.name | i <- is, i.status == Draft] ++ ["Condiciones de uso sin revisar" | not termsOk] ++ use
+          ++ ["Tu cuenta todavía está en revisión" | s.status /= Approved]
+      , shownIn = shownText is
+      , seen = case (status, seen, hidden) of
+          (_, _, _) | status `elem` [PubDraft, InReview, PubClosed] -> ""
+          (PubPaused, _, _) -> "Oculta: está pausada" ++ maybe "" (\t -> " desde el " ++ dayAt s.zone t) paused
+          (_, _, Just why) -> "Oculta: " ++ why
+          (_, Just _, _) | not (null is) && all (null . (.lots)) is -> "Oculta: no tiene stock"
+          (_, Just t, _) -> "Visible desde el " ++ dayAt s.zone t
+          _ -> "En preparación en el canal"
+      , termsText = termsText s.zone web clause terms is })
+
+-- With one product it is called as it is.
+named' :: String -> Kind -> [Item] -> String
+named' store kind = \case
+  [i] -> i.name
+  _ -> store ++ " — " ++ S.toLower (kindName kind)
+
+mineIs :: Seat -> Int -> Tx Wrong Pub
+mineIs s n = pubsOf s (Just n) >>= \case
+  p : _ -> pure p
+  [] -> refuse (wrong "Esa publicación no está")
+
+savePub :: Seat -> SavePub -> Tx Wrong Int
+savePub s p = do
+  needs "short" "Hasta 200 caracteres" (S.length p.short <= 200)
+  needs "long" "Hasta 5.000 caracteres" (S.length p.long <= 5000)
+  is <- itemsOf s.merchant (map ProductsId (nub p.products))
+  needs "products" "Ese producto no está" (length is == length p.products)
+  first <- case is of
+    i : _ -> pure i
+    [] -> refuse (Wrong {field = "products", why = "Elegí al menos un producto"})
+  let kind = kindOf first.offer
+  needs "products" "Los productos de una publicación son del mismo tipo y la misma moneda" (all (\i -> kindOf i.offer == kind && i.currency == first.currency) is)
+  needs "products" "Los productos de una publicación piden todos los mismos datos" (all (\i -> i.asks == first.asks) is)
+  needs "products" "No comparten ningún país: armá una publicación para cada uno" (together is /= Just [])
+  elsewhere <- select (do { x <- from publicationProducts; b <- from publications; where_ (x.publicationId .== b.id .&& oneOf x.productId (map (.id) is) .&& b.id ./= val (PublicationsId p.id)); pure (col x.productId) })
+  needs "products" "Uno de los productos ya está en otra publicación" (null elsewhere)
+  other <- selectOne (do { b <- from publications; where_ (b.merchantId .== val s.merchant .&& b.kind .== tag kind .&& b.currency .== val first.currency .&& b.status ./= tag PubClosed .&& b.id ./= val (PublicationsId p.id)); pure (col b.name) })
+  forM_ other (\name -> refuse (Wrong {field = "products", why = "Ya tenés una publicación de " ++ S.toLower (kindName kind) ++ " en " ++ first.currency ++ (if name == "" then "" else ", «" ++ name ++ "»") ++ ": sumá el producto ahí"}))
+  now <- moment
+  let links to' = insertAll [PublicationProducts {publicationId = val to', productId = val i.id, position = val k} | (i, k) <- zip is [1 ..]]
+  if p.id == 0 then do
+      web <- fromMaybe "" <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.web) })
+      let there = any ((> 0) . (.working)) is
+          terms = (standard kind) {used = if there || not (S.isPrefixOf "https://" web) then InStore else Online}
+      new@(PublicationsId n) <- insertGet (Publications
+        { id = fresh, merchantId = val s.merchant, name = val (S.strip p.name), short = val (S.strip p.short), long = val (S.strip p.long), kind = tag kind, currency = val first.currency, status = tag PubDraft, note = val ""
+        , terms = val (toJson terms), termsOk = val False, seenAt = val Nothing, hidden = val Nothing, pausedAt = val Nothing, createdAt = val now }) (\x -> col x.id)
+      links new
+      Access.note s "Creó una publicación"
+      pure n
+    else do
+      old <- mineIs s p.id
+      needs "" "Una publicación dada de baja no se cambia" (old.status /= PubClosed)
+      let this = PublicationsId p.id
+          added = [i | i <- is, let ProductsId k = i.id, k `notElem` map (.id) old.products]
+      when (old.status `elem` [PubActive, PubPaused, InReview]) $ do
+        needs "products" "Activá antes los productos en borrador" (all ((/= Draft) . (.status)) added)
+        needs "products" "Uno de los productos no tiene ninguna sucursal activa" (old.terms.used == Online || all ((> 0) . (.working)) added)
+      _ <- update publications (\x -> [x.name .= val (if S.strip p.name == old.name && isAuto old then "" else S.strip p.name), x.short .= val (S.strip p.short), x.long .= val (S.strip p.long), x.kind .= tag kind, x.currency .= val first.currency]) (\x -> x.id .== val this)
+      _ <- delete publicationProducts (\x -> x.publicationId .== val this)
+      links this
+      Access.note s "Cambió una publicación"
+      pure p.id
+  where isAuto old = old.name == p.name && length old.products == 1 && [old.name] == map (.name) old.products
+
+previewTerms :: Seat -> (Int, Terms) -> Tx Wrong String
+previewTerms s (n, t) = do
+  is <- productsOfPub (PublicationsId n) >>= itemsOf s.merchant
+  web <- fromMaybe "" <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.web) })
+  forM_ (wrongTerms t) refuse
+  pure (termsText s.zone web clause t is)
+
+saveTerms :: Seat -> (Int, Terms) -> Tx Wrong ()
+saveTerms s (n, t) = do
+  old <- mineIs s n
+  needs "" "Una publicación dada de baja no se cambia" (old.status /= PubClosed)
+  forM_ (wrongTerms t) refuse
+  is <- itemsOf s.merchant (map (ProductsId . (.id)) old.products)
+  web <- fromMaybe "" <$> selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.web) })
+  forM_ (cannotUse web t is) refuse
+  _ <- update publications (\x -> [x.terms .= val (toJson t), x.termsOk .= val True]) (\x -> x.id .== val (PublicationsId n))
+  Access.note s "Guardó las condiciones de uso de una publicación"
+
+addPhoto :: Seat -> (Int, Upload) -> Tx Wrong ()
+addPhoto s (n, u) = do
+  p <- mineIs s n
+  needs "photo" "Subí un JPG, PNG o WebP" (image u)
+  needs "photo" "Hasta 10 fotos" (length p.photos < 10)
+  file <- saveFile u
+  insert (Photos {id = fresh, publicationId = val (PublicationsId n), fileId = val file, width = val u.width, position = val (length p.photos + 1)})
+
+ownPhoto :: Seat -> Int -> Tx Wrong PublicationsId
+ownPhoto s n = orWrong "Esa foto no está" (selectOne (do { x <- from Schema.photos; b <- from publications; where_ (x.id .== val (PhotosId n) .&& b.id .== x.publicationId .&& b.merchantId .== val s.merchant); pure (col b.id) }))
+
+movePhoto :: Seat -> (Int, Int) -> Tx Wrong ()
+movePhoto s (n, by) = do
+  pub <- ownPhoto s n
+  ids <- select (do { x <- from Schema.photos; where_ (x.publicationId .== val pub); ascending x.position; ascending x.id; pure (col x.id) })
+  -- half a place past where it goes, so that no two are equal
+  let at' = sortOn (\(i, k) -> if i == PhotosId n then 2 * (k + by) + signum by else 2 * k) (zip ids [0 ..])
+  forM_ (zip at' [1 ..]) (\((i, _), k) -> update Schema.photos (\x -> [x.position .= val k]) (\x -> x.id .== val i))
+
+deletePhoto :: Seat -> Int -> Tx Wrong ()
+deletePhoto s n = ownPhoto s n >> (() <$ delete Schema.photos (\x -> x.id .== val (PhotosId n)))
+
+setPub :: Seat -> (Int, PubStatus) -> Tx Wrong ()
+setPub s (n, to') = do
+  p <- mineIs s n
+  now <- moment
+  let this x = x.id .== val (PublicationsId n)
+      set changes what = update publications changes this >> Access.note s (what ++ " la publicación " ++ p.name)
+  case (p.status, to') of
+    (PubDraft, InReview) -> case p.stops of
+      [] -> set (\x -> [x.status .= tag InReview, x.note .= val ""]) "Avisó que está lista"
+      why : _ -> refuse (wrong why)
+    (InReview, PubDraft) -> set (\x -> [x.status .= tag PubDraft]) "Volvió a borrador"
+    (PubActive, PubPaused) -> set (\x -> [x.status .= tag PubPaused, x.pausedAt .= val (Just now)]) "Pausó"
+    (PubPaused, PubActive) -> do
+      needs "" "Para reanudarla, tu cuenta tiene que estar aprobada" (s.status == Approved)
+      set (\x -> [x.status .= tag PubActive, x.pausedAt .= val Nothing]) "Reanudó"
+    (was, PubClosed) | was /= PubClosed -> do
+      _ <- delete publicationProducts (\x -> x.publicationId .== val (PublicationsId n))
+      set (\x -> [x.status .= tag PubClosed]) "Dio de baja"
+    _ -> refuse (wrong "Esa publicación no puede pasar a ese estado")
+
+-- What a channel shows: what is active, whole, and has something to sell.
+benefits :: Tx e [Benefit]
+benefits = do
+  found <- select $ do
+    b <- from publications
+    m <- from merchants
+    where_ (m.id .== b.merchantId .&& b.status .== tag PubActive .&& m.status .== tag Approved .&& isThere b.seenAt .&& isNull b.hidden)
+    descending b.id
+    pure ((,,,,) <$> col b.id <*> col m.id <*> col m.name <*> col m.zone <*> col m.logo)
+  fmap concat $ forM found $ \(PublicationsId n, merchant, store, zone, logo) -> do
+    ps <- pubsOf (Seat {user = UsersId 0, name = "", email = "", member = MembersId 0, role = Viewer, merchant, store, country = "", currency = "", zone, mine = [], status = Approved, medium = ""}) (Just n)
+    fmap concat $ forM ps $ \p -> do
+      is <- itemsOf merchant (map (ProductsId . (.id)) p.products)
+      offers <- forM [i | i <- is, i.status == Active, not (null i.lots)] $ \i -> do
+        let ProductsId k = i.id
+        description <- fromMaybe "" <$> selectOne (do { x <- from products; where_ (x.id .== val i.id); pure (col x.description) })
+        let free = [left l | l <- i.lots]
+        pure (BenefitOffer {id = k, name = i.name, offer = offerText i.currency i.offer, description, worth = i.offer, left = if all counted free then Just (sum [c | Codes' c <- free]) else Nothing, asks = i.asks >>= fromJson'})
+      pure [Benefit {id = n, merchant = store, short = p.short, long = p.long, terms = p.termsText, currency = p.currency, logo = (\(FilesId f) -> f) <$> logo, photos = map (.file) p.photos, offers} | p.lacks == [], offers /= []]
+  where counted = \case { Codes' _ -> True; _ -> False }

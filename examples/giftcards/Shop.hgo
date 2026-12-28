@@ -1,0 +1,213 @@
+-- The merchant's own shop on the web, connected: each code sold from a lot that
+-- is redeemed there is made a coupon in it, and the shop says when one is used.
+module Shop where
+
+import Access
+import qualified Api
+import Api (Coupon (..), wrong)
+import Catalog
+import Control.Monad
+import Counter (report)
+import qualified Crypto.Hash as Hash
+import Data.Json
+
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Data.Time (Time)
+import Domain
+import Lif.Money
+import Lif.Queue
+import Lif.Safe (unseal)
+import Lif.Sql hiding (to, (.=))
+import qualified Lif.Sql as Sql
+import Network.HTTP hiding (withBody)
+import qualified Network.HTTP as Http
+import Sales (soldOutside)
+import Schema
+
+-- What travels to the shop.
+data Spec = Spec {code, kind, value, product :: String, uses :: Maybe Int, until :: Maybe Time}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Store = Store {name, currency :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Used = Used' {coupon, order :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- What the shop is asked. Left is that it did not answer, to try again; and
+-- Right (Left why), that it said no.
+asking :: String -> String -> String -> String -> String -> IO (Either String (Either String String))
+asking url secret method path body = do
+  let r = withHeader "Authorization" ("Bearer " ++ secret) (request method (url ++ path))
+  send (if body == "" then r else Http.withBody "application/json" body r) >>= pure . \case
+    Left why -> Left why
+    Right a | a.status < 300 -> Right (Right a.body)
+            | a.status == 429 || a.status >= 500 -> Left ("the shop answered " ++ show a.status)
+            | otherwise -> Right (Left (S.take 300 a.body))
+
+connectShop :: DB -> Seat -> (String -> IO String) -> (String, String) -> IO Api.Done
+connectShop db s seals (address, secret) = do
+  let url = S.dropWhileEnd (== '/') (S.strip address)
+  if not (S.isPrefixOf "http://" url || S.isPrefixOf "https://" url) then no "address" "Va la dirección entera, con https://" else
+    asking url (S.strip secret) "GET" "/store" "" >>= \case
+      Left _ -> no "address" "Esa tienda no responde"
+      Right (Left _) -> no "token" "La tienda no aceptó ese permiso"
+      Right (Right body) -> case decode body :: Either String Store of
+        Left _ -> no "address" "Ahí no hay una tienda"
+        Right store
+          | store.currency /= s.currency -> no "address" ("La tienda vende en " ++ store.currency ++ " y tu cuenta es en " ++ s.currency)
+          | otherwise -> do
+              sealed <- seals (S.strip secret)
+              transaction db $ do
+                now <- moment
+                before <- selectOne (do { x <- from shops; where_ (x.merchantId .== val s.merchant); pure ((,) <$> col x.url <*> col x.everyLot) })
+                let every' = case before of { Just (u, e) | u == url -> e; _ -> True }
+                _ <- delete shops (\x -> x.merchantId .== val s.merchant)
+                insert (Shops {merchantId = val s.merchant, name = val store.name, url = val url, currency = val store.currency, token = val sealed, everyLot = val every', connected = val True, why = val "", createdAt = val now})
+                note s ("Conectó la tienda " ++ store.name)
+  where no field why = pure (Left (Api.Wrong {field, why}))
+
+data Link = Link {url, secret :: String, every :: Bool, currency :: String}
+
+linkOf :: String -> MerchantsId -> Tx e (Maybe Link)
+linkOf key merchant = do
+  found <- selectOne (do { x <- from shops; where_ (x.merchantId .== val merchant .&& x.connected); pure ((,,,) <$> col x.url <*> col x.token <*> col x.everyLot <*> col x.currency) })
+  forM found $ \(url, sealed, every, currency) -> either (broken . ("the shop's token: " ++)) (\secret -> pure (Link {url, secret, every, currency})) (unseal key sealed)
+
+-- Whether a lot makes coupons, and if not, why.
+syncs :: Bool -> String -> Batch -> Offer -> String -> String -> Maybe String
+syncs every currency b offer productCurrency shopProduct
+  | b.place == Here = Just "Se canjea en el portal"
+  | b.coupons == "no" = Just "Lo dejaste afuera"
+  | b.coupons == "" && not every = Just "Tu tienda sólo toma los lotes que marques"
+  | productCurrency /= currency = Just "El producto está en otra moneda que tu tienda"
+  | otherwise = case offer of
+      Gift _ _ -> Just "Un regalo no se puede crear como cupón"
+      Good _ | shopProduct == "" -> Just "Falta elegir el producto de tu tienda"
+             | b.kind == ByAll -> Just "Un voucher con un código para todos no se crea como cupón"
+      _ -> Nothing
+
+-- The coupon of a sale, if its lot makes them.
+specOf :: String -> SalesId -> Tx e (Maybe (MerchantsId, LotsId, Maybe CodesId, Link, Spec))
+specOf key sale = do
+  found <- selectOne $ do
+    x <- from sales
+    l <- from lots
+    p <- from products
+    c <- leftJoin codes (\c -> c.saleId .== some x.id)
+    where_ (x.id .== val sale .&& l.id .== x.lotId .&& p.id .== x.productId)
+    pure ((,,,,,,) <$> col x.merchantId <*> readBatch l <*> readOffer p <*> col p.currency <*> col p.shopProduct <*> joined c (\y -> (,,,) <$> col y.id <*> col y.value <*> col y.expiresAt <*> tagged y.status) <*> col x.amount)
+  case found of
+    Just (merchant, b, offer, currency, product, code, amount') -> linkOf key merchant >>= \case
+      Just link | syncs link.every link.currency b offer currency product == Nothing -> do
+        let (kind, value) = case offer of
+              Percent n _ -> ("percentage", show n)
+              Off m _ -> ("absolute", amount m)
+              Good _ -> ("product", "")
+              _ -> ("absolute", amount amount')
+            spec text until uses = Spec {code = text, kind, value, product = if kind == "product" then product else "", uses, until}
+        pure (case code of
+          Just (c, text, until, Sold) -> Just (merchant, b.id, Just c, link, spec text until (Just 1))
+          Just _ -> Nothing
+          Nothing -> (\text -> (merchant, b.id, Nothing, link, spec text (case b.expiry of { On t -> Just t; _ -> Nothing }) b.units)) <$> b.shared)
+      _ -> pure Nothing
+    _ -> pure Nothing
+
+handlers :: DB -> String -> [Handler]
+handlers db key =
+  [ telling soldOutside $ \_ n -> always db (specOf key (SalesId n)) >>= \case
+      Nothing -> pure (Right ())
+      Just (merchant, lot, code, link, spec) -> do
+        always db $ do
+          now <- moment
+          there <- selectOne (do { x <- from coupons; where_ (x.lotId .== val lot .&& x.value .== val spec.code); pure (col x.id) })
+          unless (isJust there) (insert (Coupons {id = fresh, merchantId = val merchant, lotId = val lot, codeId = val code, value = val spec.code, status = val "Creándose", why = val "", at = val now}))
+        if not (S.all (`S.elem` alphabet) spec.code) then Right () <$ says lot spec.code "Con error" "El código tiene guiones u otros signos: la tienda sólo toma letras y números" else
+          asking link.url link.secret "POST" "/coupons" (encode spec) >>= \case
+            Left why -> Left why <$ says lot spec.code "Creándose" "La tienda no responde: seguimos probando"
+            Right (Right _) -> Right () <$ says lot spec.code "Creado" ""
+            Right (Left why) -> Right () <$ says lot spec.code "Con error" why
+  , telling couponDates $ \_ n -> do
+      -- those made and not used take the date that their code has now
+      found <- always db $ do
+        rows <- select $ do
+          x <- from coupons
+          l <- from lots
+          c <- leftJoin codes (\c -> x.codeId .== some c.id)
+          where_ (x.lotId .== val (LotsId n) .&& l.id .== x.lotId .&& x.status .== val "Creado")
+          pure ((,,,) <$> col x.merchantId <*> col x.value <*> joined c (\y -> col y.expiresAt) <*> col l.expiresAt)
+        case rows of
+          [] -> pure Nothing
+          (merchant, _, _, _) : _ -> fmap (\link -> (link, [(v, fromMaybe l c) | (_, v, c, l) <- rows])) <$> linkOf key merchant
+      case found of
+        Nothing -> pure (Right ())
+        Just (link, cs) -> firstLeft <$> forM cs (\(v, until) -> asking link.url link.secret "PUT" ("/coupons/" ++ v) (encode (object ["until" .= until])))
+  , telling gone $ \_ n -> do
+      found <- always db $ selectOne (do { x <- from coupons; where_ (x.id .== val (CouponsId n) .&& x.status .== val "Creado"); pure ((,,) <$> col x.merchantId <*> col x.value <*> col x.lotId) }) >>= maybe (pure Nothing) (\(m, v, l) -> fmap (\link -> (link, v, l)) <$> linkOf key m)
+      case found of
+        Nothing -> pure (Right ())
+        Just (link, v, lot) -> asking link.url link.secret "DELETE" ("/coupons/" ++ v) "" >>= \case
+          Left why -> pure (Left why)
+          Right _ -> Right () <$ says lot v "Borrado" ""
+  ]
+  where
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    says lot v status why = always db (() <$ update coupons (\x -> [x.status Sql..= val status, x.why Sql..= val why]) (\x -> x.lotId .== val lot .&& x.value .== val v))
+    firstLeft rs = case [why | Left why <- rs] of { why : _ -> Left why; [] -> Right () }
+
+-- A coupon that is to be taken away from the shop.
+gone :: Queue Int
+gone = queue "coupon-gone"
+
+-- Those whose code was used elsewhere, or expired: once a day.
+sweep :: Tx e ()
+sweep = do
+  now <- moment
+  old <- select $ do
+    x <- from coupons
+    c <- from codes
+    where_ (x.codeId .== some c.id .&& x.status .== val "Creado" .&& (c.status .== tag Used .|| c.expiresAt .< some (val now)))
+    pure (col x.id)
+  forM_ old (\(CouponsId n) -> enqueue gone n)
+
+-- What the shop tells: a coupon was used in an order. It signs what it sends
+-- with the token that both have; once or twice is the same.
+heard :: String -> MerchantsId -> String -> String -> Tx String ()
+heard key merchant signature body = do
+  link <- linkOf key merchant >>= maybe (refuse "no shop") pure
+  refuseWhen (not (Hash.sameHash signature (Hash.hmacSha256 link.secret body))) "the signature is not the shop's"
+  used <- either (\_ -> refuse "that is not an order") pure (decode body) :: Tx String Used
+  found <- selectOne (do { x <- from coupons; where_ (x.merchantId .== val merchant .&& lower x.value .== val (S.toLower used.coupon)); descending x.id; pure ((,) <$> col x.id <*> col x.codeId) })
+  now <- moment
+  forM_ found $ \(coupon, code) -> forM_ code $ \c -> do
+    sold <- selectOne (do { y <- from codes; where_ (y.id .== val c .&& y.status .== tag Sold); pure (col y.id) })
+    when (isJust sold) $ do
+      report c merchant Nothing ("Tienda, orden " ++ used.order) now
+      () <$ update coupons (\x -> [x.status Sql..= val "Usado", x.why Sql..= val ("En la orden " ++ used.order)]) (\x -> x.id .== val coupon)
+
+shopOf' :: Seat -> Tx e (Maybe Api.Shop)
+shopOf' s = do
+  found <- selectOne (do { x <- from shops; where_ (x.merchantId .== val s.merchant); pure ((,,,,,) <$> col x.name <*> col x.url <*> col x.currency <*> col x.why <*> col x.everyLot <*> col x.connected) })
+  forM found $ \(name, url, currency, why, everyLot, connected) -> do
+    now <- moment
+    all' <- select (do { l <- from lots; p <- from products; where_ (p.id .== l.productId .&& p.merchantId .== val s.merchant); pure ((,,,) <$> readBatch l <*> readOffer p <*> col p.currency <*> col p.shopProduct) })
+    coupons' <- select (do { x <- from coupons; where_ (x.merchantId .== val s.merchant); descending x.id; page 100 0; pure ((\(CouponsId i) value status w at -> Coupon {id = i, value, status, why = w, at = when_ s.zone at}) <$> col x.id <*> col x.value <*> col x.status <*> col x.why <*> col x.at) })
+    pure (Api.Shop {name, url, currency, why, everyLot, connected, lots = length [() | (b, o, c, p) <- all', statusAt now b == Selling, syncs everyLot currency b o c p == Nothing], coupons = coupons'})
+
+setEveryLot :: Seat -> Bool -> Tx Api.Wrong ()
+setEveryLot s on = do
+  n <- update shops (\x -> [x.everyLot Sql..= val on]) (\x -> x.merchantId .== val s.merchant)
+  refuseWhen (n == 0) (wrong "No tenés ninguna tienda conectada")
+
+disconnectShop :: Seat -> Tx Api.Wrong ()
+disconnectShop s = do
+  _ <- update shops (\x -> [x.connected Sql..= val False]) (\x -> x.merchantId .== val s.merchant)
+  note s "Desconectó la tienda"
+
+retryCoupon :: Seat -> Int -> Tx Api.Wrong ()
+retryCoupon s n = do
+  sale <- orWrong "Ese cupón no se puede reintentar" (selectOne (do { x <- from coupons; c <- from codes; where_ (x.id .== val (CouponsId n) .&& x.merchantId .== val s.merchant .&& x.status .== val "Con error" .&& x.codeId .== some c.id); pure (col c.saleId) }))
+  forM_ sale $ \(SalesId k) -> do
+    _ <- update coupons (\x -> [x.status Sql..= val "Creándose", x.why Sql..= val ""]) (\x -> x.id .== val (CouponsId n))
+    enqueue soldOutside k

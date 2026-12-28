@@ -1,0 +1,162 @@
+-- Sheets for a spreadsheet, made by the worker: who asks does not wait for them.
+module Exports where
+
+import Access
+import Account (plainSeat)
+import qualified Api
+import Api (NewExport (..))
+import Catalog
+import Control.Monad
+import Counter
+import qualified Data.Csv as Csv
+import Data.Encoding (base64Encode)
+
+import qualified Data.String as S
+import Data.Time (Time)
+import Domain
+import Lif.Clock
+import Lif.Money
+import Lif.Queue
+import Lif.Sql
+import Payouts
+import Schema
+
+sheets :: Queue Int
+sheets = queue "sheets"
+
+kindsOf :: [(String, (String, May))]
+kindsOf = [("canjes", ("Canjes", Export)), ("usos", ("Usos informados", Export)), ("ventas", ("Ventas", SeeNumbers)), ("codigos", ("Códigos de un lote", LoadCodes)), ("liquidaciones", ("Liquidaciones", SeePayouts))]
+
+newExport :: String -> Seat -> NewExport -> Tx Api.Wrong Int
+newExport seed s e = do
+  (_, may) <- orWrong "Esa planilla no existe" (pure (lookup e.kind kindsOf))
+  needs "" "Tu rol no puede descargar esa planilla" (can s.role may)
+  needs "since" "El desde va antes que el hasta" (e.since == "" || e.until == "" || e.since <= e.until)
+  now <- moment
+  when (e.kind == "codigos") $ do
+    n <- maybe (refuse (Api.wrong "Elegí el lote")) pure e.lot
+    b <- orWrong "Ese lote no está" (selectOne (do { l <- from lots; p <- from products; where_ (l.id .== val (LotsId n) .&& p.id .== l.productId .&& p.merchantId .== val s.merchant); pure (readBatch l) }))
+    makeCodes seed s b
+    () <$ update lots (\l -> [l.downloadedAt .= val (Just now)]) (\l -> l.id .== val b.id)
+  ExportsId new <- insertGet (Exports {id = fresh, merchantId = val s.merchant, userId = val s.user, kind = val e.kind, since = val e.since, until = val e.until, lot = val e.lot, fileId = val Nothing, rows = val 0, at = val now}) (\x -> col x.id)
+  enqueue sheets new
+  note s ("Pidió una planilla de " ++ e.kind)
+  pure new
+
+exportsOf :: Seat -> Tx e [Api.Export]
+exportsOf s = select $ do
+  x <- from exports
+  u <- from users
+  where_ (x.merchantId .== val s.merchant .&& u.id .== x.userId)
+  descending x.id
+  page 50 0
+  pure ((\(ExportsId i) kind since until who at rows file -> Api.Export {id = i, kind = maybe kind fst (lookup kind kindsOf), period = if since == "" && until == "" then "Todo" else since ++ " a " ++ until, who, at = when_ s.zone at, rows, file = (\(FilesId f) -> f) <$> file})
+    <$> col x.id <*> col x.kind <*> col x.since <*> col x.until <*> col u.name <*> col x.at <*> col x.rows <*> col x.fileId)
+
+handler :: Handler
+handler = doing sheets $ \n -> do
+  found <- selectOne $ do
+    x <- from exports
+    m <- from merchants
+    where_ (x.id .== val (ExportsId n) .&& m.id .== x.merchantId)
+    pure ((,,,,,,) <$> col x.merchantId <*> col x.userId <*> col m.zone <*> col x.kind <*> col x.since <*> col x.until <*> col x.lot)
+  forM_ found $ \(merchant, user, zone, kind, since, until, lot) -> do
+    -- who has branches exports what was redeemed in them
+    mine <- select (do { b <- from memberBranches; m <- from members; where_ (m.id .== b.memberId .&& m.userId .== val user .&& m.merchantId .== val merchant); pure (col b.branchId) })
+    (header, rows) <- sheet ((plainSeat merchant) {zone, mine}) kind since until lot
+    let body = "\xFEFF" ++ Csv.encodeWith Csv.Semicolon (header : map (map safe) rows)
+    file <- insertGet (Files {id = fresh, name = val (kind ++ "-" ++ show n ++ ".csv"), type_ = val "text/csv; charset=utf-8", content = val (base64Encode body)}) (\f -> col f.id)
+    () <$ update exports (\x -> [x.fileId .= val (Just file), x.rows .= val (length rows)]) (\x -> x.id .== val (ExportsId n))
+  where
+    -- a cell that starts so is a formula for a spreadsheet
+    safe c = if S.any (`S.elem` "=+-@\t\r") (S.take 1 c) then "'" ++ c else c
+
+money :: Maybe Money -> String
+money = maybe "" (S.replace "." "," . S.dropEnd 2 . amount)
+
+sheet :: Seat -> String -> String -> String -> Maybe Int -> Tx e ([String], [[String]])
+sheet s kind since until lot = case kind of
+  "canjes" -> do
+    rs <- redemptionsWhere s anyOf {since, until, size = 1000000}
+    pure (["Número", "Fecha", "Código", "Producto", "Valor", "Sucursal", "Quién", "Medio", "Moneda", "Monto", "Saldo"], [[formatted r.number, r.at, r.code, r.product, r.offer, r.branch, r.who, r.medium, r.currency, money r.amount, money r.remaining] | r <- rs])
+  "usos" -> do
+    rs <- select $ do
+      r <- from reports
+      c <- from codes
+      l <- from lots
+      p <- from products
+      where_ (r.merchantId .== val s.merchant .&& c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId)
+      range r.at
+      ascending r.id
+      pure ((\a b c' d -> [when_ s.zone a, b, c', d]) <$> col r.at <*> col c.value <*> col p.name <*> col r.origin)
+    pure (["Fecha", "Código", "Producto", "Origen"], rs)
+  "ventas" -> do
+    rs <- select $ do
+      x <- from sales
+      p <- from products
+      o <- from orders
+      where_ (x.merchantId .== val s.merchant .&& p.id .== x.productId .&& o.id .== x.orderId)
+      range x.at
+      ascending x.id
+      pure ((\at who name kind' place currency m points -> [when_ s.zone at, who, name, saleKind kind', if place == Here then "En el portal" else "En tu sistema", currency, money (Just m), money ((\k -> percent k m) <$> points)])
+        <$> col x.at <*> col o.channel <*> col p.name <*> tagged x.kind <*> tagged x.place <*> col x.currency <*> col x.amount <*> col x.points)
+    pure (["Fecha", "Canal", "Producto", "Tipo", "Se canjea", "Moneda", "Monto", "Comisión"], rs)
+  "codigos" -> do
+    now <- moment
+    shared <- join <$> selectOne (do { l <- from lots; where_ (l.id .== val (LotsId (fromMaybe 0 lot))); pure (col l.shared) })
+    rs <- select $ do
+      c <- from codes
+      where_ (c.lotId .== val (LotsId (fromMaybe 0 lot)) .&& c.merchantId .== val s.merchant)
+      ascending c.id
+      pure ((\v st e m b -> [v, stateOfCode now st e, maybe "" (dayAt s.zone) e, money m, money b]) <$> col c.value <*> tagged c.status <*> col c.expiresAt <*> col c.amount <*> col c.balance)
+    pure (["Código", "Estado", "Vence", "Valor", "Saldo"], maybe rs (\v -> [[v, "Para todos", "", "", ""]]) shared)
+  _ -> do
+    ps <- payoutsOf (Just s.merchant) Nothing
+    pure (["Número", "Período", "Tipo", "Moneda", "Bruto", "Comisión", "Neto", "Estado", "Pagada", "Referencia"], [[formattedPayout p.number, p.period, if p.kind == PaymentOrder then "Orden de pago" else "Con factura", p.currency, money (Just p.gross), money (Just p.commission), money (Just p.net), payoutState p.status, p.paidAt, p.reference] | p <- ps])
+  where
+    range at = do
+      whenJust_ (startOf s.zone since) (\t -> at .>= val t)
+      whenJust_ (endOf s.zone until) (\t -> at .<= val t)
+
+saleKind :: Kind -> String
+saleKind = \case
+  Discount -> "Descuento"
+  GiftCard -> "Gift card"
+  Voucher -> "Voucher"
+
+payoutState :: PayoutStatus -> String
+payoutState = \case
+  Pending -> "Pendiente"
+  Invoiced -> "Con factura en revisión"
+  Accepted -> "Aprobada"
+  OnTheWay -> "Pago en camino"
+  Paid -> "Pagada"
+  Rejected -> "Rechazada"
+
+stateOfCode :: Time -> CodeStatus -> Maybe Time -> String
+stateOfCode now st e = case st of
+  Used -> "Usado"
+  _ | maybe False (< now) e -> "Vencido"
+  Sold -> "Vendido"
+  Free -> "Disponible"
+
+salesOf :: Seat -> Api.Asked -> Tx e (Api.Listed Api.Sale)
+salesOf s a = do
+  count <- selectOne (do { (x, _, _) <- those; pure (col (countOf x.id)) })
+  rows <- select $ do
+    (x, p, o) <- those
+    descending x.id
+    page 30 (30 * a.page)
+    pure ((\(SalesId i) at buyer product currency kind place m points -> Api.Sale {id = i, at = when_ s.zone at, buyer, product, currency, kind, place, amount = m, commission = (\k -> percent k m) <$> points})
+      <$> col x.id <*> col x.at <*> col o.channel <*> col p.name <*> col x.currency <*> tagged x.kind <*> tagged x.place <*> col x.amount <*> col x.points)
+  pure (Api.Listed {rows, count = fromMaybe 0 count})
+  where
+    those = do
+      x <- from sales
+      p <- from products
+      o <- from orders
+      where_ (x.merchantId .== val s.merchant .&& p.id .== x.productId .&& o.id .== x.orderId)
+      whenJust_ (startOf s.zone a.since) (\t -> x.at .>= val t)
+      whenJust_ (endOf s.zone a.until) (\t -> x.at .<= val t)
+      when (a.text /= "") (where_ (contains p.name a.text))
+      pure (x, p, o)

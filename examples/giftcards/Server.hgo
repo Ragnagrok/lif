@@ -1,0 +1,203 @@
+-- The server: the pages and their calls, the API, the files and the shop that
+-- stands for a real one; and the worker, which may be another process.
+--
+--   DATABASE_URL=... SECRET=... hago run Server.hgo (serve PORT | work | all PORT)
+module Main where
+
+import Access
+import Account
+import Answers
+import Api
+import Control.Concurrent (forkIO)
+import Control.Concurrent.Async (concurrently)
+import Control.Monad
+import Counter (forgetPeople)
+import Data.Encoding (base64DecodeBytes)
+import Data.Json (decode)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Data.Time (getCurrentTime)
+import Domain
+import qualified Exports
+import FakeShop
+import Lif.Clock
+import Lif.Mail (mails)
+import Lif.Migration (migrate)
+import Lif.Queue
+import Lif.Safe
+import Lif.Schedule
+import Lif.Sql hiding (to)
+import Migrations
+import Network.HTTP.Call (callRoutes)
+import Network.HTTP.Server hiding (Handler, Settings)
+import qualified Network.HTTP.Server as Http
+import Payouts (assume, closePeriod)
+import Rest
+import Schema hiding (files)
+import qualified Schema
+import qualified Shop
+import qualified Staff
+import System.Environment (getArgs, lookupEnv)
+import System.Exit
+
+main :: IO ()
+main = do
+  let env name other = fromMaybe other <$> lookupEnv name
+  url <- env "DATABASE_URL" ""
+  secret <- env "SECRET" ""
+  brand <- env "BRAND" "Regalos"
+  args <- getArgs
+  let port = case args of { [_, p] -> p; _ -> "8080" }
+  address <- env "ADDRESS" ("http://localhost:" ++ port)
+  smtp <- lookupEnv "SMTP_URL"
+  sender <- env "MAIL_FROM" "hola@example.com"
+  when (url == "" || S.length secret < 24) $ do
+    putStrLn "It wants DATABASE_URL, and in SECRET at least 24 characters that nobody knows"
+    exitWith (ExitFailure 1)
+  db <- connect url
+  let set = Settings {secret, address, brand}
+      work' = working db set (fmap (\s -> (s, sender)) smtp)
+      serve' = serving db set port
+  case args of
+    ["work"] -> work'
+    ["serve", _] -> serve'
+    ["all", _] -> migrate db migrations >>= either (\e -> putStrLn e >> exitWith (ExitFailure 1)) (\_ -> () <$ concurrently work' serve')
+    _ -> putStrLn "serve PORT, work, or all PORT" >> exitWith (ExitFailure 1)
+
+-- The worker -----------------------------------------------------------
+
+working :: DB -> Settings -> Maybe (String, String) -> IO ()
+working db set smtp = do
+  let handlers = mails smtp : Exports.handler : Shop.handlers db set.secret
+  -- several at once: a shop that does not answer does not hold the mails
+  forM_ [1 .. 3 :: Int] (\_ -> forkIO (work db handlers))
+  keep db
+    [ planned "close-periods" (daily 9) (\now -> Staff.everyone >>= mapM_ (closeOf now))
+    , planned "assume-received" (daily 10) (\_ -> assume set)
+    , planned "forget-people" (daily 6) (\_ -> () <$ forgetPeople)
+    , planned "sweep-coupons" (daily 7) (\_ -> Shop.sweep)
+    ]
+  where
+    closeOf now m = do
+      zone <- selectOne (do { x <- from merchants; where_ (x.id .== val m); pure (col x.zone) })
+      () <$ closePeriod set (dayAt (fromMaybe "UTC" zone) now) m
+
+-- The server -----------------------------------------------------------
+
+serving :: DB -> Settings -> String -> IO ()
+serving db set port = do
+  shopRoutes <- fakeShop "UYU" "permiso-de-prueba" set.address
+  let calls = callRoutes (whoAsks db) (portalOf db set bill) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set)
+      all' = sessions db set ++ [fileRoute db, heard' db set] ++ rest db set ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
+  listen ("localhost:" ++ port) >>= \case
+    Left why -> putStrLn why >> exitWith (ExitFailure 1)
+    Right l -> do
+      putStrLn ("serving on " ++ set.address)
+      serveOn defaultSettings {maxBody = 16000000} l [route "/" (guarded (routes all'))]
+  where
+    bill = [("Razón social", set.brand ++ " S.A."), ("RUT", "21 000000 0018"), ("Domicilio", "Calle de ejemplo 123, Montevideo"), ("Concepto", "Gift cards y vouchers vendidos en el período")]
+
+-- What the browser is told for every page.
+guarded :: Http.Handler -> Http.Handler
+guarded go r = go r >>= \a -> pure (foldl (\x (k, v) -> withHeader k v x) a
+  [ ("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "same-origin") ])
+
+session, inMerchant, buyerName :: String
+session = "sesion"
+inMerchant = "comercio"
+buyerName = "comprador"
+
+whoAsks :: DB -> Request -> IO (Maybe Who)
+whoAsks db r = case cookie session r of
+  Nothing -> pure Nothing
+  Just t -> always db (signedIn t >>= maybe (pure Nothing) (\n -> whoIs "Portal" (UsersId n) (cookie inMerchant r >>= read)))
+
+buyerOf :: Request -> Maybe String
+buyerOf r = cookie buyerName r
+
+-- What gives a cookie or takes it away, which a call cannot.
+sessions :: DB -> Settings -> [Route]
+sessions db set =
+  [ route "POST /sesion" $ body $ \u r -> tries ("login/" ++ from' r) 20 300 $ do
+      let email = S.toLower (S.strip (u :: LogIn).email)
+      tries ("login/" ++ email) 8 300 $ do
+        found <- always db (selectOne (do { x <- from users; where_ (x.email .== val email); pure ((,) <$> col x.id <*> col x.password) }))
+        case found of
+          Just (user, Just hash) | checkPassword u.password hash -> enters user
+          _ -> do
+            -- it takes as long for who has no account
+            when (isNothing found) (() <$ hashPassword (u :: LogIn).password)
+            no "password" "El email o la contraseña no coinciden"
+  , route "POST /cuenta" $ body $ \u r -> tries ("sign-up/" ++ from' r) 20 3600 $ do
+      hash <- hashPassword u.password
+      code <- token digits 6
+      inviteCode <- token letterDigits 8
+      transaction db (signUp set hash code inviteCode u) >>= either (pure . json . no') enters
+  , route "POST /invitacion" $ body $ \a r -> tries ("accept/" ++ from' r) 20 3600 $ do
+      known <- always db (passwordOf a)
+      hash <- hashPassword a.password
+      transaction db (accept hash (maybe False (checkPassword a.password) known) a) >>= either (pure . json . no') enters
+  , route "POST /salir" $ \r -> do
+      forM_ (cookie session r) (always db . signOut)
+      pure (gone session (gone inMerchant ok))
+  , route "POST /comercio" $ body $ \n _ -> pure (keeping inMerchant (show (n :: Int)) ok)
+  , route "POST /comprador" $ body $ \name _ ->
+      let clean' = S.strip name in if clean' == "" || S.length clean' > 60 then no "name" "Escribí tu nombre" else pure (keeping buyerName clean' ok)
+  ]
+  where
+    body go r = either (\_ -> pure (withStatus 400 (text "What was sent cannot be read"))) (\x -> go x r) (decode r.body)
+    -- what a proxy adds is the last; without one, anybody could write it
+    from' r = fromMaybe "" ((if S.isPrefixOf "https://" set.address then S.strip . S.takeWhileEnd (/= ',') <$> header "X-Forwarded-For" r else Nothing) <|> (fst . S.breakOn ":" <$> remoteAddress r))
+    tries key most seconds go = limited db key most seconds >>= \case
+      Left wait -> no "" ("Probaste muchas veces. Esperá " ++ show (quot (wait + 59) 60) ++ " minutos")
+      Right _ -> go
+    no field why = pure (json (Left (Wrong {field, why}) :: Done))
+    no' :: Wrong -> Done
+    no' = Left
+    ok = json (Right () :: Done)
+    enters (UsersId n) = do
+      t <- token letterDigits 40
+      now <- getCurrentTime
+      always db (signIn now t n)
+      pure (keeping session t (gone inMerchant ok))
+    settings = defaultCookie {maxAge = Just (30 * 86400), secure = S.isPrefixOf "https://" set.address}
+    keeping = setCookie settings
+    gone name = setCookie settings {maxAge = Just 0} name ""
+
+-- Logos and photos are for anyone, since a channel shows them; the rest, for
+-- those whose it is.
+fileRoute :: DB -> Route
+fileRoute db = route "GET /archivos/{id}" $ \r -> case read (pathValue "id" r) of
+  Nothing -> pure notFound
+  Just n -> do
+    who <- whoAsks db r
+    found <- always db $ do
+      public <- open n
+      ok <- if public then pure True else mayOpen who n
+      if ok then selectOne (do { f <- from Schema.files; where_ (f.id .== val (FilesId n)); pure ((,,,) <$> col f.name <*> col f.type_ <*> col f.content <*> pure public) }) else pure Nothing
+    pure $ case found of
+      Just (name, type_, content, public) | Right b <- base64DecodeBytes content ->
+        let shows' = type_ `elem` ["image/png", "image/jpeg", "image/webp"]
+         in withHeader "Cache-Control" (if public then "public, max-age=86400" else "private, no-store")
+              (if shows' then bytes type_ b else withHeader "Content-Disposition" ("attachment; filename=\"" ++ S.filter (\c -> c > ' ' && c /= '"' && c /= '\\' && c < '\x7f') name ++ "\"") (bytes (if S.isPrefixOf "text/csv" type_ then type_ else "application/octet-stream") b))
+      _ -> notFound
+  where
+    open n = do
+      logo <- selectOne (do { m <- from merchants; where_ (m.logo .== some (val (FilesId n))); pure (col m.id) })
+      photo <- selectOne (do { p <- from photos; where_ (p.fileId .== val (FilesId n)); pure (col p.id) })
+      pure (isJust logo || isJust photo)
+    mayOpen who n = case who of
+      Nothing -> pure False
+      Just w | w.staff -> pure True
+      Just w -> case w.seat of
+        Nothing -> pure False
+        Just s -> do
+          sheet <- selectOne (do { x <- from exports; where_ (x.merchantId .== val s.merchant .&& x.fileId .== some (val (FilesId n)) .&& (x.userId .== val s.user .|| val (s.role == Admin))); pure (col x.id) })
+          paper <- if not (can s.role SeePayouts) then pure Nothing else selectOne (do { x <- from payouts; where_ (x.merchantId .== val s.merchant .&& (x.invoice .== some (val (FilesId n)) .|| x.proof .== some (val (FilesId n)))); pure (col x.id) })
+          pure (isJust sheet || isJust paper)
+
+-- What the shop tells of an order.
+heard' :: DB -> Settings -> Route
+heard' db set = route "POST /avisos/tienda/{merchant}" $ \r -> case read (pathValue "merchant" r) of
+  Nothing -> pure notFound
+  Just n -> transaction db (Shop.heard set.secret (MerchantsId n) (fromMaybe "" (header "X-Signature" r)) r.body) >>= pure . either (withStatus 403 . text) (const noContent)

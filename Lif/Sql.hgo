@@ -15,17 +15,26 @@ import Lif.Money (Money, amount, parseAmount)
 class SqlType a where
   put :: a -> String
   get :: String -> Maybe a
-  cast :: a -> String
+  cast :: Cast a
+
+-- What the database calls a type, as it is written after a value.
+newtype Cast a = Cast String
+
+castOf :: SqlType a => a -> String
+castOf x = of' x cast
+  where
+    of' :: b -> Cast b -> String
+    of' _ (Cast t) = t
 
 instance SqlType Int where
   put n = "=" ++ show n
   get s = S.stripPrefix "=" s >>= read
-  cast _ = "::bigint"
+  cast = Cast "::bigint"
 
 instance SqlType String where
   put s = "=" ++ s
   get = S.stripPrefix "="
-  cast _ = "::text"
+  cast = Cast "::text"
 
 instance SqlType Bool where
   put b = if b then "=t" else "=f"
@@ -33,29 +42,33 @@ instance SqlType Bool where
     "=t" -> Just True
     "=f" -> Just False
     _ -> Nothing
-  cast _ = "::boolean"
+  cast = Cast "::boolean"
 
 -- Postgres keeps millionths of a second. The connection's zone is UTC.
 instance SqlType Time where
   put t = "=" ++ format "2006-01-02T15:04:05.999999Z07:00" (utc t)
   get s = S.stripPrefix "=" s >>= either (const Nothing) Just . parse "2006-01-02 15:04:05.999999-07"
-  cast _ = "::timestamptz"
+  cast = Cast "::timestamptz"
 
 instance SqlType Money where
   put m = "=" ++ amount m
   get s = S.stripPrefix "=" s >>= parseAmount
-  cast _ = "::numeric"
+  cast = Cast "::numeric"
 
 instance SqlType Json where
   put j = "=" ++ encode j
   get s = S.stripPrefix "=" s >>= either (const Nothing) Just . decode
-  cast _ = "::jsonb"
+  cast = Cast "::jsonb"
 
 instance SqlType a => SqlType (Maybe a) where
   put = maybe "" put
   get "" = Just Nothing
   get s = Just <$> get s
-  cast = maybe "" cast
+  -- also of Nothing, whose type the database would not know
+  cast = case cast' of Cast t -> Cast t
+    where
+      cast' :: Cast a
+      cast' = cast
 
 -- Expressions ---------------------------------------------------------
 
@@ -64,7 +77,7 @@ data Piece = T String | P String
 newtype Expr a = Expr [Piece]
 
 val :: SqlType a => a -> Expr a
-val x = Expr [P (put x), T (cast x)]
+val x = Expr [P (put x), T (castOf x)]
 
 -- A constructor with no fields, kept as its name in a text.
 tag :: Show a => a -> Expr String

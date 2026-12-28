@@ -1,0 +1,202 @@
+-- What the sales have been, and what became of them.
+module Numbers (numbers, home) where
+
+import Access
+import Account
+import Api
+import Control.Monad
+import Counter
+import Data.List (nub, sort, sortOn)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.Map as Map
+
+import Data.Time (Time, addSeconds, toUnix)
+import Domain
+import Lif.Clock
+import Lif.Money
+import Lif.Sql
+import Periods (ofMonth)
+import Schema
+
+-- From a day to another, both in it.
+data Span = Span {zone, since, until :: String}
+
+inside :: Span -> Expr Time -> Expr Bool
+inside s t = case (startOf s.zone s.since, endOf s.zone s.until) of
+  (Just a, Just b) -> t .>= val a .&& t .<= val b
+  _ -> val False
+
+-- The one before, as long: a month with the month before, if it is whole ones.
+previous :: Span -> Span
+previous s
+  | s.since == ofMonth s.since && s.until == addDays (addMonths (ofMonth s.until) 1) (-1) = s {since = addMonths s.since (-(months s.since s.until)), until = addDays s.since (-1)}
+  | otherwise = s {since = addDays s.since (-(daysBetween s.since s.until + 1)), until = addDays s.since (-1)}
+  where months a b = if a > b then 0 else 1 + months (addMonths a 1) b
+
+data Sums = Sums {orders, codes, buyers :: Int, money :: [(String, Money)]}
+
+soldIn :: Seat -> Span -> Tx e Sums
+soldIn s span = do
+  counts <- selectOne $ do
+    x <- from sales
+    o <- from Schema.orders
+    where_ (o.id .== x.orderId .&& x.merchantId .== val s.merchant .&& inside span x.at)
+    pure ((,,) <$> col (countOf x.orderId) <*> col countAll <*> col (countOf o.buyer))
+  money <- select $ do
+    x <- from sales
+    where_ (x.merchantId .== val s.merchant .&& inside span x.at .&& x.kind ./= tag Discount)
+    groupBy_ x.currency
+    ascending x.currency
+    pure ((,) <$> col x.currency <*> col (totalOf x.amount))
+  let (orders, codes, buyers) = fromMaybe (0, 0, 0) counts
+  pure (Sums {orders, codes, buyers, money})
+
+-- Redemptions, what they were for, and the uses that were reported.
+usedIn :: Seat -> Span -> Maybe Int -> Tx e (Int, [(String, Money)], Int)
+usedIn s span branch = do
+  rows <- select $ do
+    r <- from redemptions
+    c <- from Schema.codes
+    x <- from sales
+    where_ (r.merchantId .== val s.merchant .&& inside span r.at .&& c.id .== r.codeId .&& c.saleId .== some x.id)
+    whenJust_ branch (\b -> r.branchId .== some (val (BranchesId b)))
+    groupBy_ x.currency
+    ascending x.currency
+    pure ((,,) <$> col x.currency <*> col countAll <*> col (totalOf (orElse r.amount (val zero))))
+  told <- selectOne $ do
+    r <- from reports
+    where_ (r.merchantId .== val s.merchant .&& inside span r.at)
+    whenJust_ branch (\b -> r.branchId .== some (val (BranchesId b)))
+    pure (col countAll)
+  pure (sum [n | (_, n, _) <- rows], [(c, m) | (c, _, m) <- rows, not (isZero m)], fromMaybe 0 told)
+
+numbers :: Seat -> Period -> Tx e Numbers
+numbers s asked' = do
+  now <- moment
+  let today = dayAt s.zone now
+      until = if asked'.until == "" || isNothing (startOf s.zone asked'.until) then today else asked'.until
+      wanted = if asked'.since == "" || isNothing (startOf s.zone asked'.since) || asked'.since > until then addMonths (ofMonth until) (-5) else asked'.since
+      -- two years at most
+      span = Span {zone = s.zone, since = max wanted (addDays until (-731)), until}
+      before = previous span
+      step = if asked'.by == "day" && daysBetween span.since span.until > 92 then "week" else asked'.by
+  a <- soldIn s span
+  b <- soldIn s before
+  (redemptions', redeemed, reports') <- usedIn s span asked'.branch
+  (redemptionsBefore, redeemedBefore, reportsBefore) <- usedIn s before asked'.branch
+  perDay <- select $ do
+    x <- from sales
+    where_ (x.merchantId .== val s.merchant .&& inside span x.at)
+    let day = dayIn s.zone x.at
+    groupBy_ day
+    groupBy_ x.currency
+    pure ((,,,,) <$> col day <*> col x.currency <*> col (countOf x.orderId) <*> col countAll <*> col (totalOf x.amount))
+  usedPerDay <- select $ do
+    c <- from Schema.codes
+    x <- from sales
+    where_ (c.saleId .== some x.id .&& x.merchantId .== val s.merchant .&& inside span x.at)
+    where_ (c.status .== tag Used .|| (isThere c.amount .&& c.balance .< c.amount))
+    let day = dayIn s.zone x.at
+    groupBy_ day
+    pure ((,) <$> col day <*> col countAll)
+  who <- select $ do
+    x <- from sales
+    o <- from Schema.orders
+    where_ (o.id .== x.orderId .&& x.merchantId .== val s.merchant .&& inside span x.at)
+    groupBy_ o.channel
+    groupBy_ x.currency
+    pure ((,,,) <$> col o.channel <*> col x.currency <*> col (countOf x.orderId) <*> col (totalOf x.amount))
+  -- each code sold, with when it was first used, and what of it has been
+  sold <- select $ do
+    x <- from sales
+    c <- from Schema.codes
+    where_ (c.saleId .== some x.id .&& x.merchantId .== val s.merchant .&& inside span x.at)
+    first <- sub (do { r <- from redemptions; where_ (r.codeId .== c.id); pure (earliest r.at) })
+    pure ((,,,,,,,) <$> col x.at <*> tagged x.place <*> col x.currency <*> tagged c.status <*> col first <*> col c.amount <*> col c.balance <*> col c.expiresAt)
+  branchNames' <- select (do { x <- from Schema.branches; where_ (x.merchantId .== val s.merchant); ascending x.id; pure ((,) <$> col x.id <*> col x.name) })
+  perBranch <- forM (map (\(i, name) -> (Just i, name)) branchNames' ++ [(Nothing, "Sin sucursal")]) $ \(i, name) -> do
+    rows <- select $ do
+      r <- from redemptions
+      c <- from Schema.codes
+      x <- from sales
+      where_ (r.merchantId .== val s.merchant .&& inside span r.at .&& c.id .== r.codeId .&& c.saleId .== some x.id)
+      where_ (maybe (isNull r.branchId) (\k -> r.branchId .== some (val k)) i)
+      groupBy_ x.currency
+      pure ((,,) <$> col x.currency <*> col countAll <*> col (totalOf (orElse r.amount (val zero))))
+    told <- selectOne (do { r <- from reports; where_ (r.merchantId .== val s.merchant .&& inside span r.at .&& maybe (isNull r.branchId) (\k -> r.branchId .== some (val k)) i); pure (col countAll) })
+    pure (name, sum [n | (_, n, _) <- rows], fromMaybe 0 told, [(c, m) | (c, _, m) <- rows, not (isZero m)])
+  open <- select $ do
+    x <- from sales
+    c <- from Schema.codes
+    where_ (c.saleId .== some x.id .&& x.merchantId .== val s.merchant .&& c.status .== tag Sold .&& x.kind ./= tag Discount)
+    where_ (isNull c.expiresAt .|| orElse c.expiresAt (val now) .> val now)
+    let nearly = isThere c.expiresAt .&& orElse c.expiresAt (val now) .< val (addSeconds (30 * 86400) now)
+    groupBy_ x.currency
+    groupBy_ x.place
+    pure ((,,,,,) <$> col x.currency <*> tagged x.place <*> col countAll <*> col (totalOf (orElse c.balance (val zero))) <*> col (only countAll nearly) <*> col (only (totalOf (orElse c.balance (val zero))) nearly))
+  let here = [x | x@(_, Here, _, _, _, _, _, _) <- sold]
+      there = [x | x@(_, TheirSystem, _, _, _, _, _, _) <- sold]
+      waits = sort [toUnix first - toUnix at | (at, _, _, _, Just first, _, _, _) <- here]
+      days = map (\w -> div w 86400) waits
+      place' day = case step of
+        "month" -> ofMonth day
+        "week" -> addDays day (1 - weekdayOf day)
+        _ -> day
+      next' d = case step of
+        "month" -> addMonths d 1
+        "week" -> addDays d 7
+        _ -> addDays d 1
+      steps d = if d > span.until then [] else d : steps (next' d)
+      byPlace = Map.fromListWith (\new old -> old ++ new) [(place' d, [(c, n, k, m)]) | (d, c, n, k, m) <- perDay]
+      usedAt' = Map.fromListWith (+) [(place' d, n) | (d, n) <- usedPerDay]
+      point d = let xs = Map.findWithDefault [] d byPlace in Point {label = d, sales = sum [n | (_, n, _, _) <- xs], codes = sum [k | (_, _, k, _) <- xs], amounts = sums [(c, m) | (c, _, _, m) <- xs], used = Map.findWithDefault 0 d usedAt'}
+  pure (Numbers
+    { sales = a.orders, salesBefore = b.orders, codes = a.codes, codesBefore = b.codes, buyers = a.buyers, buyersBefore = b.buyers
+    , usedOfSold = length [() | (_, _, _, _, Just _, _, _, _) <- here], reportedOfSold = length [() | (_, _, _, Used, _, _, _, _) <- there], soldHere = length here, soldThere = length there
+    , spentAll = length [() | (_, _, _, Used, _, _, _, _) <- here], overUnused = length [() | (_, _, _, Sold, Nothing, _, _, Just e) <- here, e < now]
+    , redemptions = redemptions', redemptionsBefore, reports = reports', reportsBefore, total = a.money, totalBefore = b.money, redeemed, redeemedBefore
+    , redeemedOfSold = sums [(c, minus m r) | (_, _, c, _, _, Just m, Just r, _) <- here]
+    , series = map point (steps (place' span.since))
+    , whoBought = sortOn (\(_, n, _) -> negate n) [(name, sum [n | (w, _, n, _) <- who, w == name], sums [(c, m) | (w, c, _, m) <- who, w == name]) | name <- nub [w | (w, _, _, _) <- who]]
+    , byBranch = [x | x@(_, n, k, _) <- perBranch, n + k > 0]
+    , medianDays = days !! div (length days) 2, meanDays = if null days then Nothing else Just (div (sum days) (length days))
+    , speed = [(name, length [() | w <- waits, w >= low * 86400, w < high * 86400]) | (name, low, high) <- [("Menos de un día", 0, 1), ("De 1 a 7 días", 1, 7), ("De 7 a 30 días", 7, 30), ("De 30 a 90 días", 30, 90), ("90 días o más", 90, 100000)]]
+    , unredeemed = [(c, n, m) | (c, Here, n, m, _, _) <- open], soon = [(c, n, m) | (c, Here, _, _, n, m) <- open, n > 0], unreported = [(c, n, m) | (c, TheirSystem, n, m, _, _) <- open]
+    , before = before.since ++ " a " ++ before.until })
+  where
+    sums xs = [(c, m) | c <- nub (map fst xs), let m = total' [n | (d, n) <- xs, d == c], not (isZero m)]
+    total' = foldl plus zero
+
+-- The first page ----------------------------------------------------------------
+
+home :: Seat -> Maybe Int -> Tx e Home
+home s branch = do
+  now <- moment
+  p <- profile s
+  kinds <- sells s.merchant
+  let today = dayAt s.zone now
+      month = Span {zone = s.zone, since = ofMonth today, until = today}
+      free = can s.role SeeNumbers
+  sold <- soldIn s month
+  (used, _, _) <- usedIn s month Nothing
+  (todayHere, _, _) <- usedIn s (month {since = today}) branch
+  latest <- redemptionsWhere s anyOf {size = 5}
+  working <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant .&& x.status .== tag Active); pure (col countAll) })
+  any' <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant); page 1 0; pure (col x.id) })
+  stocked <- selectOne (do { l <- from lots; x <- from products; where_ (x.id .== l.productId .&& x.merchantId .== val s.merchant .&& l.status ./= tag Annulled); page 1 0; pure (col l.id) })
+  published <- selectOne (do { x <- from publications; where_ (x.merchantId .== val s.merchant .&& oneOf x.status (map show [InReview, PubActive, PubPaused])); page 1 0; pure (col x.id) })
+  mates <- selectOne (do { m <- from members; where_ (m.merchantId .== val s.merchant); pure (col countAll) })
+  bs <- branchList s
+  bank <- bankList s.merchant
+  invited <- selectOne (do { m <- from merchants; where_ (m.invitedBy .== some (val s.merchant)); pure (col countAll) })
+  let missing = lacks s.country kinds p
+      steps =
+        [ Step {title = "Completá el perfil", about = "Con esos datos aprobamos tu cuenta", to = "/perfil", done = missing == []}
+        , Step {title = "Cargá tus sucursales", about = "Para saber dónde se canjea cada código", to = "/sucursales", done = bs /= []}
+        , Step {title = "Creá tu primer producto", about = "Una gift card, un voucher o un descuento", to = "/catalogo/nuevo", done = isJust any'}
+        , Step {title = "Cargale códigos", about = "Sin códigos no hay qué vender", to = "/catalogo", done = isJust stocked}
+        , Step {title = "Armá la publicación", about = "Es lo que la gente ve en el canal", to = "/publicaciones", done = isJust published} ]
+          ++ [Step {title = "Cargá tu cuenta bancaria", about = "La verificamos y ahí te pagamos", to = "/banco", done = bank /= []} | any paid kinds, can s.role EditBank]
+  pure (Home
+    { missing = if s.status == Approved then [] else missing, steps = if can s.role EditProducts && not (all (.done) steps) then steps else [], sold = if free then sold.money else [], sales = if free then sold.orders else 0, redeemed = used
+    , activeProducts = fromMaybe 0 working, unlocated = length [() | b <- bs, b.active, b.spot == ""], invited = fromMaybe 0 invited, latest, todayHere, alone = mates == Just 1 })

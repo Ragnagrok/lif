@@ -1,0 +1,226 @@
+-- The API for the systems of a merchant: its till redeems with it. The rules
+-- are the counter's; here is only how they are asked and said.
+module Rest (rest) where
+
+import Access
+import Account (seatIn)
+import Api hiding (Named' (..))
+import Catalog
+import Control.Monad
+import Counter
+import qualified Crypto.Hash as Hash
+import Data.Json
+import Data.Maybe (isJust, isNothing, mapMaybe)
+import qualified Data.String as S
+import Data.Time (Time, addSeconds, iso8601, toUnix)
+import Domain
+import Lif.Clock
+import Lif.Money
+import Lif.Safe (limited)
+import Lif.Sql hiding ((.=), to)
+import qualified Lif.Sql as Sql
+import Network.HTTP.Server
+import Schema
+import Words
+
+failed :: Lang -> Int -> String -> [(String, Json)] -> Response
+failed lang status code details = said status code (general lang code) details
+
+said :: Int -> String -> String -> [(String, Json)] -> Response
+said status code message details = withStatus status (json (object ["error" .= object ["code" .= code, "message" .= message, "details" .= object details]]))
+
+refused :: Lang -> Refusal -> Response
+refused lang r = let (status, code) = refusalOf r in said status code (refusalIn lang r) (case r of { Locked n -> ["retryAfter" .= (60 * n)]; _ -> [] })
+
+good :: Json -> Response
+good x = json (object ["data" .= x])
+
+-- brn_12
+idOf :: String -> Int -> String
+idOf prefix n = prefix ++ "_" ++ show n
+
+numberOf :: String -> String -> Maybe Int
+numberOf prefix t = S.stripPrefix (prefix ++ "_") t >>= read
+
+-- Who a key is of, with the role that they have today.
+owner :: String -> Tx e (Maybe (ApiKeysId, Bool, Maybe Seat))
+owner key = do
+  found <- selectOne $ do
+    k <- from apiKeys
+    m <- from members
+    u <- from users
+    where_ (k.hash .== val (Hash.sha256 key) .&& m.id .== k.memberId .&& u.id .== m.userId)
+    pure ((,,,,,) <$> col k.id <*> col k.writes <*> col u.id <*> col u.name <*> col u.email <*> col k.merchantId)
+  forM found $ \(k, writes, user, name, email, merchant) -> do
+    now <- moment
+    _ <- update apiKeys (\x -> [x.usedAt Sql..= val (Just now)]) (\x -> x.id .== val k .&& (isNull x.usedAt .|| orElse x.usedAt (val now) .< val (addSeconds (-60) now)))
+    seat <- seatIn "API" user name email merchant
+    pure (k, writes, seat)
+
+-- A handler for who has a key, at most 120 requests in a minute.
+keyed :: DB -> Bool -> May -> (Lang -> Seat -> Request -> IO Response) -> Request -> IO Response
+keyed db writing may go r = case header "Authorization" r >>= S.stripPrefix "Bearer " of
+  Just key | S.isPrefixOf "gck_" key -> always db (owner key) >>= \case
+    Just (ApiKeysId n, writes, Just s)
+      | s.status == Closed -> pure (failed lang 401 "ACCOUNT_CLOSED" [])
+      | otherwise -> limited db ("api/" ++ show n) 120 60 >>= \case
+          Left wait -> pure (withHeader "Retry-After" (show wait) (withHeader "X-RateLimit-Remaining" "0" (failed lang 429 "TOO_MANY_REQUESTS" ["retryAfter" .= wait])))
+          Right left' -> withHeader "X-RateLimit-Limit" "120" . withHeader "X-RateLimit-Remaining" (show left') <$>
+            if writing && not writes then pure (failed lang 403 "API_KEY_SCOPE_MISSING" ["requiredScope" .= "write"])
+              else if not (can s.role may) then pure (failed lang 403 "FORBIDDEN" [])
+              else go lang s r
+    _ -> pure (failed lang 401 "UNAUTHENTICATED" [])
+  _ -> pure (failed lang 401 "UNAUTHENTICATED" [])
+  where lang = langOf (fromMaybe "" (header "Accept-Language" r))
+
+invalid :: Lang -> [(String, String)] -> Response
+invalid lang fields = failed lang 422 "VALIDATION_FAILED" [(f, toJson [why]) | (f, why) <- fields]
+
+-- The code and the branch that a body has, or what is wrong with them.
+data Body = Body {code :: String, branch :: Maybe Int, document :: String, amount :: Maybe Money, metadata :: Maybe Json}
+
+readBody :: Request -> Either [(String, String)] Body
+readBody r = case decodeWith ((,,,,) <$> fieldOr "code" "" <*> fieldOr "branchId" "" <*> fieldOr "documentNumber" "" <*> fieldOr "amount" JNull <*> fieldOr "metadata" JNull) r.body of
+  Left _ -> Left [("body", "It is not a JSON object with those fields")]
+  Right (code, branch, document, amount, metadata) ->
+    let sum' = case amount of
+          JNull -> Right Nothing
+          JString t -> cents t
+          JNumber _ -> cents (encode amount)
+          _ -> Left ()
+        problems = [("code", "Required, up to 64 characters") | S.strip code == "" || S.length code > 64] ++ [("branchId", "It is no id of a branch") | branch /= "", isNothing (numberOf "brn" branch)]
+          ++ [("documentNumber", "Up to 30 characters") | S.length document > 30] ++ [("amount", "More than 0, with two decimals at most") | Left () <- [sum']]
+          ++ [("metadata", "An object, of up to 4 KB") | not (isObject metadata) || S.length (encode metadata) > 4096]
+     in if problems /= [] then Left problems else Right (Body {code, branch = numberOf "brn" branch, document, amount = either (const Nothing) id sum', metadata = if metadata == JNull then Nothing else Just metadata})
+  where
+    cents t = case (parseAmount t, S.splitOn "." t) of
+      (Just m, ws) | m > zero, S.length (S.concat (drop 1 ws)) <= 2 -> Right (Just m)
+      _ -> Left ()
+    isObject = \case { JNull -> True; JObject _ -> True; _ -> False }
+
+-- A code as the API shows it: never the data of who has it.
+codeJson :: Seat -> String -> Maybe Asking -> Tx e Json
+codeJson s value asking = do
+  found <- selectOne $ do
+    c <- from codes
+    l <- from lots
+    p <- from products
+    where_ (lower c.value .== val (clean value) .&& c.merchantId .== val s.merchant .&& l.id .== c.lotId .&& p.id .== l.productId)
+    pure ((,) <$> ((,,,,,,,,) <$> col c.id <*> col l.id <*> col p.id <*> col p.name <*> col c.value <*> tagged c.status <*> col c.amount <*> col c.balance <*> col c.expiresAt)
+      <*> ((,,,,) <$> readOffer p <*> col p.currency <*> col c.usedAt <*> col c.saleId <*> col c.lockedUntil))
+  pure $ case found of
+    Nothing -> JNull
+    Just ((CodesId c, LotsId l, ProductsId p, name, v, status, amount, balance, expires), (offer, currency, used, sale, locked)) ->
+      let money' m = maybe JNull (\x -> object ["amount" .= x, "currency" .= currency]) m
+          text t = if t == "" then JNull else JString t
+          (percentage, off, reward, condition) = case offer of
+            Percent n w -> (toJson n, JNull, JNull, text w)
+            Off m w -> (JNull, money' (Just m), JNull, text w)
+            Gift g w -> (JNull, JNull, text g, text w)
+            _ -> (JNull, JNull, JNull, JNull)
+       in object
+            [ "id" .= idOf "cod" c, "stockLotId" .= idOf "lot" l, "productId" .= idOf "prd" p, "productName" .= name, "balanceUsage" .= (case offer of { Card _ Many -> Just "multiple"; Card _ Once -> Just "single"; _ -> Nothing })
+            , "deliveryKind" .= "code", "codeValue" .= v, "redemptionTracked" .= True, "shared" .= False, "expiresAt" .= fmap iso8601 expires, "amount" .= money' amount, "currentBalance" .= money' balance
+            , "percentage" .= percentage, "discountAmount" .= off, "reward" .= reward, "condition" .= condition, "status" .= (case status of { Used -> "redeemed"; Sold -> "assigned"; Free -> "available" } :: String)
+            , "assignedToOrderItemId" .= fmap (\(SalesId n) -> idOf "oit" n) sale, "redeemedAt" .= fmap iso8601 used
+            , "beneficiary" .= fmap (\a -> object
+                [ "status" .= (if a.filled then "captured" else "missing"), "fields" .= ["document", "fullName"], "documentTypes" .= a.documents, "documentCountry" .= a.country, "verified" .= a.verified
+                , "attemptsRemaining" .= a.left, "lockedUntil" .= (if a.locked == "" then Nothing else iso8601 <$> locked) ]) asking ]
+
+-- Redemptions as the API shows them, and how many there are.
+history' :: Seat -> (Redemptions Expr -> Query ()) -> Int -> Int -> Tx e ([Json], Int)
+history' s which size skip = do
+  count <- selectOne (do { r <- those; pure (col (countOf r.id)) })
+  rows <- select $ do
+    r <- those
+    c <- from codes
+    l <- from lots
+    p <- from products
+    where_ (c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId)
+    descending r.id
+    page size skip
+    pure ((,) <$> ((,,,,,,) <$> col r.id <*> col r.number <*> col c.id <*> col c.value <*> col p.name <*> tagged c.status <*> col p.currency) <*> ((,,,,,,) <$> col r.branchId <*> col r.userId <*> col r.medium <*> col r.amount <*> col r.remaining <*> col r.metadata <*> col r.at))
+  pure (map view rows, fromMaybe 0 count)
+  where
+    MerchantsId m = s.merchant
+    those = do
+      r <- from Schema.redemptions
+      where_ (r.merchantId .== val s.merchant)
+      unless (null s.mine) (where_ (oneOf r.branchId (map Just s.mine)))
+      () <- which r
+      pure r
+    view ((RedemptionsId i, n, CodesId c, value, name, status, currency), (branch, UsersId u, medium, amount, remaining, metadata, at)) =
+      let money' :: Maybe Money -> Maybe Json
+          money' = fmap (\a -> object ["amount" .= a, "currency" .= (currency :: String)])
+       in object
+            [ "id" .= idOf "red" i, "displayNumber" .= n, "formattedNumber" .= formatted n, "stockCodeId" .= idOf "cod" c, "merchantId" .= idOf "org" m, "branchId" .= maybe JNull (\(BranchesId b) -> JString (idOf "brn" b)) branch
+            , "operatorUserId" .= idOf "usr" u, "channel" .= (if medium == "Web" then "online" else "in_person" :: String), "redeemedAmount" .= money' amount, "remainingBalance" .= money' remaining, "metadata" .= metadata, "redeemedAt" .= iso8601 at
+            , "stockCode" .= object ["id" .= idOf "cod" c, "codeValue" .= value, "productName" .= name, "status" .= (if status == Used then "redeemed" else "assigned" :: String)] ]
+
+rest :: DB -> Settings -> [Route]
+rest db set =
+  [ route "GET /api/v1/me/branches" $ keyed db False Redeem $ \_ s _ -> do
+      bs <- always db (select (do { b <- from Schema.branches; where_ (b.merchantId .== val s.merchant .&& isNull b.deletedAt .&& b.active); ascending b.id; pure ((,,,) <$> col b.id <*> col b.name <*> col b.address <*> col b.country) }))
+      pure (good (toJson [object ["id" .= idOf "brn" n, "name" .= name, "address" .= address, "country" .= country] | (b@(BranchesId n), name, address, country) <- bs, null s.mine || b `elem` s.mine]))
+  , route "POST /api/v1/me/redemption/validate" $ keyed db False Redeem $ \lang s r -> with lang r $ \b ->
+      transaction db (tryCode s (Try {code = b.code, branch = b.branch}) >>= \f -> codeJson s b.code f.asks) >>= pure . either (refused lang) good
+  , route "POST /api/v1/me/redemption/verify-beneficiary" $ keyed db True Redeem $ \lang s r -> with lang r $ \b ->
+      if S.strip b.document == "" then pure (invalid lang [("documentNumber", "Required")]) else
+        transaction db (do
+          v <- verify set.secret s (Verify {code = b.code, branch = b.branch, document = b.document})
+          row <- selectOne (do { c <- from codes; where_ (lower c.value .== val (clean b.code)); pure ((,,) <$> col c.id <*> col c.verifiedUntil <*> col c.lockedUntil) })
+          pure (object ["codeId" .= fmap (\(CodesId n, _, _) -> idOf "cod" n) row, "match" .= v.match, "fullName" .= (if v.fullName == "" then Nothing else Just v.fullName)
+            , "verifiedUntil" .= (if v.match then row >>= (\(_, t, _) -> iso8601 <$> t) else Nothing), "attemptsRemaining" .= v.left, "lockedUntil" .= (if v.locked == "" then Nothing else row >>= (\(_, _, t) -> iso8601 <$> t))]))
+          >>= pure . either (refused lang) good
+  , route "POST /api/v1/me/redemption/confirm" $ keyed db True Redeem $ \lang s r -> with lang r $ \b ->
+      transaction db (do
+        x <- confirm b.metadata s (Confirm {code = b.code, branch = b.branch, amount = b.amount, key = fromMaybe "" (header "Idempotency-Key" r)})
+        (rows, _) <- history' s (\y -> where_ (y.id .== val (RedemptionsId x.id))) 1 0
+        pure rows) >>= pure . \case
+          Left why -> refused lang why
+          Right (x : _) -> withStatus 201 (good x)
+          Right [] -> failed lang 404 "NOT_FOUND" []
+  , route "POST /api/v1/me/redemption/bulk/preview" $ keyed db False Redeem $ \lang s r -> many lang r $ \b ->
+      transaction db (tryMany s b) >>= pure . either (\w -> invalid lang [(w.field, w.why)]) (good . toJson . map (lineJson lang))
+  , route "POST /api/v1/me/redemption/bulk/confirm" $ keyed db True Redeem $ \lang s r -> many lang r $ \b ->
+      if length b.codes > 100 then pure (invalid lang [("codes", "Up to 100 at a time")]) else do
+        ls <- forM b.codes (\c -> either (\why -> BulkLine {code = c, product = "", offer = "", currency = "", amount = Nothing, result = CannotBe why}) id <$> transaction db (confirmOne s b c))
+        pure (good (toJson (map (lineJson lang) ls)))
+  , route "GET /api/v1/me/redemptions" $ keyed db False Redeem $ \lang s r ->
+      let q name = fromMaybe "" (queryParam name r)
+          size = min 100 (max 1 (fromMaybe 20 (read (q "per_page"))))
+          page' = max 1 (fromMaybe 1 (read (q "page")))
+          wrongs = [(f, "A day, as 2026-11-05") | f <- ["from", "to"], q f /= "", isNothing (startOf s.zone (q f))] ++ [("branchId", "It is no id of a branch") | q "branchId" /= "", isNothing (numberOf "brn" (q "branchId"))]
+          which x = do
+            whenJust_ (startOf s.zone (q "from")) (\t -> x.at .>= val t)
+            whenJust_ (endOf s.zone (q "to")) (\t -> x.at .<= val t)
+            whenJust_ (numberOf "brn" (q "branchId")) (\n -> x.branchId .== some (val (BranchesId n)))
+            whenJust_ (read (q "display_number")) (\n -> x.number .== val n)
+            when (q "channel" == "online") (where_ (x.medium .== val "Web"))
+       in if wrongs /= [] then pure (invalid lang wrongs) else do
+            (rows, count) <- always db (history' s which size (size * (page' - 1)))
+            let lastPage = max 1 (quot (count + size - 1) size)
+                link n = set.address ++ "/api/v1/me/redemptions?page=" ++ show n
+            pure (json (object
+              [ "data" .= rows, "links" .= object ["first" .= link 1, "last" .= link lastPage, "prev" .= (if page' > 1 then Just (link (page' - 1)) else Nothing), "next" .= (if page' < lastPage then Just (link (page' + 1)) else Nothing)]
+              , "meta" .= object ["current_page" .= page', "last_page" .= lastPage, "per_page" .= size, "total" .= count] ]))
+  , route "GET /api/v1/me/redemptions/{id}" $ keyed db False Redeem $ \lang s r -> case numberOf "red" (pathValue "id" r) of
+      Nothing -> pure (failed lang 404 "NOT_FOUND" [])
+      Just n -> always db (history' s (\x -> where_ (x.id .== val (RedemptionsId n))) 1 0) >>= pure . \case
+        (x : _, _) -> good x
+        _ -> failed lang 404 "NOT_FOUND" []
+  , route "GET /api/v1/{rest...}" nothing
+  , route "POST /api/v1/{rest...}" nothing
+  ]
+  where
+    nothing r = pure (failed (langOf (fromMaybe "" (header "Accept-Language" r))) 404 "NOT_FOUND" [])
+    with lang r go = either (pure . invalid lang) go (readBody r)
+    many lang r go = case decodeWith ((,) <$> field "codes" <*> fieldOr "branchId" "") r.body of
+      Left _ -> pure (invalid lang [("codes", "A list of codes")])
+      Right (codes', branch) -> go (Bulk {codes = codes', branch = numberOf "brn" branch, key = fromMaybe (Hash.sha256 r.body) (header "Idempotency-Key" r)})
+    lineJson lang l = object (["code" .= l.code, "productName" .= l.product, "amount" .= l.amount, "currency" .= l.currency] ++ case l.result of
+      WillRedeem -> ["outcome" .= "redeem"]
+      WillReport -> ["outcome" .= "report"]
+      Redeemed n -> ["outcome" .= "redeemed", "formattedNumber" .= formatted n]
+      Reported -> ["outcome" .= "reported"]
+      CannotBe why -> ["outcome" .= "rejected", "error" .= object ["code" .= snd (refusalOf why), "message" .= refusalIn lang why]])

@@ -1,7 +1,7 @@
 -- The counter: a code is tried, whoever has it is verified if it asks for
 -- that, and it is redeemed. The page and the API of others are this same one.
 module Counter
-  ( clean, tryCode, verify, confirm, tryMany, confirmOne, redemptionsWhere, Which (..), anyOf, asked, reportsOf, refusalText, refusalOf, formatted, forgetPeople
+  ( clean, report, tryCode, verify, confirm, tryMany, confirmOne, redemptionsWhere, howMany, Which (..), anyOf, asked, reportsOf, refusalText, refusalOf, formatted, forgetPeople
   ) where
 
 import Access
@@ -183,16 +183,11 @@ asked :: Asked -> Which
 asked a = anyOf {since = a.since, until = a.until, branch = a.branch, skip = 30 * a.page, number = numbered, medium = if isJust numbered then "" else S.strip a.text}
   where numbered = read (fromMaybe (S.strip a.text) (S.stripPrefix "RDM-" (S.toUpper (S.strip a.text))))
 
-redemptionsWhere :: Seat -> Which -> Tx e [Redemption]
-redemptionsWhere s w = select $ do
+-- Who has branches sees what was redeemed in them.
+those :: Seat -> Which -> Query (Redemptions Expr)
+those s w = do
   r <- from redemptions
-  c <- from codes
-  l <- from lots
-  p <- from products
-  u <- from users
-  b <- leftJoin branches (\b -> some b.id .== r.branchId)
-  where_ (r.merchantId .== val s.merchant .&& c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId .&& u.id .== r.userId)
-  -- who has branches sees what was redeemed in them
+  where_ (r.merchantId .== val s.merchant)
   unless (null s.mine) (where_ (oneOf r.branchId (map Just s.mine)))
   whenJust_ w.one (\n -> r.id .== val n)
   whenJust_ w.number (\n -> r.number .== val n)
@@ -200,11 +195,25 @@ redemptionsWhere s w = select $ do
   whenJust_ (startOf s.zone w.since) (\t -> r.at .>= val t)
   whenJust_ (endOf s.zone w.until) (\t -> r.at .<= val t)
   when (w.medium /= "") (where_ (lower r.medium .== val (S.toLower w.medium)))
+  pure r
+
+redemptionsWhere :: Seat -> Which -> Tx e [Redemption]
+redemptionsWhere s w = select $ do
+  r <- those s w
+  c <- from codes
+  l <- from lots
+  p <- from products
+  u <- from users
+  b <- leftJoin branches (\b -> some b.id .== r.branchId)
+  where_ (c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId .&& u.id .== r.userId)
   descending r.number
   page w.size w.skip
   pure ((\(RedemptionsId i) number code product offer branch who medium at currency amount remaining ->
       Redemption {id = i, number, code, product, offer = offerText currency offer, branch = fromMaybe "" branch, who, medium, at = when_ s.zone at, currency, amount, remaining})
     <$> col r.id <*> col r.number <*> col c.value <*> col p.name <*> readOffer p <*> joined b (\x -> col x.name) <*> col u.name <*> col r.medium <*> col r.at <*> col p.currency <*> col r.amount <*> col r.remaining)
+
+howMany :: Seat -> Which -> Tx e Int
+howMany s w = fromMaybe 0 <$> selectOne (do { r <- those s w; pure (col (countOf r.id)) })
 
 formatted :: Int -> String
 formatted n = "RDM-" ++ S.takeEnd (max 4 (S.length (show n))) ("0000" ++ show n)
@@ -328,21 +337,21 @@ refusalOf = \case
   NotFound -> (404, "CODE_NOT_FOUND")
   OtherMerchant -> (403, "CODE_WRONG_MERCHANT")
   OtherOfYours _ -> (403, "CODE_WRONG_MERCHANT")
-  AlreadyUsed _ -> (409, "CODE_ALREADY_REDEEMED")
-  AlreadyReported -> (409, "CODE_ALREADY_REDEEMED")
-  Expired _ -> (409, "CODE_EXPIRED")
-  NotSold -> (409, "CODE_NOT_ASSIGNED")
-  NotHere -> (409, "CODE_NOT_TRACKED")
-  ForAll' -> (409, "CODE_SHARED_NOT_REDEEMABLE")
-  WrongBranch -> (409, "BRANCH_NOT_ALLOWED")
+  AlreadyUsed _ -> (422, "CODE_ALREADY_REDEEMED")
+  AlreadyReported -> (422, "CODE_ALREADY_REDEEMED")
+  Expired _ -> (422, "CODE_EXPIRED")
+  NotSold -> (422, "CODE_NOT_ASSIGNED")
+  NotHere -> (422, "CODE_NOT_TRACKED")
+  ForAll' -> (422, "CODE_SHARED_NOT_REDEEMABLE")
+  WrongBranch -> (422, "BRANCH_NOT_ALLOWED")
   BranchNeeded -> (422, "BRANCH_REQUIRED")
   NotYourBranch -> (403, "OPERATOR_BRANCH_NOT_ALLOWED")
-  TooMuch _ -> (409, "AMOUNT_EXCEEDS_BALANCE")
-  NoParts -> (409, "PARTIAL_REDEMPTION_NOT_ALLOWED")
-  DataMissing -> (409, "BENEFICIARY_DATA_MISSING")
-  NotVerified -> (409, "BENEFICIARY_NOT_VERIFIED")
+  TooMuch _ -> (422, "AMOUNT_EXCEEDS_BALANCE")
+  NoParts -> (422, "PARTIAL_REDEMPTION_NOT_ALLOWED")
+  DataMissing -> (422, "BENEFICIARY_DATA_MISSING")
+  NotVerified -> (422, "BENEFICIARY_NOT_VERIFIED")
   NotAsked -> (422, "BENEFICIARY_NOT_REQUIRED")
   Locked _ -> (429, "BENEFICIARY_VERIFICATION_LOCKED")
   NotAllowed -> (403, "FORBIDDEN")
   Repeated -> (422, "VALIDATION_FAILED")
-  AskedElsewhere -> (409, "BENEFICIARY_NOT_VERIFIED")
+  AskedElsewhere -> (422, "BENEFICIARY_NOT_VERIFIED")

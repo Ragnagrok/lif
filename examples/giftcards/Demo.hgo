@@ -1,0 +1,193 @@
+-- A merchant with half a year behind it, to look at: hago run Demo.hgo. It is
+-- made with what the pages do; only the dates are moved to the past after.
+--
+-- ana@example.com, bruno@example.com, carla@example.com and diego@example.com,
+-- and equipo@example.com for who runs the platform; the password is demo12345.
+module Main where
+
+import Access
+import Account
+import Api
+import Catalog
+import Control.Monad
+import Counter
+import Data.Bits (shiftR, xor, (.&.))
+import qualified Data.ByteString as B
+import Data.Encoding (base64EncodeBytes)
+import Data.Json (encode)
+import qualified Data.String as S
+import Data.Time (Time, addSeconds, getCurrentTime)
+import Domain
+import Exports (newExport)
+import Lif.Clock
+import Lif.Migration (migrate)
+import Lif.Money
+import Lif.Safe
+import Lif.Sql hiding (to)
+import Migrations
+import Payouts
+import Publications
+import Sales
+import Schema
+import Staff (does, judgeBank, judgePub, seenPub)
+import System.Environment (lookupEnv)
+import System.Exit
+
+must :: Show e => String -> Either e a -> IO a
+must what = either (\e -> putStrLn (what ++ ": " ++ show e) >> exitWith (ExitFailure 1)) pure
+
+-- The same each time.
+luck :: Int -> Int -> Int
+luck seed n = mod (shiftR (step (step (seed * 7919 + 104729))) 5) n
+  where step x = let a = x * 1103515245 + 12345 in xor a (shiftR (a .&. 0xffffffff) 7) .&. 0x7fffffff
+
+main :: IO ()
+main = do
+  url <- fromMaybe "" <$> lookupEnv "DATABASE_URL"
+  secret <- fromMaybe "" <$> lookupEnv "SECRET"
+  brand <- fromMaybe "Regalos" <$> lookupEnv "BRAND"
+  db <- connect url
+  _ <- migrate db migrations >>= must "migrate"
+  there <- always db (selectOne (do { u <- from users; where_ (u.email .== val "ana@example.com"); pure (col u.id) }))
+  when (there /= Nothing) (putStrLn "The demonstration is already there" >> exitWith ExitSuccess)
+  now <- getCurrentTime
+  hash <- hashPassword "demo12345"
+  let set = Settings {secret, address = "http://localhost:8080", brand}
+      zone = "America/Montevideo"
+      today = dayAt zone now
+      ok what t = transaction db t >>= must what
+      picture name width = B.readFile ("demo/" ++ name ++ ".png") >>= must name >>= \b -> pure (Upload {name = name ++ ".png", type_ = "image/png", content = base64EncodeBytes b, width})
+  -- who runs the platform
+  always db $ do
+    u <- insertGet (Users {id = fresh, name = val "Equipo de la plataforma", email = val "equipo@example.com", password = val (Just hash), lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now}) (\u -> col u.id)
+    () <$ pure (u :: UsersId)
+  -- the merchant and its people
+  user <- ok "sign up" (signUp set hash "000000" "AURORA24" (SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Café Aurora", country = "UY", zone, vat = Nothing, name = "Ana Ferreira", email = "ana@example.com", phone = "099 123 456", password = "demo12345", invite = "", heard = "Instagram", terms = True}))
+  who <- always db (whoIs "Portal" user Nothing)
+  confirming <- case who of { Just w -> ok "confirm" (confirmMail set w "000000"); Nothing -> pure (Left (wrong "nobody")) }
+  () <- must "confirm" confirming
+  let seatNow = always db (whoIs "Portal" user Nothing) >>= \w -> case w >>= (.seat) of { Just s -> pure s; Nothing -> putStrLn "no seat" >> exitWith (ExitFailure 1) }
+  s0 <- seatNow
+  logo <- picture "logo" 512
+  ok "logo" (saveLogo set s0 logo)
+  p <- always db (profile s0)
+  ok "profile" (saveProfile set s0 p {legalName = "Aurora Cafés SRL", taxId = "217654320019", address = "18 de Julio 1420", city = "Montevideo", category = "Gastronomía", description = "Café de especialidad, tortas del día y meriendas. Tres locales en Montevideo.", email = "hola@example.com", phone = "099 123 456", web = "https://aurora.example.com", instagram = "@cafeaurora"})
+  let MerchantsId m = s0.merchant
+  ok "tax" (Staff.does set (m, TaxOk))
+  ok "keys" (Staff.does set (m, SetKeys True))
+  ok "asks" (Staff.does set (m, SetAsks True))
+  ok "agreement" (Staff.does set (m, Agree (Agreement {cardPoints = 1000, voucherPoints = 1200, every = Month, days = 10, confirmed = True, since = ""})))
+  s <- seatNow
+  let account = NewBank {country = "UY", holder = "Aurora Cafés SRL", bank = "Banco República", account = "001234567 00001", kind = "Caja de ahorro", taxId = "217654320019", swift = "", more = "", proof = Nothing}
+  sealed <- seal secret (encode account)
+  ok "bank" (addBank s sealed account)
+  bank <- always db (bankList s.merchant)
+  forM_ bank (\b -> ok "bank" (judgeBank set (b.id, "")))
+  let place name address spot = ok name (saveBranch s (Branch {id = 0, name, address, city = "Montevideo", country = "UY", spot, phone = "", notes = "", active = True}))
+  centro <- place "Centro" "18 de Julio 1420" "-34.9058,-56.1913"
+  pocitos <- place "Pocitos" "Benito Blanco 980" "-34.9120,-56.1500"
+  carretas <- place "Punta Carretas" "Ellauri 610" "-34.9225,-56.1590"
+  forM_ [("Bruno Díaz", "bruno@example.com", Manager, []), ("Carla Núñez", "carla@example.com", Domain.Counter, [centro]), ("Diego Sosa", "diego@example.com", Accounting, [])] $ \(name, email, role, branches) -> do
+    t <- token letterDigits 40
+    ok name (invite set t s (Member {id = 0, name, email, role, branches, waiting = True, you = False}))
+    ok name (accept hash False (Accept {token = t, password = "demo12345"}))
+  t <- token letterDigits 40
+  ok "Elena" (invite set t s (Member {id = 0, name = "Elena Prieto", email = "elena@example.com", role = Viewer, branches = [], waiting = True, you = False}))
+  -- what it sells
+  let product name description offer asks = ok name (saveProduct s (Product {id = 0, name, description, offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""}))
+      lot i stock when_' = do
+        seed <- token letterDigits 30
+        ok "lot" (createLot seed s (NewLot {product = i, stock, when = when_', sellUntil = "", coupons = ""}))
+      on i = ok "activate" (setProduct s (i, Active))
+      forty = Card (Fixed (units 1000)) Many
+  card <- product "Gift card de $ 1.000" "Para usar de a poco en cualquiera de los tres locales." forty Nothing
+  _ <- lot card (Units 200 Here) (Days 365)
+  choice <- product "Gift card a elección" "Entre $ 500 y $ 10.000, como quieras." (Card (Between (units 500) (units 10000)) Many) Nothing
+  _ <- lot choice (Budget (units 400000)) (Days 365)
+  snack <- product "Merienda para dos" "Dos cafés o tés, y una porción de torta a elección." (Good (units 890)) (Just (Asks {documents = ["CI"], country = "UY", fullName = True}))
+  _ <- lot snack (Units 80 Here) (Days 180)
+  brunch <- product "Brunch del domingo" "Para una persona, de 10 a 14." (Good (units 1450)) (Just (Asks {documents = ["CI"], country = "UY", fullName = True}))
+  _ <- lot brunch (Units 40 Here) (Days 120)
+  cake <- product "20% en tortas enteras" "" (Percent 20 "Con 48 horas de anticipación") Nothing
+  _ <- lot cake (Brought ["TORTA" ++ show (1000 + luck i 9000 * 10 + mod i 10) | i <- [1 .. 60 :: Int]]) Forever
+  coffee <- product "El segundo café" "" (Gift "El segundo café" "con la compra de uno") Nothing
+  _ <- lot coffee (Units 150 Here) (Days 90)
+  shared <- product "15% en la tienda online" "" (Percent 15 "En compras de más de $ 1.500") Nothing
+  _ <- lot shared (ForAll "AURORA15" Nothing) (Day (addDays today 200))
+  forM_ [card, choice, snack, brunch, cake, coffee, shared] on
+  draft <- product "Gift card de $ 5.000" "" (Card (Fixed (units 5000)) Many) Nothing
+  let publish name short long photo ids terms = do
+        n <- ok name (savePub s (SavePub {id = 0, name, short, long, products = ids}))
+        up <- picture photo 1200
+        ok name (addPhoto s (n, up))
+        ok name (saveTerms s (n, terms))
+        ok name (setPub s (n, InReview))
+        ok name (judgePub set (n, ""))
+        ok name (seenPub set (n, ""))
+  publish "Gift cards de Café Aurora" "Para regalar un café, o cincuenta." "Se usan de a poco, en cualquiera de los tres locales." "gift" [card, choice] (standard GiftCard)
+  publish "Meriendas y brunch" "Una mesa para dos, ya paga." "Café de especialidad y torta del día." "snack" [snack, brunch] (standard Voucher) {booking = "Reservá por teléfono si van un sábado"}
+  publish "Descuentos de Café Aurora" "Tortas enteras, y el segundo café de regalo." "" "cake" [coffee, cake, shared] (standard Discount)
+  -- half a year of sales, each with its use some days later
+  s' <- seatNow
+  let people = ["Lucía", "Martín", "Sofía", "Joaquín", "Valentina", "Nicolás", "Camila", "Federico", "Paula", "Andrés", "Florencia", "Gonzalo", "Julieta", "Rodrigo"]
+      days = concat [replicate (1 + luck (d * 31) 3 + quot (190 - d) 80) d | d <- [190, 188 .. 1 :: Int]]
+      dayStart d = fromMaybe now (startOf zone (addDays today (-d)))
+  forM_ (zip [1 :: Int ..] days) $ \(i, d) -> do
+    let at' = addSeconds (fromIntegral (9 * 3600 + luck (i * 13) 36000)) (dayStart d)
+        k = luck (i * 17) 100
+        (what, amount) | k < 34 = (card, Nothing)
+                       | k < 56 = (choice, Just (units (500 * (1 + luck (i * 5) 6))))
+                       | k < 72 = (snack, Nothing)
+                       | k < 78 = (brunch, Nothing)
+                       | k < 91 = (coffee, Nothing)
+                       | otherwise = (cake, Nothing)
+        person = if what `elem` [snack, brunch] then Just (Person {document = "4.123.456-7", fullName = "Persona de prueba"}) else Nothing
+        buyer = fromMaybe "Lucía" (people !! luck (i * 3) (length people))
+    code <- token letterDigits 12
+    closed' <- forM person (seal secret . encode)
+    transaction db (buy code closed' buyer (Buy {product = what, amount, reference = "demo-" ++ show i, person})) >>= \case
+      Left _ -> pure () -- it had run out
+      Right b -> do
+        move db b.sale at'
+        let wait = 1 + luck (i * 7) 30
+            usedAt = addSeconds (fromIntegral (wait * 86400)) at'
+        when (what /= cake && luck (i * 11) 100 < 68 && usedAt < now) $ do
+          let branch = fromMaybe centro ([centro, centro, pocitos, carretas] !! luck (i * 19) 4)
+              part = if what == choice || what == card then (if luck (i * 23) 2 == 0 then Just (units 450) else Nothing) else Nothing
+          forM_ person (\x -> ok "verify" (verify secret s' (Verify {code = b.code, branch = Just branch, document = x.document})))
+          r <- ok ("redeem " ++ b.offer) (confirm Nothing s' (Confirm {code = b.code, branch = Just branch, amount = part, key = "demo-" ++ show i}))
+          always db (moveUse r.id usedAt)
+        when (what == cake && luck (i * 11) 100 < 50 && usedAt < now) $ do
+          _ <- ok "report" (confirmOne s' (Bulk {codes = [b.code], branch = Just centro, key = "demo-" ++ show i}) b.code)
+          pure ()
+  -- the months that ended, settled and paid; the last one is on its way
+  let months = [addMonths (S.take 8 today ++ "01") (-n) | n <- [5, 4, 3, 2, 1, 0]]
+  forM_ (zip [1 :: Int ..] months) $ \(i, day) -> do
+    ns <- always db (closePeriod set day s.merchant)
+    ps <- always db (payoutsOf (Just s.merchant) Nothing)
+    let born = fromMaybe now (startOf zone day)
+    forM_ [x | x <- ps, x.number `elem` ns] $ \x -> do
+      always db (() <$ update payouts (\y -> [y.createdAt .= val (addSeconds 32400 born), y.payBy .= val (Just (addSeconds (10 * 86400 + 32400) born))]) (\y -> y.id .== val (PayoutsId x.id)))
+      when (i < 6 && x.kind == PaymentOrder) $ do
+        ok "pay" (pay set (x.id, "TRF-" ++ show (48210 + 137 * i)))
+        let paid' = addSeconds (6 * 86400) born
+        always db (() <$ update payouts (\y -> [y.paidAt .= val (Just paid'), y.assumedFrom .= val (Just paid')]) (\y -> y.id .== val (PayoutsId x.id)))
+        when (i < 5) (ok "received" (received s x.id) >> always db (() <$ update payouts (\y -> [y.receivedAt .= val (Just (addSeconds 86400 paid'))]) (\y -> y.id .== val (PayoutsId x.id))))
+  _ <- ok "sheet" (newExport "seed" s (NewExport {kind = "canjes", since = "", until = "", lot = Nothing}))
+  () <$ pure draft
+  putStrLn ("Café Aurora is there: " ++ show (length days) ++ " purchases tried")
+
+-- When a sale was, as if it had been then.
+move :: DB -> Int -> Time -> IO ()
+move db n t = always db $ do
+  order <- selectOne (do { x <- from sales; where_ (x.id .== val (SalesId n)); pure ((,) <$> col x.orderId <*> col x.at) })
+  forM_ order $ \(o, was) -> do
+    _ <- update sales (\x -> [x.at .= val t]) (\x -> x.id .== val (SalesId n))
+    _ <- update orders (\x -> [x.at .= val t]) (\x -> x.id .== val o)
+    () <$ pure (was :: Time)
+
+moveUse :: Int -> Time -> Tx () ()
+moveUse n t = do
+  code <- selectOne (do { r <- from redemptions; where_ (r.id .== val (RedemptionsId n)); pure (col r.codeId) })
+  _ <- update redemptions (\r -> [r.at .= val t]) (\r -> r.id .== val (RedemptionsId n))
+  forM_ code (\c -> update codes (\x -> [x.usedAt .= val (Just t)]) (\x -> x.id .== val c .&& isThere x.usedAt))

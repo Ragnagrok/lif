@@ -11,6 +11,7 @@ foreign import go "github.com/Ragnagrok/lif/clock.AddMonths" addMonths :: String
 foreign import go "github.com/Ragnagrok/lif/clock.Weekday" weekdayOf :: String -> Int
 foreign import go "github.com/Ragnagrok/lif/clock.WeekOf" weekOf :: String -> String
 foreign import go "github.com/Ragnagrok/lif/clock.Valid" isZone :: String -> Bool
+foreign import go "github.com/Ragnagrok/lif/clock.DaysBetween" daysBetween :: String -> String -> Int
 
 dayAt :: String -> Time -> String
 dayAt zone = formatIn zone "2006-01-02"

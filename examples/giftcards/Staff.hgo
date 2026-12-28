@@ -1,0 +1,118 @@
+-- What those who run the platform do.
+module Staff where
+
+import Access
+import Account
+import Api
+import Control.Monad
+import Domain
+
+import Lif.Sql
+import Payouts (agree)
+import Publications
+import Schema
+
+clients :: Tx e [Client]
+clients = do
+  found <- select $ do
+    m <- from merchants
+    descending m.id
+    pure ((,) <$> col m.id <*> ((,,,,,,,) <$> col m.name <*> col m.legalName <*> col m.taxId <*> col m.country <*> tagged m.status <*> col m.statusNote <*> tagged m.taxStatus <*> ((,,) <$> col m.keysOn <*> col m.asksOn <*> col m.confirmed)))
+  forM found $ \(m@(MerchantsId n), (name, legalName, taxId, country, status, statusNote, taxStatus, (keysOn, asksOn, confirmed))) -> do
+    kinds <- sells m
+    agreement <- agreement (plainSeat m)
+    banks <- bankList m
+    p <- profile (plainSeat m)
+    pure (Client {id = n, name, legalName, taxId, country, status, statusNote, taxStatus, kinds, keysOn, asksOn, confirmed, agreement, missing = map fst (lacks country kinds p), banks})
+
+does :: Settings -> (Int, StaffDoes) -> Tx Wrong ()
+does set (n, what) = do
+  let m = MerchantsId n
+      put' changes = () <$ update merchants changes (\x -> x.id .== val m)
+      note' = noteAs m set.brand
+  (country, status, name) <- orWrong "Ese comercio no está" (selectOne (do { x <- from merchants; where_ (x.id .== val m); pure ((,,) <$> col x.country <*> tagged x.status <*> col x.name) }))
+  case what of
+    Approve -> do
+      kinds <- sells m
+      p <- profile (plainSeat m)
+      case lacks country kinds p of
+        (field, _) : _ | status == Reviewing -> refuse (wrong ("Al perfil le falta: " ++ field))
+        _ -> pure ()
+      put' (\x -> [x.status .= tag Approved, x.statusNote .= val ""])
+      note' "Aprobó la cuenta"
+      tell m [Admin] "Tu cuenta está aprobada" ("La cuenta de " ++ name ++ " ya está aprobada.\n\n" ++ set.address)
+    Suspend why -> do
+      needs "why" "Falta el motivo" (why /= "")
+      put' (\x -> [x.status .= tag Suspended, x.statusNote .= val why])
+      note' ("Suspendió la cuenta: " ++ why)
+      tell m [Admin] "Suspendimos tu cuenta" why
+    TaxOk -> put' (\x -> [x.taxStatus .= tag Verified, x.taxNote .= val ""]) >> note' "Verificó los datos fiscales"
+    TaxWrong why -> do
+      needs "why" "Falta decir qué hay que corregir" (why /= "")
+      put' (\x -> [x.taxStatus .= tag ToCorrect, x.taxNote .= val why])
+      note' "Pidió corregir los datos fiscales"
+      tell m [Admin, Accounting] "Revisá tus datos fiscales" why
+    SetKeys on -> put' (\x -> [x.keysOn .= val on]) >> note' (if on then "Habilitó las claves de acceso" else "Deshabilitó crear claves de acceso")
+    SetAsks on -> put' (\x -> [x.asksOn .= val on]) >> note' (if on then "Habilitó pedir los datos de quien usa el código" else "Deshabilitó pedir los datos de quien usa el código")
+    Agree a -> agree set m a >> note' "Confirmó el acuerdo comercial"
+
+-- An account that is right takes the place of the one there was.
+judgeBank :: Settings -> (Int, String) -> Tx Wrong ()
+judgeBank set (n, why) = do
+  (m, currency, bank) <- orWrong "Esa cuenta no está por verificar" (selectOne (do { b <- from bankAccounts; where_ (b.id .== val (BankAccountsId n) .&& b.status .== tag ToVerify); pure ((,,) <$> col b.merchantId <*> col b.currency <*> col b.bank) }))
+  if why == "" then do
+      _ <- update bankAccounts (\b -> [b.status .= tag BankReplaced]) (\b -> b.merchantId .== val m .&& b.currency .== val currency .&& b.status .== tag BankVerified)
+      _ <- update bankAccounts (\b -> [b.status .= tag BankVerified, b.note .= val ""]) (\b -> b.id .== val (BankAccountsId n))
+      tell m [Admin, Accounting] "Verificamos tu cuenta bancaria" ("Desde ahora te pagamos en " ++ currency ++ " a tu cuenta de " ++ bank ++ ".")
+    else do
+      _ <- update bankAccounts (\b -> [b.status .= tag BankRejected, b.note .= val why]) (\b -> b.id .== val (BankAccountsId n))
+      tell m [Admin, Accounting] "No pudimos verificar tu cuenta bancaria" (why ++ "\n\n" ++ set.address ++ "/banco")
+
+seatOf :: PublicationsId -> Tx Wrong Seat
+seatOf p = do
+  (m, store, zone, status) <- orWrong "Esa publicación no está" (selectOne (do { b <- from publications; x <- from merchants; where_ (b.id .== val p .&& x.id .== b.merchantId); pure ((,,,) <$> col x.id <*> col x.name <*> col x.zone <*> tagged x.status) }))
+  pure (plainSeat m) {store, zone, status}
+
+waitingPubs :: Tx Wrong [(String, Pub)]
+waitingPubs = do
+  ids <- select (do { b <- from publications; where_ (oneOf b.status [show InReview, show PubActive]); ascending b.status; descending b.id; pure (col b.id) })
+  fmap concat $ forM ids $ \p@(PublicationsId n) -> do
+    s <- seatOf p
+    map (\x -> (s.store, x)) <$> pubsOf s (Just n)
+
+judgePub :: Settings -> (Int, String) -> Tx Wrong ()
+judgePub set (n, why) = do
+  let this = PublicationsId n
+  s <- seatOf this
+  p <- mineIs s n
+  needs "" "Esa publicación no está en revisión" (p.status == InReview)
+  if why == "" then do
+      case p.lacks of
+        what : _ -> refuse (wrong ("No se puede aprobar: " ++ what))
+        [] -> pure ()
+      _ <- update publications (\x -> [x.status .= tag PubActive, x.note .= val ""]) (\x -> x.id .== val this)
+      noteAs s.merchant set.brand ("Aprobó la publicación " ++ p.name)
+    else do
+      _ <- update publications (\x -> [x.status .= tag PubDraft, x.note .= val why]) (\x -> x.id .== val this)
+      noteAs s.merchant set.brand ("Devolvió la publicación " ++ p.name)
+
+-- What the channel tells: that it shows it, or why it does not.
+seenPub :: Settings -> (Int, String) -> Tx Wrong ()
+seenPub set (n, why) = do
+  let this = PublicationsId n
+  s <- seatOf this
+  p <- mineIs s n
+  needs "" "Esa publicación no está activa" (p.status == PubActive)
+  now <- moment
+  if why /= "" then () <$ update publications (\x -> [x.hidden .= val (Just why)]) (\x -> x.id .== val this) else do
+    first <- update publications (\x -> [x.seenAt .= val (Just now)]) (\x -> x.id .== val this .&& isNull x.seenAt)
+    _ <- update publications (\x -> [x.hidden .= val Nothing]) (\x -> x.id .== val this)
+    when (first == 1) (tell s.merchant [Admin, Manager] "Tu publicación ya está visible" (p.name ++ " ya se ve en el canal.\n\n" ++ set.address ++ "/publicaciones/" ++ show n))
+
+everyone :: Tx e [MerchantsId]
+everyone = select (do { m <- from merchants; ascending m.id; pure (col m.id) })
+
+mailsSent :: Tx e [(String, String, String, String)]
+mailsSent = sql [T "select address, subject, body, to_char(at, 'YYYY-MM-DD HH24:MI') from lif_mail order by id desc limit 100"] >>= pure . concatMap (\case
+  [a, b, c, d] | Just a' <- get a, Just b' <- get b, Just c' <- get c, Just d' <- get d -> [(a', b', c', d')]
+  _ -> [])
