@@ -2,14 +2,14 @@
 --
 --   alarms db
 --     [ alarm "charges are late" (waitsOver charge 60) tellUs
---     , alarm "mails fail" (failsOver mail 20 5) tellUs ]
+--     , alarm "mails fail" (failsOver mailing 20 5) tellUs ]
 --
 --   tellUs = \case
 --     Began what -> mail (Mail {to = "ana@example.com", subject = what, body = ""})
 --     Ended since -> ...
 --
 -- Every server may have them, and one of them tells it.
-module Lif.Alarm (Alarm, alarm, waitsOver, failsOver, News (..), alarms, look) where
+module Lif.Alarm (Alarm, alarm, waitsOver, failsOver, News (..), alarms, alarmsNow) where
 
 import Control.Concurrent (threadDelay)
 import Control.Exception (try)
@@ -59,8 +59,8 @@ next name over = do
     _ -> Same
 
 -- Looks at each once.
-look :: DB -> [Alarm] -> IO ()
-look db all' = forM_ all' $ \(Alarm name over tell) -> do
+alarmsNow :: DB -> [Alarm] -> IO ()
+alarmsNow db all' = forM_ all' $ \(Alarm name over tell) -> do
   let is = P ("=" ++ name)
       act = \case
         Same -> pure Same
@@ -87,4 +87,4 @@ look db all' = forM_ all' $ \(Alarm name over tell) -> do
 
 -- For ever, each five seconds.
 alarms :: DB -> [Alarm] -> IO ()
-alarms db all' = forever (look db all' >> threadDelay 5000000)
+alarms db all' = forever (alarmsNow db all' >> threadDelay 5000000)

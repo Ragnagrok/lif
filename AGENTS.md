@@ -106,7 +106,7 @@ buy key new = once OtherRequest key new (placed new) >>= order
 ## Work for later
 
 A job is written in the transaction that asks for it, so it is there if that ends well, and not if it does not. It survives a crash: when a process dies, the others, or itself when it starts again, take
-its jobs at once.
+its jobs within a second or so.
 
 ```haskell
 charge :: Queue Int
@@ -131,7 +131,7 @@ main = race_ (work db 100 (handlers db)) (serve address (api db))   -- a hundred
 
 - **How many at once:** as many as calls may be waiting for others at a time. One that waits holds its place and nothing else, so hundreds cost little. What is slow does not hold up the rest if it has a `work` of its own:
   `concurrently_ (work db 100 slow) (work db 20 others)`.
-- **When:** a job that is due is taken within 0.2 seconds, so between two tries go the wait, that, and what the call takes. `post` has no limit of time: give it one, `timeout 3000000 (post ...)` of `System.Timeout`, which is a `Maybe`.
+- **When:** who does jobs is told when one is written, and begins it some two milliseconds after the commit, or within 0.2 seconds, or a second at the very most, if nobody could tell. Between two tries go the wait and what the call takes. `post` has no limit of time: give it one, `timeout 3000000 (post ...)` of `System.Timeout`, which is a `Maybe`.
 
 - `telling` is done **at least once**: if the process dies after the work and before crossing it out, it is done again, with the same `job`. So what it changes in the database
   looks first whether it was changed.
@@ -140,6 +140,43 @@ main = race_ (work db 100 (handlers db)) (serve address (api db))   -- a hundred
 - **At an hour:** `keep db [planned "close" (daily 9) (\at -> ...)]` runs for ever, beside `work`, and does a transaction each day at 9 UTC, once among all the servers. `daily 9` is a function from a time to the next
   one, `addSeconds 60` is every minute, and those that passed while nobody was there are done one by one. A plan that concerns many rows enqueues a job for each. What has an
   hour of its own is a job of `enqueueAt`.
+
+- **One for many:** `enqueueOnce "stock" recount n` writes it if none with that key waits, and says whether it did. The one that waits begins after this transaction ends, so it sees what this one wrote. One that is being done
+  already does not count, since it may have looked before.
+- **What another side bears:** `atOnce 4 handler` is at most four at the same time, and `paced 10 1 handler` at most ten begun in each second, among all the processes. A failed try counts as one. They go together, as in `atOnce 4 (paced 10 1 (telling charge ...))`.
+- **To be known by people:** `charge = labelled (\n -> "order " ++ show n) (queue "charge")` gives each a name in `Lif.Watch`, and `secret (queue "...")` hides what its jobs are given (`secretFlows` for flows). Its label and
+  why it failed are shown.
+- **To command it from the program,** in a `Tx`: `pauseQueue charge`, `resumeQueue charge`, `failedJobs charge` (each number and why), `retryJob number`, `retryFailed charge`, `forgetJob number`, `forgetFailed charge`,
+  `cancelJob number` for one that waits. For flows, `jobsOf trials` is their queue, and `wake trials n` makes one that waits to be tried again go on now.
+
+## Seeing it
+
+`Lif.Watch` is some pages of the server: what is wrong and what to do about it, the queues with their last hour, the processes, what failed, each job and each flow with its steps, what is planned, and the mails. It is also where to pause, try
+again, forget and cancel.
+
+```haskell
+serve address (watch db "/work" staff ++ api db)
+
+staff :: Request -> IO Bool                    -- your own check, asked at each request: this page shows and commands everything
+staff r = ...                                  -- who has signed in, and works here
+```
+
+- Every `work` counts what it does: nothing has to be turned on. What was done is kept for a week, a hundred thousand jobs at most; what failed, until somebody tries it again or forgets it.
+- **Behind a proxy** that changes `Host`, a browser of before 2023 cannot use its buttons; the others say by themselves that the request is of the same site.
+- **An alarm** is told once when it begins and once when it ends, after a whole minute with nothing too much, in a transaction and by one of the servers:
+
+```haskell
+alarms db                                                            -- of Lif.Alarm: runs for ever, beside work
+  [ alarm "charges are late" (waitsOver charge 60) tellUs            -- one that is due has waited over 60 seconds
+  , alarm "charges fail" (failsOver charge 20 5) tellUs              -- over 20 tries failed in five minutes
+  , alarm "no stock" (noStock :: Tx String (Maybe String)) tellUs ]  -- or whatever you look at: what is wrong, if it is
+
+tellUs = \case
+  Began what -> mail (Mail {to = "ana@example.com", subject = what, body = ""})
+  Ended since -> mail (Mail {to = "ana@example.com", subject = "It is well again", body = "It was not since " ++ show since})
+```
+
+  If it is the mails that fail (`failsOver mailing 20 5`), another way has to say it: a job that does a `post`. `alarmsNow db [...]` looks once, for a test.
 
 ## What takes long
 
@@ -190,7 +227,7 @@ handlers = [flowing trials trial]               -- for work, with the others
   them with no network. What the server answers by itself (404, 405, 413 for a body of more than 10 MB, 500 when a handler fails, whose reason goes to standard error) is text:
   `serveWith (defaultSettings {refuse = \status why -> ...}) address (api db)` makes it JSON, so there is no need to `try` each handler. `Data.Json` reads and writes (`deriving (ToJson, FromJson)`, `decode`, `encode`); a field that is not there is an error, and a `Maybe` one is `Nothing`.
 - `Lif.Safe`: `hashPassword`, `checkPassword`, `token letterDigits 20`, `seal` and `unseal`, `signIn`, `signedIn`, `signOut`, and `limited db key most seconds`.
-- `Lif.Mail`: `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`, or `mailsAs page (Just (url, from))`, whose `page :: Mail -> String` gives the HTML that goes beside the text. `Lif.Clock`: days in a zone. `Lif.Money`: exact amounts.
+- `Lif.Mail`: `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`, or `mailsAs page (Just (url, from))`, whose `page :: Mail -> String` gives the HTML that goes beside the text; `lif_mail` has each, with `sent_at` when it went. `Lif.Clock`: days in a zone. `Lif.Money`: exact amounts.
 - `Lif.Sheet`: `rowsOf bytes` is the rows of an `.xlsx`, or of a CSV as Excel writes it (whichever its separator and its encoding), or why it cannot be read; `book title rows` is an `.xlsx`, and `csv rows` a text that Excel opens.
 - `Lif.Pdf`: `document title parts` is an A4 document of its parts (`Title`, `Says`, `Facts`, `Table columns rows`, `Sums`), as an invoice is; it is bytes, for `bytes "application/pdf"` or a file.
 - **Tests:** `onDatabase migrations (\db -> ...)` of `Lif.Test` gives each property tables of its own, and they are gone when it ends; `drain db handlers` does the jobs there are. What happens at once is tried with

@@ -175,7 +175,7 @@ wakesAFlow = onDatabase migrations $ \db -> do
 alarmsOnce :: Property
 alarmsOnce = onDatabase migrations $ \db -> do
   let tell' = \case { Began w -> wrote ("began " ++ S.take 16 w); Ended _ -> wrote "ended" }
-      see = mapConcurrently_ (\_ -> look db [alarm "late" (waitsOver charge 60) tell']) [1 .. 6 :: Int]
+      see = mapConcurrently_ (\_ -> alarmsNow db [alarm "late" (waitsOver charge 60) tell']) [1 .. 6 :: Int]
   always db (enqueue charge 1)
   see
   calm <- written' db
@@ -196,7 +196,7 @@ alarmsAgainIfItComes :: Property
 alarmsAgainIfItComes = onDatabase migrations $ \db -> do
   much <- newIORef 0
   let over = sql [T "select count(*)::text from log where what = 'bad'"] >>= \r -> pure (if r == [["=0"]] then Nothing else Just "bad")
-      see = look db [alarm "a" over (\_ -> modifyLog)]
+      see = alarmsNow db [alarm "a" over (\_ -> modifyLog)]
       modifyLog = wrote "told"
       bad = always db (wrote "bad")
       good = always db (() <$ sql [T "delete from log where what = 'bad'"])
@@ -214,7 +214,7 @@ alarmsAgainIfItComes = onDatabase migrations $ \db -> do
 tellsAnAlarmThoughKilled :: Property
 tellsAnAlarmThoughKilled = onDatabase migrations $ \db -> do
   let over = pure (Just "bad")
-      see tell' = look db [alarm "a" over tell']
+      see tell' = alarmsNow db [alarm "a" over tell']
   see (\_ -> wrote "lost" >> refuse "no mail today")
   see (\_ -> wrote "told")
   see (\_ -> wrote "told")

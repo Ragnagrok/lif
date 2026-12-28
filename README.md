@@ -20,6 +20,7 @@ is as it is, and what each trial showed.
 | `Lif.Sql` | queries and transactions with types; a transaction has no IO, so it is serializable and runs again by itself |
 | `Lif.Queue`, `Lif.Mail` | work for later, written in the transaction that asks for it |
 | `Lif.Flow` | what takes long, written from beginning to end: it goes on after a crash from where it was |
+| `Lif.Watch`, `Lif.Alarm` | a page of the server, behind your own check, that shows the work in the background, says what is wrong first, and commands it; and who is told when there is too much |
 | `Lif.Schedule` | what is done at its hour, once, by one of the servers, also if nobody was there then |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
 | `Lif.Money`, `Lif.Clock` | exact amounts, which a page can use too, and days as they are in a zone |

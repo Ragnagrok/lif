@@ -183,6 +183,39 @@ which others leave to discipline (no clock, no network, nothing random): here it
 A flow that waits for others starts them in a step, and each does `tell` to it. Not there: parts of one flow at the same time, and one that goes round for ever, since each time that it wakes it
 reads all its results: some 8 ms for each thousand.
 
+## The work in the background, seen (2026-12-28)
+
+`Lif.Watch` and `Lif.Alarm` read what `Lif.Queue`, `Lif.Flow`, `Lif.Schedule` and `Lif.Mail` write as they go. There is no other store and no process that collects: what is shown is what there is in the tables.
+
+- **A job begins when it is written.** Who does jobs listens (`LISTEN`), and still looks: 10, 40 and 150 ms after it found none, and then each second. One due later wakes them at its time.
+- **Not every job tells.** Postgres keeps the commits of all those that `NOTIFY` in a line, one after another, each with its write to the disk. Forty clients that inserted a row each made 6197 transactions in a second, 293 if each
+  notified, and 7520 if only the one that got a lock, `pg_try_advisory_xact_lock`, did. So that is done: of many that write jobs of a queue at the same time, one tells, and the looks find what the others wrote.
+- **What was done is counted in memory,** and each `work` writes it once in a second, in one statement. All are counted, by minute and queue; of those that ended well, 500 in a second are kept one by one. Who is killed loses the
+  last second of it. What failed is not in that: it stays in `lif_jobs`.
+- **Who is there** holds a lock of its session, so who dies is gone when its connection is, with no heart to beat and no time to wait for.
+- **`paced` keeps the last hours at which one began,** in the row of its queue, and takes each job with its turn: in no second there are more than those said, also between two. `atOnce` counts those in hand with that row locked.
+- **`enqueueOnce` holds the job it finds** until its transaction ends, so that it does not begin without seeing what was written.
+- **The page is written by the server,** in a type where a text cannot be HTML. What changes something is a `POST` that the browser says is of the same site (`Sec-Fetch-Site`, and `Origin` if it does not say). It says no scripts or styles but its own.
+  It asks for itself again every three seconds, unless somebody is writing in it or about to forget something.
+
+| | Before | Now |
+| --- | --- | --- |
+| From the commit to the start of a job, with nothing else to do | half in 99 to 114 ms, nine of ten in 196 | half in 1.9 to 3.5 ms, nine of ten in 9 |
+| The same with ten clients writing jobs | half in 93 to 112 ms, nine of ten in 186 | half in 1.7 to 2.8 ms, nine of ten in 9 |
+| Transactions in a second of a `work` with nothing to do | 6 | 3 |
+| Processor for 64 workers with nothing to do, for 20 s | 0.1 to 0.2 s in Postgres, 0.1 s in the program | 0.1 s, and less than 0.05 s |
+| Empty jobs done in a second, 64 at once | 6300 to 9100 | 9600 to 16,400 |
+| Processor that Postgres took for the same jobs | 27 and 30 s | 24.5 and 22 s |
+| Jobs written in a second by 20 clients, one in each transaction, while they are done | 33,000 to 41,000 | 24,000 |
+
+Two rounds of each, in turns, on a machine that others were using, with `fsync` off. The last row is what telling costs. With a million jobs waiting, the first page is made in 0.1 s and the list of jobs in 0.3 s: Postgres read the whole table,
+in 2.5 s, until it was told not to.
+
+`tries/QueueTest.hgo` and `tries/WatchTest.hgo` are 35 tests. Of the sixteen mistakes planted in the queue, the page and the alarms, four went unseen the first time: three have a test now, and the fourth, to look
+only each second, is seen by measuring and not by a test.
+
+Not there: the steps of a flow that ended, which go with it; `enqueue` does not say the number of the job.
+
 ## The example: a platform of gift cards
 
 Stores sell gift cards, vouchers and discounts through channels, and redeem them at the counter.

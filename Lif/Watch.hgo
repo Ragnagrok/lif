@@ -12,7 +12,7 @@ import Control.Exception (try)
 import Control.Monad
 import Data.Encoding (percentEncode)
 import Data.Json (decode, (.=))
-import Data.List (groupBy, nub, sort, sortOn)
+import Data.List (groupBy, intercalate, nub, sort, sortOn)
 import qualified Data.Map as Map
 import Data.Map (Map)
 import Data.Maybe (isJust, isNothing)
@@ -310,7 +310,7 @@ overview base = do
         [el "li" [] [el "div" [] [el "strong" [] [text ("Alarm: " ++ texted name ++ ".")], text (" It began with " ++ texted why ++ ", "), maybeText (from' now) (timed since), text "."]] | [name, since, why] <- alarms]
         ++ (if null workers then [el "li" [] [el "div" [] [el "strong" [] [text "No process is working."], text " Jobs are written and nobody does them."]]] else [])
         ++ [t | (rank, t) <- troubles, rank < 3]
-        ++ [el "li" [] [el "div" [] [el "strong" [] [text (many' n "flow" ++ " cannot go on.")], text " ", many (separated [text "; "] [[flowLink base i name input hidden, text " failed ", text (many' (counted k) "time"), text ": ", text (S.take 160 (texted y))] | [i, name, input, hidden, y, k, _] <- take 2 flows])], el "a" [("href", base ++ "/flows")] [text "See them"]] | [[c]] <- [stuck], let n = counted c, n > 0]
+        ++ [el "li" [] [el "div" [] [el "strong" [] [text (many' n "flow" ++ " cannot go on.")], text " ", many (intercalate [text "; "] [[flowLink base i name input hidden, text " failed ", text (many' (counted k) "time"), text ": ", text (S.take 160 (texted y))] | [i, name, input, hidden, y, k, _] <- take 2 flows])], el "a" [("href", base ++ "/flows")] [text "See them"]] | [[c]] <- [stuck], let n = counted c, n > 0]
         ++ [el "li" [] [el "div" [] (el "strong" [] [text (texted name)] : text " was planned for " : maybe [] (\t -> [from' now t]) (timed at) ++ [text (if S.null y then " and nobody has done it: no process has it in its keep." else " and it fails: " ++ texted y)]), el "a" [("href", base ++ "/planned")] [text "See what is planned"]] | [name, at, y] <- late]
         ++ [t | (rank, t) <- troubles, rank >= 3]
       total = Map.fromListWith plus [(m, t) | ms <- Map.elems counts, (m, t) <- Map.toList ms]
