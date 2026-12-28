@@ -1,0 +1,58 @@
+-- What is near, and where a benefit says that it is used.
+module NearTest (asFarAsItIs, saidShort, theNearestFirst, whatIsNoPlace, whereEachIsUsed) where
+
+import Access
+import Account
+import Api
+import Domain
+import Lif.Money
+import Lif.Sql (always)
+import Lif.Test
+import Merchant
+import Migrations
+import Near
+import Publications
+import Test.QuickCheck
+
+centro, pocitos, buenosAires :: Coords
+centro = (-34.9058, -56.1913)
+pocitos = (-34.9120, -56.1500)
+buenosAires = (-34.6037, -58.3816)
+
+asFarAsItIs :: Property
+asFarAsItIs = conjoin [between 3.7 3.9 (kilometres centro pocitos), between 200 208 (kilometres centro buenosAires), kilometres centro centro === 0]
+  where between a b x = counterexample (show x) (x > a && x < b)
+
+saidShort :: Property
+saidShort = map away [0, 0.34, 0.94, 0.96, 1.23, 2.04, 9.94, 9.96, 14.4] === ["a 50 m", "a 350 m", "a 950 m", "a 1 km", "a 1,2 km", "a 2 km", "a 9,9 km", "a 10 km", "a 14 km"]
+
+theNearestFirst :: Property
+theNearestFirst = [(p, x) | (_, p, x) <- nearest 50 centro places ["far", "nowhere", "two", "here"]] === [("a", "here"), ("near", "two")]
+  where
+    places = \case
+      "far" -> [(buenosAires, "b")]
+      "two" -> [(buenosAires, "b"), (pocitos, "near")]
+      "here" -> [(centro, "a")]
+      _ -> []
+
+whatIsNoPlace :: Property
+whatIsNoPlace = map pointOf ["", "por ahí", "-34.9", "-34.9,-56.1,3", "91,0", " -34.9 , -56.1 "] === [Nothing, Nothing, Nothing, Nothing, Nothing, Just (-34.9, -56.1)]
+
+-- Those of the product, or all if it is of none; not the closed ones, and none if it is only online.
+whereEachIsUsed :: Property
+whereEachIsUsed = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  names <- map (\b -> (b.id, b.name)) <$> always db (branchList s)
+  let named = [n | b <- bs, (i, n) <- names, i == b]
+      one = take 1 bs
+  i <- product' db s ((plainProduct "Brunch" (Good (units 500))) {branches = one}) (Units 5 Here) Forever
+  p <- publish db s [i]
+  only <- seen db
+  _ <- product' db s (plainProduct "Merienda" (Good (units 500))) (Units 5 Here) Forever >>= \j -> does db (savePub s (SavePub {id = p, name = "", short = "Para regalar", long = "", products = [i, j]}))
+  both <- seen db
+  closed <- always db (branchList s) >>= \xs -> mapM (\b -> does db (saveBranch s b {active = False})) [b | b <- xs, b.id `elem` drop 1 bs] >> seen db
+  terms <- always db (pubsOf s (Just p))
+  mapM_ (\x -> does db (saveTerms s (p, x.terms {used = Online, shop = "https://example.com"}))) terms
+  online <- seen db
+  pure (conjoin [only === [take 1 named], both === [named], closed === [take 1 named], online === [[]]])
+  where seen db = map (map (.name) . (.sites)) <$> always db benefits

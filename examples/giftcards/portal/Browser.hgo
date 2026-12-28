@@ -1,5 +1,5 @@
 -- What is asked of the browser that Vef has no word for.
-module Browser (copy, download, remember, remembered, forget, holding, square, Picture (..), hold, release, cut) where
+module Browser (copy, download, remember, remembered, forget, holding, whereabouts, square, Picture (..), hold, release, cut) where
 
 import Data.Json (FromJson, ToJson)
 import Data.Vector (Vector, toList)
@@ -19,6 +19,9 @@ foreign import go "example.com/giftcards/browser.Forget" forget :: IO ()
 
 -- Whether leaving would lose what is written: then the browser asks before.
 foreign import go "example.com/giftcards/browser.Holding" holding :: Bool -> IO ()
+
+-- Where whoever looks is, as "latitude,longitude", if they let it be known.
+foreign import go "example.com/giftcards/browser.Whereabouts" whereabouts :: IO (Either String String)
 
 -- The middle of an image, as wide as it is high, of so many pixels at most.
 foreign import go "example.com/giftcards/browser.Square" square :: String -> Int -> IO (Either String String)

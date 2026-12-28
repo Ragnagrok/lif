@@ -5,6 +5,7 @@ package browser
 
 import (
 	"errors"
+	"fmt"
 	"syscall/js"
 )
 
@@ -47,6 +48,37 @@ func Holding(yes bool) {
 		return
 	}
 	window.Set("onbeforeunload", stay)
+}
+
+// Whereabouts is the latitude and longitude of whoever looks. The browser asks them first.
+func Whereabouts() (string, error) {
+	type end struct {
+		at  string
+		err error
+	}
+	ended := make(chan end, 1)
+	yes := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		at := args[0].Get("coords")
+		ended <- end{at: fmt.Sprintf("%.5f,%.5f", at.Get("latitude").Float(), at.Get("longitude").Float())}
+		return nil
+	})
+	no := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		why := "No pudimos saber dónde estás. Probá de nuevo."
+		if args[0].Get("code").Int() == 1 {
+			why = "Tu navegador no nos deja saber dónde estás. Permitilo en sus ajustes, al lado de la dirección de la página, y probá de nuevo."
+		}
+		ended <- end{err: errors.New(why)}
+		return nil
+	})
+	defer yes.Release()
+	defer no.Release()
+	place := window.Get("navigator").Get("geolocation")
+	if place.IsUndefined() {
+		return "", errors.New("Tu navegador no sabe decir dónde estás.")
+	}
+	place.Call("getCurrentPosition", yes, no, map[string]any{"timeout": 20000, "maximumAge": 300000})
+	e := <-ended
+	return e.at, e.err
 }
 
 // Square takes the middle of an image, as wide as it is high, of size pixels at most. Both

@@ -95,6 +95,17 @@ require('./people.cjs')(({ trial, buy }) => [
     if (heads.join() !== 'Hora,Número,Producto' || /Vendido|Canjeado por|Total/.test(said)) throw new Error('it has amounts: ' + heads);
     await carla.go('/exportaciones'); await carla.page.getByRole('heading', { name: 'Exportaciones' }).waitFor(); if ((await carla.page.locator('main').innerText()).includes('Usos informados')) throw new Error('it offers other sheets');
   }),
+  trial('what is near is found first, and says where it is used', async person => {
+    for (const [size, name] of [[{ width: 1440, height: 900 }, 'near'], [phone, 'near-phone']]) {
+      const who = await person(null, size); const near = who.page.getByRole('button', { name: 'Cerca de mí' }); await who.go('/canal'); const context = who.page.context();
+      await near.click(); await who.page.getByText('no nos deja saber dónde estás').waitFor(); await near.click(); await who.page.locator('.covers li').first().waitFor();
+      await context.grantPermissions(['geolocation']); await context.setGeolocation({ latitude: -34.9225, longitude: -56.159 }); await near.click();
+      await who.page.getByText('Punta Carretas, a 50 m').first().waitFor(); await who.picture(name);
+      await who.page.getByText('Punta Carretas, a 50 m').first().click(); await who.page.getByRole('link', { name: 'Ver Punta Carretas en el mapa' }).waitFor(); await who.picture(name + '-inside');
+      const wide = await who.page.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (wide > 0) throw new Error(name + ' is wider than its window by ' + wide);
+      await context.setGeolocation({ latitude: 40.4, longitude: -3.7 }); await who.go('/canal'); await near.click(); await who.page.getByText('No hay nada a menos de 50 km.').waitFor();
+    }
+  }),
   trial('the reference of the API is read, and copied from', async person => {
     for (const [size, name] of [[{ width: 1440, height: 900 }, 'reference'], [phone, 'reference-phone']]) {
       const who = await person(null, size); await who.go('/docs/partner'); await who.page.getByRole('heading', { name: 'Confirmar el canje' }).waitFor(); await who.picture(name);

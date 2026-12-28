@@ -18,6 +18,7 @@ import Lif.Money
 import Lif.Safe
 import Lif.Sql
 import Phones
+import Near (pointOf)
 import Schema
 
 -- Signing up ----------------------------------------------------------
@@ -356,7 +357,7 @@ saveBranch s b = do
   needs "name" "Falta el nombre" (S.strip b.name /= "")
   needs "address" "Falta la dirección" (S.strip b.address /= "")
   needs "country" "Elegí el país" (isJust (country b.country))
-  needs "spot" "La ubicación es latitud, longitud: -34.6037,-58.3816" (b.spot == "" || spotted b.spot)
+  needs "spot" "La ubicación es latitud, longitud: -34.6037,-58.3816" (b.spot == "" || isJust (pointOf b.spot))
   old <- find (\x -> x.id == b.id) <$> branchList s
   needs "" "Esa sucursal no está" (b.id == 0 || isJust old)
   phone <- if S.strip b.phone == "" || Just b.phone == fmap (.phone) old then pure b.phone else either (\why -> refuse (Wrong {field = "phone", why})) pure (mobile b.country b.phone)
@@ -370,11 +371,6 @@ saveBranch s b = do
       _ <- update branches (\x -> [x.name .= t b.name, x.address .= t b.address, x.city .= t b.city, x.province .= t b.province, x.postal .= t b.postal, x.country .= val b.country, x.spot .= val b.spot, x.phone .= val phone, x.person .= t b.person, x.notes .= val b.notes, x.active .= val b.active]) (\x -> x.id .== val (BranchesId b.id))
       note s ((if was {active = b.active} /= b then "Cambió la sucursal " else if b.active then "Activó la sucursal " else "Desactivó la sucursal ") ++ b.name)
       pure b.id
-
-spotted :: String -> Bool
-spotted t = case mapM (\x -> read (S.strip x) :: Maybe Double) (S.splitOn "," t) of
-  Just [a, b] -> abs a <= 90 && abs b <= 180
-  _ -> False
 
 -- What was only sold there, and who only worked there, stay so, and not in all of them.
 deleteBranch :: Seat -> Int -> Tx Wrong ()

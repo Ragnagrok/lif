@@ -21,7 +21,7 @@ standard kind = Terms
 -- One of its products, with what the terms say of it. working is how many of its
 -- branches are open, and chosen whether it is of some and not of all.
 data Item = Item
-  { id :: ProductsId, name :: String, offer :: Offer, currency :: String, status :: ProductStatus, everywhere :: Bool, lands :: [String], places :: [String], chosen, located :: Bool, working :: Int, lots :: [Lot'], asks :: Maybe Json }
+  { id :: ProductsId, name :: String, offer :: Offer, currency :: String, status :: ProductStatus, everywhere :: Bool, lands :: [String], places :: [String], sites :: [Site], chosen :: Bool, working :: Int, lots :: [Lot'], asks :: Maybe Json }
 
 -- Of a lot that is on sale, what they need.
 data Lot' = Lot' {expiry :: Expiry, until' :: Maybe Time, shared :: Bool}

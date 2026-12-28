@@ -27,12 +27,12 @@ itemsOf merchant ids = (\now -> catMaybes . map (itemAt now)) <$> moment <*> tra
     asked p = (,,,,) p
       <$> selectOne (do { x <- from products; where_ (x.id .== val p .&& x.merchantId .== val merchant); pure ((,,,,,) <$> col x.name <*> readOffer x <*> col x.currency <*> tagged x.status <*> col x.everywhere <*> col x.asks) })
       <*> select (do { c <- from productCountries; where_ (c.productId .== val p); ascending c.country; pure (col c.country) })
-      <*> select (do { b <- from branches; x <- leftJoin productBranches (\x -> x.branchId .== b.id .&& x.productId .== val p); where_ (b.merchantId .== val merchant); ascending b.id; pure ((,,,,) <$> col b.name <*> col b.country <*> col (b.active .&& isNull b.deletedAt) <*> col (b.spot ./= val "") <*> joined x (\y -> col y.productId)) })
+      <*> select (do { b <- from branches; x <- leftJoin productBranches (\x -> x.branchId .== b.id .&& x.productId .== val p); where_ (b.merchantId .== val merchant); ascending b.id; pure ((,,,,) <$> col b.name <*> col b.country <*> col (b.active .&& isNull b.deletedAt) <*> ((\address city spot -> Site {name = "", address = S.intercalate ", " [x | x <- [address, city], x /= ""], spot}) <$> col b.address <*> col b.city <*> col b.spot) <*> joined x (\y -> col y.productId)) })
       <*> batches p
     itemAt now (p, found, lands, bs, ls) = found >>= \(name, offer, currency, status, everywhere, asks) ->
-      let chosen = [(name', spot, active) | (name', _, active, spot, Just _) <- bs]
-          open = if null chosen then [spot | (_, land, True, spot, _) <- bs, everywhere || land `elem` lands] else [spot | (_, spot, True) <- chosen]
-       in Just (Item {id = p, name, offer, currency, status, everywhere, lands, places = [n | (n, _, True) <- chosen], chosen = not (null chosen), located = or open, working = length open
+      let chosen = [(site {name = name'}, active) | (name', _, active, site, Just _) <- bs]
+          open = if null chosen then [site {name = name'} | (name', land, True, site, _) <- bs, everywhere || land `elem` lands] else [site | (site, True) <- chosen]
+       in Just (Item {id = p, name, offer, currency, status, everywhere, lands, places = [site.name | (site, True) <- chosen], sites = open, chosen = not (null chosen), working = length open
             , lots = [Lot' {expiry = l.expiry, until' = l.sellUntil, shared = l.kind == ByAll} | l <- ls, statusAt now l == Selling], asks})
 
 shopFor :: MerchantsId -> Tx e Seller
@@ -72,7 +72,7 @@ pubsOf s one = do
                          | not (null is) && all (null . (.lots)) is -> "Oculta: no tiene stock"
           (_, Just t, _) -> "Visible desde el " ++ dated (dayAt s.zone t)
           _ -> "En preparación en el canal"
-      , termsText = termsText shop terms is, web = shop.web, known = known shop is, located = any (.located) is, logo = (\(FilesId f) -> f) <$> logo })
+      , termsText = termsText shop terms is, web = shop.web, known = known shop is, located = any (any ((/= "") . (.spot)) . (.sites)) is, logo = (\(FilesId f) -> f) <$> logo })
   where lower t = S.toLower (S.take 1 t) ++ S.drop 1 t
 
 -- With one product it is called as it is.
@@ -239,5 +239,7 @@ benefits = do
         description <- fromMaybe "" <$> selectOne (do { x <- from products; where_ (x.id .== val i.id); pure (col x.description) })
         let free = [left l | l <- ls]
         pure (BenefitOffer {id = k, name = i.name, offer = offerText i.currency i.offer, description, worth = i.offer, left = if all counted free then Just (sum [c | Codes' c <- free]) else Nothing, asks = i.asks >>= fromJson'})
-      pure [Benefit {id = n, merchant = store, short = p.short, long = p.long, terms = p.termsText, currency = p.currency, logo = (\(FilesId f) -> f) <$> logo, photos = map (.file) p.photos, offers} | p.lacks == [], offers /= []]
+      -- what is only used online is nowhere, and the rest is where any of it is used
+      let sites = if p.terms.used == Online then [] else nub (concat [i.sites | i <- is, i.status == Active, not (null i.lots)])
+      pure [Benefit {id = n, merchant = store, short = p.short, long = p.long, terms = p.termsText, currency = p.currency, logo = (\(FilesId f) -> f) <$> logo, photos = map (.file) p.photos, offers, sites} | p.lacks == [], offers /= []]
   where counted = \case { Codes' _ -> True; _ -> False }

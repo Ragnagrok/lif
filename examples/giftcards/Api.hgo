@@ -508,7 +508,11 @@ data Staff f = Staff
   deriving (Calls)
 
 -- A channel, where the products are sold: one that stands for those outside.
-data Benefit = Benefit {id :: Int, merchant, short, long, terms, currency :: String, logo :: Maybe Int, photos :: [Int], offers :: [BenefitOffer]}
+data Benefit = Benefit {id :: Int, merchant, short, long, terms, currency :: String, logo :: Maybe Int, photos :: [Int], offers :: [BenefitOffer], sites :: [Site]}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- A branch where some of it is used. spot is its latitude and longitude, or nothing.
+data Site = Site {name, address, spot :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 data BenefitOffer = BenefitOffer {id :: Int, name, offer, description :: String, worth :: Offer, left :: Maybe Int, asks :: Maybe Asks}

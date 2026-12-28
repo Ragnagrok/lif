@@ -3,7 +3,7 @@
 module Market (Model, Msg, start, update, view) where
 
 import Api
-import Browser (remember, remembered)
+import Browser (remember, remembered, whereabouts)
 import Data.Json (FromJson, ToJson, decode, encode)
 import Data.List (nub)
 import Data.Maybe (isJust, isNothing)
@@ -11,6 +11,7 @@ import qualified Data.String as S
 import Domain
 import Lif.Money
 import Look
+import Near
 import Storefront
 import Vef
 import Vef.Html hiding (start)
@@ -20,7 +21,7 @@ import Vef.Url
 data Page' = Looking | Inside Int | Mine | Basket
   deriving (Eq, Show, ToJson, FromJson)
 
-data Model = Model {page' :: Page', benefits :: Loading [Benefit], bought :: Loading [Bought], basket :: [Entry], open :: Maybe BenefitOffer, form :: Form, just :: [Bought], filling :: Maybe Int
+data Model = Model {page' :: Page', benefits :: Loading [Benefit], bought :: Loading [Bought], basket :: [Entry], open :: Maybe BenefitOffer, form :: Form, just :: [Bought], filling :: Maybe Int, near :: Maybe (Loading Coords) -- where they are, if they look near there
   , reference :: String} -- of the purchase that has no answer yet
   deriving (ToJson, FromJson)
 
@@ -37,6 +38,8 @@ data Msg
   | Open (Maybe BenefitOffer)
   | Add Benefit
   | Units' Int Int
+  | Near Bool
+  | Here (Either String String)
   | Buy' [Entry]
   | Named [Entry] (Either Error Done)
   | Buying [Entry] String
@@ -48,7 +51,7 @@ data Msg
 start :: Server -> Url -> (Model, [Cmd Msg])
 start server url = (m, perform (Kept' <$> remembered "compra") : load server m)
   where
-    m = Model {page', benefits = Waiting, bought = Waiting, basket = [], open = Nothing, form = blank, just = [], filling = Nothing, reference = ""}
+    m = Model {page', benefits = Waiting, bought = Waiting, basket = [], open = Nothing, form = blank, just = [], filling = Nothing, near = Nothing, reference = ""}
     page' = case drop 1 url.path of
       ["compras"] -> Mine
       ["compra"] -> Basket
@@ -72,6 +75,9 @@ update server msg m = case msg of
       Left w -> let f' = f {wrong = Just w} in (m {form = f'}, toWrong f', Quiet)
     Nothing -> (m, [], Quiet)
   Units' i by -> let basket = filter ((> 0) . (.units)) [if k == i then e {units = e.units + by} else e | (k, e) <- zip [0 ..] m.basket] in (m {basket, reference = ""}, [keeps basket], Quiet)
+  Near on -> (m {near = if on then Just Waiting else Nothing}, [perform (Here <$> whereabouts) | on], Quiet)
+  -- if they still want to know
+  Here at' -> (m {near = (\_ -> either Lost (maybe (Lost "No pudimos saber dónde estás.") Got . pointOf) at') <$> m.near}, [], Quiet)
   -- first who they are, and then the purchase, each with its own reference
   Buy' es -> (m {form = sent f}, [perform (Named es <$> postJson "/comprador" (f # "name"))], Quiet)
   Named es r -> case answered (loaded r) f of
@@ -134,9 +140,18 @@ view brand m = div [class_ "market"]
     listed bs = if null bs then [empty' "Todavía no hay nada publicado." []] else
       let wanted = words (S.toLower (f # "search"))
           found = [b | b <- bs, all (`S.isInfixOf` S.toLower (unwords ([b.merchant, b.short, b.long] ++ map (.name) b.offers))) wanted]
-       in [ div [class_ "search"] [typed Wrote f "search" "Buscar" "" [type_ "search", placeholder "Un comercio, un café, un masaje"]]
-          , div [role "status"] [text "No encontramos nada con eso." | null found]
-          , ul [class_ "covers"] [li [keyed (show b.id)] [link (at ["canal", show b.id]) [class_ "cover"] (cover b)] | b <- found] ]
+       in [ div [class_ "search"]
+              [ typed Wrote f "search" "Buscar" "" [type_ "search", placeholder "Un comercio, un café, un masaje"]
+              , button [type_ "button", class_ (if isJust m.near then "tab on" else "tab"), aria "pressed" (if isJust m.near then "true" else "false"), onClick (Near (isNothing m.near))] [text "Cerca de mí"] ]
+          , case m.near of
+              Nothing -> div [] [says (if null found then "No encontramos nada con eso." else ""), covers [(b, []) | b <- found]]
+              Just Waiting -> says "Buscando dónde estás…"
+              Just (Lost why) -> div [role "alert"] [notice "warn" [text why]]
+              Just (Got here) -> case nearest 50 here (\b -> [(p', s.name) | s <- b.sites, Just p' <- [pointOf s.spot]]) found of
+                [] -> says "No hay nada a menos de 50 km."
+                those -> covers [(b, [span [class_ "hint"] [text (name' ++ ", " ++ away k)]]) | (k, name', b) <- those] ]
+    says t' = div [role "status"] [text t' | t' /= ""]
+    covers bs = ul [class_ "covers"] [li [keyed (show b.id)] [link (at ["canal", show b.id]) [class_ "cover"] (cover b ++ more')] | (b, more') <- bs]
     bought' bs = if null bs then [empty' "Lo que compres queda acá, con su código." [goesAct ["canal"] "Ver los beneficios"]] else [div [class_ "tickets"] (map ticket bs)]
     ticket b = div [class_ "ticket blue", keyed (show b.sale)]
       [ div [class_ "stub"] [span [class_ "stub-kind"] [text b.merchant], span [class_ "stub-code"] [text b.code]]

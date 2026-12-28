@@ -1,0 +1,32 @@
+-- Where things are, and how far.
+module Near (Coords, pointOf, kilometres, away, nearest) where
+
+import Data.List (sortOn)
+import qualified Data.String as S
+
+-- Latitude and longitude, in degrees.
+type Coords = (Double, Double)
+
+pointOf :: String -> Maybe Coords
+pointOf t = case mapM (\x -> read (S.strip x) :: Maybe Double) (S.splitOn "," t) of
+  Just [north, east] | abs north <= 90, abs east <= 180 -> Just (north, east)
+  _ -> Nothing
+
+-- As a bird flies.
+kilometres :: Coords -> Coords -> Double
+kilometres (n, e) (n', e') = 2 * 6371 * asin (min 1 (sqrt h))
+  where
+    h = half (n' - n) + cos (rad n) * cos (rad n') * half (e' - e)
+    half d = sin (rad d / 2) * sin (rad d / 2)
+    rad d = d * pi / 180
+
+-- "a 350 m", "a 1,2 km", "a 14 km"
+away :: Double -> String
+away k
+  | k < 0.95 = "a " ++ show (max 50 (50 * round (k * 20) :: Int)) ++ " m"
+  | k < 9.95 = let n = round (k * 10) :: Int in "a " ++ show (quot n 10) ++ (if rem n 10 == 0 then "" else "," ++ show (rem n 10)) ++ " km"
+  | otherwise = "a " ++ show (round k :: Int) ++ " km"
+
+-- Those with some place at so many kilometres at most, each with the nearest of them.
+nearest :: Double -> Coords -> (a -> [(Coords, b)]) -> [a] -> [(Double, b, a)]
+nearest most here places xs = sortOn (\(k, _, _) -> k) [(k, p, x) | x <- xs, (k, p) : _ <- [sortOn fst [(kilometres here at, p) | (at, p) <- places x]], k <= most]

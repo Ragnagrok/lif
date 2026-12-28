@@ -253,7 +253,7 @@ viewPart env part m = case m.which of
     channel' ps x =
       let b = Benefit
             { id = x.id, merchant = env.seat.name, short = f # "short", long = f # "long", terms = m.preview.text, currency = x.currency, logo = x.logo, photos = map (.file) x.photos
-            , offers = [BenefitOffer {id = q.id, name = q.name, offer = offerText q.currency q.offer, description = q.description, worth = q.offer, left = Nothing, asks = q.asks} | n <- several f "products", q <- ps, q.id == n] }
+            , offers = [BenefitOffer {id = q.id, name = q.name, offer = offerText q.currency q.offer, description = q.description, worth = q.offer, left = Nothing, asks = q.asks} | n <- several f "products", q <- ps, q.id == n], sites = [] }
        in section [class_ "shown", aria "label" "Vista previa"]
             [ div [class_ "row"] [h3 [] [text "Vista previa en el canal"], tab (Phone True) "Celular" m.phone, tab (Phone False) "Computadora" (not m.phone)]
             , div [class_ (if m.phone then "stage phone" else "stage")] [p [class_ "hint"] [text "En el listado"], div [class_ "cover"] (cover b), p [class_ "hint"] [text "Al entrar"], inside (\h -> h) b (const [])]
