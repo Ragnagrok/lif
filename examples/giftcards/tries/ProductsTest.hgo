@@ -1,4 +1,4 @@
-module ProductsTest (theCurrencyOfAnActiveOneIsFixed, theLandsOfAPublicationAreLookedAt, theNameIsOnlyOfThoseThatAskForIt, whatTheirCodesMayHave, aDoubtIsSaidOnce) where
+module ProductsTest (theCurrencyOfAnActiveOneIsFixed, theLandsOfAPublicationAreLookedAt, theNameIsOnlyOfThoseThatAskForIt, whatTheirCodesMayHave, aDoubtIsSaidOnce, aCodeForAllThatIsTakenSaysWhose) where
 
 import Access
 import Api
@@ -82,3 +82,16 @@ aDoubtIsSaidOnce = onDatabase migrations $ \db -> do
   said <- mapM (new False) [s.store, "regalos", "PROMO15", "2x1", "Masaje de 60 minutos"]
   sure <- new True "PROMO15"
   pure (said === ["sure", "sure", "sure", "", ""] .&&. sure === "")
+
+aCodeForAllThatIsTakenSaysWhose :: Property
+aCodeForAllThatIsTakenSaysWhose = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  (other, _) <- merchant db
+  code <- ("P" ++) <$> token digits 10
+  let gives who = do
+        i <- does db (saveProduct who discount)
+        why <$> transaction db (createLot "seed" who (NewLot {product = i, stock = ForAll code Nothing, when = Day "2099-01-31", sellUntil = "", coupons = ""}))
+  first <- gives s
+  mine <- gives s
+  theirs <- gives other
+  pure ([first, mine, theirs] === ["", "Ya usás " ++ code ++ " en otro lote, y todavía no venció: elegí otro código, o esperá a que venza", "Este código no está disponible: probá con otro"])
