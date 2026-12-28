@@ -32,6 +32,7 @@ import Data.Vector (Vector)
 import qualified Data.Vector as V
 import Lif.Sql hiding ((.=))
 import Lif.Talk (Piece (Listed), surely, unhurried)
+import qualified Lif.Talk as Talk
 import System.Log (logError, logWarn)
 import System.Timeout (timeout)
 
@@ -165,7 +166,7 @@ look db me whole handlers most = do
      when whole letDeadGo
      (some, turns) <- foldM each ([], []) limited'
      surely ((\rest -> (some ++ rest, turns)) <$> take' me (map (.queue) free) (most - length some))
-  next <- if null jobs then bookkeeping db (soonest (map (.queue) handlers)) else pure Nothing
+  next <- if null jobs then either (\() -> Nothing) id <$> loosely db (soonest (map (.queue) handlers)) else pure Nothing
   pure (jobs, minimum (turns ++ [n | Just n <- [next]]))
   where
     each (jobs, turns) h | length jobs >= most = pure (jobs, turns)
@@ -223,7 +224,7 @@ turnsOf n lapse now starts = map (max now) (replicate (n - length lasts) now ++ 
 
 -- In how many milliseconds there is one, if it is soon. One may have come since it was looked for.
 soonest :: [String] -> Tx e (Maybe Int)
-soonest queues = sql
+soonest queues = Talk.look
   ([T "select ceil(extract(epoch from min(j.run_at) - clock_timestamp()) * 1000)::bigint from (values "] ++ named queues
     ++ [T ") q(name) cross join lateral (select run_at from lif_jobs where queue = q.name and failed_at is null and worker is null and run_at > now() - interval '50 ms' order by run_at limit 1) j where j.run_at < now() + interval '1 minute' and not exists (select from lif_queues p where p.name = q.name and p.paused_at is not null)"]) >>= pure . \case
       [[ms]] -> max 10 <$> fromMaybe Nothing (get ms)

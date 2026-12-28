@@ -200,19 +200,20 @@ reads all its results: some 8 ms for each thousand.
 
 | | Before | Now |
 | --- | --- | --- |
-| From the commit to the start of a job, with nothing else to do | half in 99 to 114 ms, nine of ten in 196 | half in 1.9 to 3.5 ms, nine of ten in 9 |
-| The same with ten clients writing jobs | half in 93 to 112 ms, nine of ten in 186 | half in 1.7 to 2.8 ms, nine of ten in 9 |
-| Transactions in a second of a `work` with nothing to do | 6 | 3 |
-| Processor for 64 workers with nothing to do, for 20 s | 0.1 to 0.2 s in Postgres, 0.1 s in the program | 0.1 s, and less than 0.05 s |
-| Empty jobs done in a second, 64 at once | 6300 to 9100 | 9600 to 16,400 |
-| Processor that Postgres took for the same jobs | 27 and 30 s | 24.5 and 22 s |
-| Jobs written in a second by 20 clients, one in each transaction, while they are done | 33,000 to 41,000 | 24,000 |
+| From the commit to the start of a job, with nothing else to do | half in 94 and 109 ms, nine of ten in 187 | half in 2.8 and 2.9 ms, nine of ten in 4 |
+| The same with ten clients writing jobs | half in 87 and 109 ms, nine of ten in 192 | half in 3.5 and 6 ms, nine of ten in 11 |
+| Transactions in a second of a `work` with nothing to do, however many its workers | 6 | 4 |
+| Empty jobs done in a second, 64 at once, the middle of ten | 6900 and 5300 | 5500 and 5500 |
+| Jobs written in a second by 20 clients, one in each transaction, while they are done | 69,000 and 6900 | 29,000 and 27,000 |
 
-Two rounds of each, in turns, on a machine that others were using, with `fsync` off. The last row is what telling costs. With a million jobs waiting, the first page is made in 0.1 s and the list of jobs in 0.3 s: Postgres read the whole table,
-in 2.5 s, until it was told not to.
+Before is the same engine without this. Two rounds of each, in turns, on a machine that others were using a lot, with `fsync` off: the jobs done in a second are the same as far as can be told, and to write them as fast as one can costs more, which is what telling takes.
+Counting what was done costs nothing that could be seen: `tries/Queue.hgo` with 30,000 jobs took 6.2 to 9.1 s of Postgres's processor, and 5.6 to 10.7 s with the counting taken out.
 
-`tries/QueueTest.hgo` and `tries/WatchTest.hgo` are 35 tests. Of the fourteen mistakes planted in the queue, the page and the alarms, four went unseen the first time: three have a test now, and the fourth, to look
-only each second, is seen by measuring and not by a test.
+With a million jobs waiting, the first page is made in 0.1 s and the list of jobs in 0.3 s: Postgres read the whole table, in 2.5 s, until it was told not to.
+
+`tries/QueueTest.hgo` and `tries/WatchTest.hgo` are 37 tests. Of the fourteen mistakes planted in the queue, the page and the alarms, four went unseen the first time: three have a test now, and the fourth, to look
+only each second, is seen by measuring and not by a test. To measure again after a change found another, that
+no test had: `greatest(10, null)` is 10, so workers with nothing to do looked a hundred times in a second. `bench/agents/judge.py` passes its 177 checks with this queue.
 
 Not there: the steps of a flow that ended, which go with it; `enqueue` does not say the number of the job.
 
