@@ -574,7 +574,7 @@ func (t *Talk) told(err error, at *Answer) error {
 		what += " (" + pe.ConstraintName + ")"
 	}
 	if at != nil {
-		what += "\nin: " + at.sql[:min(len(at.sql), 600)]
+		what += Where(at)
 	}
 	return errors.New(what)
 }
@@ -725,4 +725,9 @@ func (t *Talk) undo() {
 func isPg(err error) bool {
 	var pe *pgconn.PgError
 	return errors.As(err, &pe)
+}
+
+// Where says the statement of an answer, for an error.
+func Where(a *Answer) string {
+	return "\nin: " + a.sql[:min(len(a.sql), 600)]
 }

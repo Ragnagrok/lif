@@ -8,21 +8,21 @@ import qualified Data.String as S
 import qualified Data.Vector as V
 import Data.Vector (Vector)
 
--- What a statement is made of: text, a value, a value and its type, and those put together.
--- One of many rows, as a sum, is marked for only.
-data Piece = T String | P String | Typed String String | Beside Piece Piece | OfRows Piece | NoText
+-- What a statement is made of: text, a value, a value and its type, a column of a table that has
+-- another name, and those put together, with commas or without. One of many rows, as a sum,
+-- is marked for only.
+data Piece = T String | P String | Typed String String | At String String | Beside Piece Piece | Many [Piece] | Listed [Piece] | OfRows Piece | NoText
 
 instance Semigroup Piece where
-  NoText <> b = b
-  a <> NoText = a
   a <> b = Beside a b
 instance Monoid Piece where
   mempty = NoText
+  mconcat = Many
 
-commas :: [Piece] -> Piece
-commas = \case
-  [] -> NoText
-  p : ps -> foldl (\before q -> before <> T ", " <> q) p ps
+-- As <>, whose second is made only when it is looked for: every request makes many of these.
+infixr 6 <+>
+(<+>) :: Piece -> Piece -> Piece
+a <+> b = Beside a b
 
 foreign import go type "github.com/Ragnagrok/lif/pg.DB" DB
 foreign import go type "github.com/Ragnagrok/lif/pg.Tx" Conn
@@ -43,6 +43,7 @@ foreign import go "github.com/Ragnagrok/lif/pg.SendOnce" goSendOnce :: Conn -> T
 foreign import go "github.com/Ragnagrok/lif/pg.Fresh" goFresh :: Conn -> String -> String -> IO String
 foreign import go "github.com/Ragnagrok/lif/pg.Moment" goMoment :: Conn -> IO Answer
 foreign import go "github.com/Ragnagrok/lif/pg.Await" goAwait :: Conn -> Answer -> IO (Either String (Vector (Vector String)))
+foreign import go "github.com/Ragnagrok/lif/pg.Where" goWhere :: Answer -> String
 foreign import go "github.com/Ragnagrok/lif/pg.Careful" goCareful :: Conn -> Bool -> IO Bool
 foreign import go "github.com/Ragnagrok/lif/pg.IsCareful" goIsCareful :: Conn -> IO Bool
 foreign import go "github.com/Ragnagrok/lif/pg.Commit" goCommit :: Conn -> IO (Either String ())
@@ -221,13 +222,18 @@ write to' = \case
   T t -> goText to' t
   P v -> goValue to' v ""
   Typed v t -> goValue to' v t
+  At table column -> goText to' table >> goText to' column
   Beside a b -> write to' a >> write to' b
+  Many ps -> mapM_ (write to') ps
+  Listed ps -> case ps of
+    [] -> pure ()
+    p : rest -> write to' p >> mapM_ (\q -> goText to' ", " >> write to' q) rest
   OfRows p -> write to' p
   NoText -> pure ()
 
 -- What has no word here. Each value is "=" and its text, or "" for NULL.
 sql :: [Piece] -> Tx e [[String]]
-sql ps = Tx (sent Sure (map V.toList . V.toList) (saying False (mconcat ps)))
+sql ps = Tx (sent Sure (map V.toList . V.toList) (saying False (Many ps)))
 
 saying :: Bool -> Piece -> Conn -> IO Answer
 saying reads' p conn = do
@@ -237,7 +243,7 @@ saying reads' p conn = do
 
 -- sql, of a statement that only reads.
 look :: [Piece] -> Tx e [[String]]
-look ps = Tx (sent Sure (map V.toList . V.toList) (saying True (mconcat ps)))
+look ps = Tx (sent Sure (map V.toList . V.toList) (saying True (Many ps)))
 
 -- Goes on only if this select gives a row, and locks it. Nobody waits for it: it is Postgres
 -- who does nothing after it if there is none.
@@ -246,7 +252,7 @@ must ps = Tx (sent Sure (const ()) say)
   where
     say conn = do
       text <- goNewText
-      write text (T "with it as (" <> mconcat ps <> T " for update) select 1 / (select count(*) from it)")
+      write text (T "with it as (" <+> Many ps <+> T " for update) select 1 / (select count(*) from it)")
       goSendMust conn text
 
 -- Refuses if a change changes nothing. It is as must, but inside attempt, which goes on.
@@ -255,7 +261,7 @@ checked e p = Tx $ \conn -> goIsCareful conn >>= \case
   True -> further MayRefuse (\n -> if n == 0 then Left (Refused e) else Right ()) <$> sent Sure V.length (saying False p) conn
   False -> do
     text <- goNewText
-    write text (T "with it as (" <> p <> T ") select 1 / (select count(*) from it)")
+    write text (T "with it as (" <+> p <+> T ") select 1 / (select count(*) from it)")
     answer <- goSendMust conn text
     pure (Sent Checked (either (\why -> Left (if S.isPrefixOf "??" why then Refused e else failure why)) (\_ -> Right ()) <$> goAwait conn answer))
 
@@ -277,8 +283,13 @@ sent doubt f say conn = do
 
 -- The rows of an answer, each by its reader.
 reading :: ([String] -> Maybe (a, [String])) -> (Conn -> IO Answer) -> Tx e [a]
-reading r say = Tx $ \conn -> sent MayBreak rowsOf say conn >>= pure . further MayBreak (maybe (Left (Broken "a row is not what its reader takes")) Right)
-  where rowsOf rows = mapM (fmap fst . r . V.toList) (V.toList rows)
+reading r say = Tx $ \conn -> do
+  answer <- say conn
+  pure (Sent MayBreak (either (Left . failure) (rowsOf answer) <$> goAwait conn answer))
+  where
+    rowsOf answer rows = case mapM (fmap fst . r . V.toList) (V.toList rows) of
+      Just as -> Right as
+      Nothing -> Left (Broken ("a row is not what its reader takes" ++ goWhere answer))
 
 -- An answer that something else has to be right with.
 further :: Doubt -> (a -> Either (Stop e) b) -> Step e a -> Step e b

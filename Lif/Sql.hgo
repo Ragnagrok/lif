@@ -98,10 +98,10 @@ tag :: Show a => a -> Expr String
 tag = val . show
 
 binary :: String -> Expr a -> Expr b -> Expr c
-binary o (Expr a) (Expr b) = Expr (T "(" <> a <> T o <> b <> T ")")
+binary o (Expr a) (Expr b) = Expr (T "(" <+> a <+> T o <+> b <+> T ")")
 
 function :: String -> Expr a -> Expr b
-function f (Expr a) = Expr (T (f ++ "(") <> a <> T ")")
+function f (Expr a) = Expr (T (f ++ "(") <+> a <+> T ")")
 
 infix 4 .==, ./=, .>=, .>, .<=, .<
 infixr 3 .&&
@@ -128,58 +128,60 @@ not_ :: Expr Bool -> Expr Bool
 not_ = function "not "
 
 isNull, isThere :: Expr (Maybe a) -> Expr Bool
-isNull (Expr e) = Expr (T "(" <> e <> T " is null)")
-isThere (Expr e) = Expr (T "(" <> e <> T " is not null)")
+isNull (Expr e) = Expr (T "(" <+> e <+> T " is null)")
+isThere (Expr e) = Expr (T "(" <+> e <+> T " is not null)")
 
 -- One that may not be there, compared with one that is: no NULL is equal.
 some :: Expr a -> Expr (Maybe a)
 some (Expr e) = Expr e
 
 orElse :: Expr (Maybe a) -> Expr a -> Expr a
-orElse (Expr a) (Expr b) = Expr (T "coalesce(" <> a <> T ", " <> b <> T ")")
+orElse (Expr a) (Expr b) = Expr (T "coalesce(" <+> a <+> T ", " <+> b <+> T ")")
 
 oneOf :: SqlType a => Expr a -> [a] -> Expr Bool
 oneOf _ [] = Expr (T "false")
-oneOf (Expr e) xs = Expr (T "(" <> e <> T " in (" <> commas [p | x <- xs, let Expr p = val x] <> T "))")
+oneOf (Expr e) xs = Expr (T "(" <+> e <+> T " in (" <+> Listed [p | x <- xs, let Expr p = val x] <+> T "))")
 
 -- A text that has another inside, whatever its capitals.
 contains :: Expr String -> String -> Expr Bool
-contains (Expr e) s = Expr (T "(position(lower(" <> Typed ("=" ++ s) "::text" <> T ") in lower(" <> e <> T ")) > 0)")
+contains (Expr e) s = Expr (T "(position(lower(" <+> Typed ("=" ++ s) "::text" <+> T ") in lower(" <+> e <+> T ")) > 0)")
 
 lower :: Expr String -> Expr String
 lower = function "lower"
 
 -- 2026-12-28, where it was that day.
 dayIn :: String -> Expr Time -> Expr String
-dayIn zone (Expr t) = Expr (T "to_char(" <> t <> T " at time zone " <> Typed ("=" ++ zone) "::text" <> T ", 'YYYY-MM-DD')")
+dayIn zone (Expr t) = Expr (T "to_char(" <+> t <+> T " at time zone " <+> Typed ("=" ++ zone) "::text" <+> T ", 'YYYY-MM-DD')")
 
 secondsBetween :: Expr Time -> Expr Time -> Expr Int
-secondsBetween (Expr a) (Expr b) = Expr (T "extract(epoch from " <> b <> T " - " <> a <> T ")::bigint")
+secondsBetween (Expr a) (Expr b) = Expr (T "extract(epoch from " <+> b <+> T " - " <+> a <+> T ")::bigint")
 
 -- Of many rows, for a query that groups them or is of them all.
 countAll :: Expr Int
 countAll = Expr (OfRows (T "count(*)"))
 
 countOf :: Expr a -> Expr Int
-countOf (Expr e) = Expr (OfRows (T "count(distinct " <> e <> T ")"))
+countOf (Expr e) = Expr (OfRows (T "count(distinct " <+> e <+> T ")"))
 
 sumOf :: Expr Int -> Expr Int
-sumOf (Expr e) = Expr (T "coalesce(" <> OfRows (T "sum(" <> e <> T ")") <> T ", 0)::bigint")
+sumOf (Expr e) = Expr (T "coalesce(" <+> OfRows (T "sum(" <+> e <+> T ")") <+> T ", 0)::bigint")
 
 totalOf :: Expr Money -> Expr Money
-totalOf (Expr e) = Expr (T "coalesce(" <> OfRows (T "sum(" <> e <> T ")") <> T ", 0)::numeric(20,4)")
+totalOf (Expr e) = Expr (T "coalesce(" <+> OfRows (T "sum(" <+> e <+> T ")") <+> T ", 0)::numeric(20,4)")
 
 latest, earliest :: Expr a -> Expr (Maybe a)
-latest (Expr e) = Expr (OfRows (T "max(" <> e <> T ")"))
-earliest (Expr e) = Expr (OfRows (T "min(" <> e <> T ")"))
+latest (Expr e) = Expr (OfRows (T "max(" <+> e <+> T ")"))
+earliest (Expr e) = Expr (OfRows (T "min(" <+> e <+> T ")"))
 
 -- What is made of those above, only of the rows for which something holds.
 only :: Expr a -> Expr Bool -> Expr a
 only (Expr e) (Expr c) = Expr (go e)
   where
     go = \case
-      OfRows p -> OfRows (p <> T " filter (where " <> c <> T ")")
+      OfRows p -> OfRows (p <+> T " filter (where " <+> c <+> T ")")
       Beside a b -> Beside (go a) (go b)
+      Many ps -> Many (map go ps)
+      Listed ps -> Listed (map go ps)
       p -> p
 
 -- Tables: Lif.Schema writes the instances, from the database -----------
@@ -199,7 +201,7 @@ theTable = Named (columnsOf "")
 data Assigned = Assigned String Piece
 
 named :: String -> String -> Expr a
-named prefix name = Expr (T (prefix ++ name))
+named prefix name = Expr (if S.null prefix then T name else At prefix name)
 
 to :: String -> Expr a -> Assigned
 to name (Expr ps) = Assigned name ps
@@ -236,8 +238,8 @@ from (Named t) = Query $ \s ->
 
 -- One more part, after what goes before the first or between two.
 more :: Piece -> String -> String -> Piece -> Piece
-more NoText start _ p = T start <> p
-more ps _ between p = ps <> T between <> p
+more NoText start _ p = T start <+> p
+more ps _ between p = ps <+> T between <+> p
 
 aliased :: Table t => Parts -> (t Expr, String)
 aliased s = let alias = "t" ++ show s.tables in (columnsOf (alias ++ "."), alias)
@@ -249,7 +251,7 @@ leftJoin :: Table t => Named t -> (t Expr -> Expr Bool) -> Query (Joined t)
 leftJoin (Named t) on = Query $ \s ->
   let (row, alias) = aliased s
       Expr c = on row
-   in (Joined row alias, s {froms = s.froms <> T (" left join " ++ tableName t ++ " " ++ alias ++ " on ") <> c, tables = s.tables + 1})
+   in (Joined row alias, s {froms = s.froms <+> T (" left join " ++ tableName t ++ " " ++ alias ++ " on ") <+> c, tables = s.tables + 1})
 
 joined :: Joined t -> (t Expr -> Row a) -> Row (Maybe a)
 joined (Joined t alias) reader = Row (T ("(" ++ alias ++ " is distinct from null)") : cs) $ \case
@@ -273,7 +275,7 @@ groupBy_ (Expr e) = Query (\s -> ((), s {groups = more s.groups " group by " ", 
 
 ascending, descending :: Expr a -> Query ()
 ascending (Expr e) = Query (\s -> ((), s {orders = more s.orders " order by " ", " e}))
-descending (Expr e) = Query (\s -> ((), s {orders = more s.orders " order by " ", " (e <> T " desc")}))
+descending (Expr e) = Query (\s -> ((), s {orders = more s.orders " order by " ", " (e <+> T " desc")}))
 
 -- So many, after the first ones.
 page :: Int -> Int -> Query ()
@@ -283,17 +285,17 @@ page size skip = Query (\s -> ((), s {lasts = T (" limit " ++ show size ++ " off
 wrapped :: (Piece -> Piece) -> Query (Expr a) -> Query (Expr b)
 wrapped wrap (Query q) = Query $ \s ->
   let (Expr e, inner) = q (noParts s.tables)
-   in (Expr (wrap (T "select " <> e <> tailOf inner)), s {tables = inner.tables})
+   in (Expr (wrap (T "select " <+> e <+> tailOf inner)), s {tables = inner.tables})
 
 exists :: Query () -> Query (Expr Bool)
-exists q = wrapped (\ps -> T "exists (" <> ps <> T ")") (Expr (T "1") <$ q)
+exists q = wrapped (\ps -> T "exists (" <+> ps <+> T ")") (Expr (T "1") <$ q)
 
 -- One value of it, as countAll or totalOf.
 sub :: Query (Expr a) -> Query (Expr a)
-sub = wrapped (\ps -> T "(" <> ps <> T ")")
+sub = wrapped (\ps -> T "(" <+> ps <+> T ")")
 
 tailOf :: Parts -> Piece
-tailOf s = s.froms <> s.wheres <> s.groups <> s.orders <> s.lasts
+tailOf s = s.froms <+> s.wheres <+> s.groups <+> s.orders <+> s.lasts
 
 -- What is read of a row: its columns are known before anything runs.
 data Row a = Row [Piece] ([String] -> Maybe (a, [String]))
@@ -330,10 +332,10 @@ kept e = refine (either (const Nothing) Just . decode . encode) (col e)
 -- Transactions: no IO gets in, so one can always be run again ---------
 
 select :: Query (Row a) -> Tx e [a]
-select (Query q) = reading r (saying True (T "select " <> columns <> tailOf s))
+select (Query q) = reading r (saying True (T "select " <+> columns <+> tailOf s))
   where
     (Row cs r, s) = q (noParts 0)
-    columns = if null cs then T "1" else commas cs
+    columns = if null cs then T "1" else Listed cs
 
 -- The first, if there is one.
 selectOne :: Query (Row a) -> Tx e (Maybe a)
@@ -365,7 +367,7 @@ insertGet row what = Tx $ \conn -> case cs of
   where
     Row cs r = what (columnsOf "")
     waiting' conn = further MayBreak (\case { [a] -> Right a; _ -> Left (Broken "an insert gave back no row") }) <$> t conn
-    Tx t = reading r (saying False (inserting [row] <> T " returning " <> commas cs))
+    Tx t = reading r (saying False (inserting [row] <+> T " returning " <+> Listed cs))
 
 inserting :: Table t => [t Expr] -> Piece
 inserting rows = case rows of
@@ -376,7 +378,7 @@ inserting' :: String -> [[Assigned]] -> String -> Piece
 inserting' how rows table = case rows of
   [] -> NoText
   row : _ -> T ("insert into " ++ table ++ " (" ++ S.intercalate ", " [n | Assigned n _ <- row] ++ ")" ++ how ++ " values ")
-    <> commas [T "(" <> commas [e | Assigned _ e <- r] <> T ")" | r <- rows]
+    <+> Listed [T "(" <+> Listed [e | Assigned _ e <- r] <+> T ")" | r <- rows]
 
 data Change = Change String Piece
 
@@ -395,11 +397,11 @@ updateOr e row changes which = checked e (updating row changes which)
 
 updating :: Table t => Named t -> (t Expr -> [Change]) -> (t Expr -> Expr Bool) -> Piece
 updating (Named row) changes which = T ("update " ++ tableName row ++ " set ")
-    <> commas [T (c ++ " = ") <> e | Change c e <- changes row] <> T " where " <> cond <> T " returning 1"
+    <+> Listed [T (c ++ " = ") <+> e | Change c e <- changes row] <+> T " where " <+> cond <+> T " returning 1"
   where Expr cond = which row
 
 delete :: Table t => Named t -> (t Expr -> Expr Bool) -> Tx e Int
-delete (Named row) which = counting (T ("delete from " ++ tableName row ++ " where ") <> cond <> T " returning 1")
+delete (Named row) which = counting (T ("delete from " ++ tableName row ++ " where ") <+> cond <+> T " returning 1")
   where Expr cond = which row
 
 -- The time of the transaction, the same all through it.
@@ -425,7 +427,7 @@ once other key request (Tx action) = Tx $ \conn -> do
     Right Nothing -> action conn >>= waited >>= \case
       Right a -> do
         text <- goNewText
-        write text (T "insert into lif_once (key, asked, answer) values (" <> P ("=" ++ key) <> T ", " <> P asked <> T ", " <> P ("=" ++ encode a) <> T ")")
+        write text (T "insert into lif_once (key, asked, answer) values (" <+> P ("=" ++ key) <+> T ", " <+> P asked <+> T ", " <+> P ("=" ++ encode a) <+> T ")")
         Done a <$ goSendOnce conn text
       Left (Refused e) | not again -> look conn >>= \case
         Left why -> pure (Stopped (failure why))
@@ -435,7 +437,7 @@ once other key request (Tx action) = Tx $ \conn -> do
       Left s -> pure (Stopped s)
   where
     asked = "=" ++ encode request
-    look conn = fmap (map V.toList . V.toList) <$> (saying True (T "select asked, answer from lif_once where key = " <> P ("=" ++ key)) conn >>= goAwait conn)
+    look conn = fmap (map V.toList . V.toList) <$> (saying True (T "select asked, answer from lif_once where key = " <+> P ("=" ++ key)) conn >>= goAwait conn)
     looked = \case
       Left why -> Left (failure why)
       Right [[was, answer]]

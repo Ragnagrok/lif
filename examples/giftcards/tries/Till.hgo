@@ -21,6 +21,7 @@ import Sales
 import Schema
 import System.Environment (lookupEnv)
 import System.Exit (exitFailure)
+import Terms (standard)
 
 data Check = Check String Bool
 
@@ -47,7 +48,7 @@ main = do
   let product name offer = Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = ""}
       publish kind ids = always db $ do
         now <- moment
-        pub <- insertGet (Publications {id = fresh, merchantId = val s.merchant, name = val "Todo", short = val "", long = val "", kind = tag kind, currency = val "UYU", status = tag PubActive, note = val "", terms = val (toJson ()), termsOk = val True, seenAt = val (Just now), hidden = val Nothing, pausedAt = val Nothing, createdAt = val now}) (\x -> col x.id)
+        pub <- insertGet (Publications {id = fresh, merchantId = val s.merchant, name = val "Todo", short = val "", long = val "", kind = tag kind, currency = val "UYU", status = tag PubActive, note = val "", terms = val (toJson (standard kind)), termsOk = val True, seenAt = val (Just now), hidden = val Nothing, pausedAt = val Nothing, createdAt = val now}) (\x -> col x.id)
         insertAll [PublicationProducts {publicationId = val pub, productId = val (ProductsId i), position = val n} | (i, n) <- zip ids [1 ..]]
       create p stock when_' = do
         i <- transaction db (saveProduct s p) >>= must "product"
