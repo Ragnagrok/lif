@@ -77,13 +77,14 @@ require('./people.cjs')(({ trial, buy }) => [
     await ana.click('Guardar la ficha'); await ana.see('Guardado');
     if (pictures) await ana.page.screenshot({ path: pictures + '/publication-whole.png', fullPage: true });
   }),
+  // with a name that no other trial buys with, since they go at once and it looks at the last two
   trial('a purchase of several things, and each with its code', async person => {
     const buyer = await person(null, phone);
     await buyer.find('Gift card de $ 1.000'); const li = t => buyer.page.locator('.offers > li', { hasText: t });
     await li('Gift card de $ 1.000').getByRole('button').first().click(); await buyer.write('Cuántos', '2'); await buyer.see('Comprar por $ 2.000'); await buyer.click('Sumar a tu compra'); await buyer.see('Quedó en tu compra');
     await li('Gift card a elección').getByRole('button').first().click(); await buyer.write('De cuánto', '20.000'); await buyer.click('Sumar a tu compra'); await buyer.wronged(); await buyer.write('De cuánto', '1.500'); await buyer.click('Sumar a tu compra');
     await buyer.follow('Tu compra (3)'); await buyer.page.reload(); await buyer.see('Comprar por $ 3.500'); await buyer.picture('basket');
-    await buyer.page.getByRole('button', { name: 'Uno menos de Gift card de $ 1.000' }).click(); await buyer.write('Tu nombre', 'Pruebas'); await buyer.click('Comprar por $ 2.500'); await buyer.see(/Son 2 códigos/);
+    await buyer.page.getByRole('button', { name: 'Uno menos de Gift card de $ 1.000' }).click(); await buyer.write('Tu nombre', 'Varias'); await buyer.click('Comprar por $ 2.500'); await buyer.see(/Son 2 códigos/);
     await buyer.follow('Ver mis compras'); await buyer.page.locator('.ticket').nth(1).waitFor(); if (!/1\.500/.test(await buyer.page.locator('.ticket').first().innerText() + await buyer.page.locator('.ticket').nth(1).innerText())) throw new Error('it is not there'); await buyer.page.locator('.ticket summary').first().click(); await buyer.see('Vigencia'); await buyer.picture('bought');
   }),
   trial('who attends begins at the counter, and sees their day', async person => {
