@@ -2,3 +2,4 @@
 /examples/*/web/
 /examples/*/bin/
 *.prof
+__pycache__/
