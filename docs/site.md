@@ -78,6 +78,20 @@ main = race_ (work db 100 handlers) (serve address (api db))
 When a process dies, the rest take its jobs at once. What fails is tried again, each time later,
 and `keep` does what has its hour, as closing the day at nine, once among all the servers.
 
+### Seeing it
+
+Some pages of the server show what goes on: what is wrong first, in words and with a button for what can be done
+about it, and then the queues with their last hour, what failed and why, each flow with its steps, what is
+planned, and the mails. It is where to pause a queue, try again what failed, or forget it.
+
+```haskell
+serve address (watch db "/work" staff ++ api db)      -- staff is your own check, asked at each request
+```
+
+A job begins some three milliseconds after the transaction that asked for it. A queue can have a limit, so many at the
+same time or in a minute, among all the servers. And `alarms` tells whom you say, once when it begins and once when it
+ends, that something is late or fails too much.
+
 ## The tables are the database's
 
 A migration says what a table is, and Líf writes from it a module with its types. The types of the
@@ -149,6 +163,7 @@ been corrected after a first round. None of them used `Flow`, which they saw: th
 | `Lif.Queue`, `Lif.Mail` | work for later |
 | `Lif.Flow` | processes that take long |
 | `Lif.Schedule` | what is done at its hour |
+| `Lif.Watch`, `Lif.Alarm` | the pages that show all that and command it, and who is told when it goes wrong |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
 | `Lif.Money`, `Lif.Clock` | exact amounts, and days as they are in a zone |
 | `Lif.Test` | tests with a database, and with crashes |
