@@ -59,7 +59,9 @@ An insert gives every column, or does not compile. A query names its tables: wit
 ## A transaction has no IO in it
 
 `Tx e a` reads, writes and refuses with an `e`, which undoes it all. There is no way to put `IO` in it. So running it
-again is always safe, so it runs `serializable`, and again by itself when Postgres asks for it. No program writes a lock.
+again is always safe, so it runs `serializable`, and again by itself when Postgres asks for it. No program writes a lock. One that
+has met others twice waits for its turn, and those go one by one: a crowd that wants the same row gets through in place of
+trying all at once until it gives up (`tries/Crowd.hgo`).
 What has to happen outside (a mail, a coupon in a shop) is a job, written in the same transaction.
 
 ## `once`

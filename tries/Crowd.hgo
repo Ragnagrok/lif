@@ -1,0 +1,41 @@
+-- Many who want the same at once, against a real database: 600 purchases of an
+-- event with 400 seats, each a transaction as anyone would write it.
+-- DATABASE_URL=... hago run -i . tries/Crowd.hgo
+module Main where
+
+import Control.Concurrent.Async (mapConcurrently)
+import Control.Monad
+import Data.List (sort)
+import Data.Time (diffSeconds, getCurrentTime)
+import Lif.Sql
+import System.Environment (lookupEnv)
+import System.Exit (exitFailure)
+
+buyers, seats :: Int
+buyers = 600
+seats = 400
+
+buy :: Int -> Tx String ()
+buy who = do
+  left <- sql [T "select free::text from crowd_events where id = 1"] >>= \case
+    [[n]] | Just k <- get n -> pure (k :: Int)
+    _ -> refuse "no event"
+  refuseWhen (left < 1) "sold out"
+  _ <- sql [T "update crowd_events set free = ", P (put (left - 1)), T " where id = 1"]
+  () <$ sql [T "insert into crowd_orders values (", P (put who), T ")"]
+
+main :: IO ()
+main = do
+  db <- lookupEnv "DATABASE_URL" >>= connect . fromMaybe ""
+  forM_ ["drop table if exists crowd_events", "drop table if exists crowd_orders", "create table crowd_events (id bigint primary key, free bigint not null)", "create table crowd_orders (who bigint primary key)", "insert into crowd_events values (1, " ++ show seats ++ ")"] (\s -> always db (sql [T s]))
+  start <- getCurrentTime
+  rs <- mapConcurrently (\n -> do
+    r <- transaction db (buy n)
+    t <- getCurrentTime
+    pure (r == Right (), diffSeconds t start)) [1 .. buyers]
+  let times = sort (map snd rs)
+  putStrLn (show buyers ++ " at once: half were answered in " ++ show (fromMaybe 0 (times !! div buyers 2)) ++ " s, and all in " ++ show (fromMaybe 0 (last times)) ++ " s")
+  left <- always db (sql [T "select free::text, (select count(*)::text from crowd_orders) from crowd_events"])
+  let sold = length (filter fst rs)
+  when (sold /= seats || left /= [["=0", "=" ++ show seats]]) (putStrLn ("sold " ++ show sold ++ ", and there are " ++ show left) >> exitFailure)
+  putStrLn "each seat was sold once"

@@ -1,0 +1,54 @@
+-- The queue against a real database, emptied first: what many workers cost while
+-- they have nothing to do, how fast they are, and that each job is done once.
+-- DATABASE_URL=... hago run -i . tries/Queue.hgo
+module Main where
+
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (race)
+import Control.Monad
+import Data.Time (diffSeconds, getCurrentTime)
+import Lif.Migration (migrate)
+import Lif.Queue
+import Lif.Sql
+import System.Environment (lookupEnv)
+import System.Exit (exitFailure)
+
+tally :: Queue Int
+tally = queue "tally"
+
+workers, jobs :: Int
+workers = 128
+jobs = 3000
+
+number :: DB -> String -> IO Int
+number db q = always db (sql [T q]) >>= \case
+  [[n]] | Just k <- get n -> pure k
+  _ -> error "it is not a number"
+
+main :: IO ()
+main = do
+  db <- lookupEnv "DATABASE_URL" >>= connect . fromMaybe ""
+  _ <- migrate db []
+  _ <- always db (sql [T "drop table if exists tallied"])
+  _ <- always db (sql [T "create table tallied (n bigint not null)"])
+  _ <- always db (sql [T "delete from lif_jobs"])
+  let count n = () <$ sql [T "insert into tallied values (", P (put n), T ")"]
+      asked = number db "select xact_commit::text from pg_stat_database where datname = current_database()"
+      trial = do
+        threadDelay 1500000
+        before <- asked
+        threadDelay 4000000
+        after <- asked
+        putStrLn (show workers ++ " idle workers ask " ++ show (div (after - before) 4) ++ " times a second")
+        t <- getCurrentTime
+        always db (forM_ [1 .. jobs] (enqueue tally))
+        let wait = number db "select count(*)::text from lif_jobs" >>= \n -> when (n > 0) (threadDelay 20000 >> wait)
+        wait
+        t' <- getCurrentTime
+        putStrLn (show jobs ++ " jobs in " ++ show (diffSeconds t' t) ++ " s, with their writing")
+        done <- number db "select count(*)::text from tallied"
+        different <- number db "select count(distinct n)::text from tallied"
+        when (done /= jobs || different /= jobs) (putStrLn ("done " ++ show done ++ ", different " ++ show different) >> exitFailure)
+        putStrLn "each was done once"
+  _ <- race (work db workers [doing tally count]) trial
+  pure ()

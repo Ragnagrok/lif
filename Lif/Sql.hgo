@@ -317,7 +317,7 @@ kept e = refine (either (const Nothing) Just . decode . encode) (col e)
 foreign import go type "github.com/Ragnagrok/lif/pg.DB" DB
 foreign import go type "github.com/Ragnagrok/lif/pg.Tx" Conn
 foreign import go "github.com/Ragnagrok/lif/pg.Open" goOpen :: Context -> String -> IO (Either String DB)
-foreign import go "github.com/Ragnagrok/lif/pg.Begin" goBegin :: Context -> DB -> Bool -> IO (Either String Conn)
+foreign import go "github.com/Ragnagrok/lif/pg.Begin" goBegin :: Context -> DB -> Bool -> Int -> IO (Either String Conn)
 foreign import go "github.com/Ragnagrok/lif/pg.Commit" goCommit :: Context -> Conn -> IO (Either String ())
 foreign import go "github.com/Ragnagrok/lif/pg.Rollback" goRollback :: Conn -> IO ()
 foreign import go "github.com/Ragnagrok/lif/pg.Wait" goWait :: Int -> IO ()
@@ -381,7 +381,7 @@ always db t = transaction db t >>= either (\_ -> error "it refused, and it could
 running :: Bool -> Int -> DB -> Tx e a -> IO (Either e a)
 running loose try db (Tx t) = do
   context <- currentContext
-  conn <- goBegin context db loose >>= either error pure
+  conn <- goBegin context db loose try >>= either error pure
   result <- t conn
   ended <- case result of
     Right a -> fmap (either (Left . failure) (\_ -> Right a)) (goCommit context conn)

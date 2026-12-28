@@ -26,13 +26,62 @@ func Open(ctx context.Context, url string) (DB, error) {
 	return pgxpool.NewWithConfig(context.Background(), config)
 }
 
-// Begin starts a transaction, serializable unless it is a loose one.
-func Begin(ctx context.Context, db DB, loose bool) (Tx, error) {
-	level := pgx.Serializable
+// Begin starts a transaction, serializable unless it is a loose one. One that has
+// already met others waits for its turn first: those that have go one by one, and
+// so they do not meet each other again.
+func Begin(ctx context.Context, db DB, loose bool, try int) (Tx, error) {
 	if loose {
-		level = pgx.ReadCommitted
+		return db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	}
-	return db.BeginTx(ctx, pgx.TxOptions{IsoLevel: level})
+	serializable := pgx.TxOptions{IsoLevel: pgx.Serializable}
+	if try < turnFrom {
+		return db.BeginTx(ctx, serializable)
+	}
+	conn, err := db.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// before the transaction, which sees the database as it is when it begins
+	if _, err = conn.Exec(ctx, "select pg_advisory_lock($1::int, 0)", turnClass); err == nil {
+		var tx pgx.Tx
+		if tx, err = conn.BeginTx(ctx, serializable); err == nil {
+			return &turn{tx, conn}, nil
+		}
+	}
+	leave(conn)
+	return nil, err
+}
+
+const (
+	turnClass = 7165
+	turnFrom  = 3
+)
+
+// The transaction of one that has the turn, which it gives when it ends.
+type turn struct {
+	pgx.Tx
+	conn *pgxpool.Conn
+}
+
+func (t *turn) Commit(ctx context.Context) error {
+	defer leave(t.conn)
+	return t.Tx.Commit(ctx)
+}
+
+func (t *turn) Rollback(ctx context.Context) error {
+	defer leave(t.conn)
+	return t.Tx.Rollback(ctx)
+}
+
+// Postgres takes the turn from who loses the connection, so if it cannot be given
+// the connection is closed.
+func leave(conn *pgxpool.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := conn.Exec(ctx, "select pg_advisory_unlock_all()"); err != nil {
+		_ = conn.Conn().Close(ctx)
+	}
+	conn.Release()
 }
 
 // An error that is worth another try starts with "!".

@@ -6,7 +6,7 @@ module Lif.Queue
   , Handler, doing, telling, trying, work, drain
   ) where
 
-import Control.Concurrent (threadDelay)
+import Control.Concurrent
 import Control.Concurrent.Async (mapConcurrently_)
 import Control.Exception (try)
 import Control.Monad
@@ -60,52 +60,71 @@ crossOut n = not . null <$> sql [T "delete from lif_jobs where id = ", P (put n)
 trying :: Maybe Int -> Int -> Handler -> Handler
 trying most longest (Handler q _ _ f) = Handler q most longest f
 
--- Takes the next job. It is of this worker while it is alive, which is while its
--- connection to the database is: the rest sees at once that it is not.
-next :: DB -> Int -> [Handler] -> IO (Maybe (Int, String, String, Int))
-next db me handlers = do
-  rows <- loosely db $ sql
-    ([T "update lif_jobs set tries = tries + 1, worker = ", P (put me), T " where id = (select id from lif_jobs where failed_at is null and run_at <= now() and (worker is null or worker <> all (array(select objid::bigint from pg_locks where locktype = 'advisory' and classid = 7164 and database = (select oid from pg_database where datname = current_database())))) and queue in ("]
-      ++ commas [[P ("=" ++ q)] | Handler q _ _ _ <- handlers]
-      ++ [T ") order by run_at, id limit 1 for update skip locked) returning id, queue, payload, tries"]) :: IO (Either () [[String]])
-  pure $ case rows of
-    Right [[n, q, payload, t]] | Just n' <- get n, Just t' <- get t -> Just (n', S.drop 1 q, S.drop 1 payload, t')
-    _ -> Nothing
+-- A job that was taken: its number, its queue, what it is given, and which try it is.
+data Taken = Taken Int String String Int
 
--- One job. False when there is none to do now.
-step :: DB -> Int -> [Handler] -> IO Bool
-step db me handlers = next db me handlers >>= \case
-  Nothing -> pure False
-  Just (n, q, payload, t) -> do
-    let (most, longest, f) = case [(m, l, g) | Handler q' m l g <- handlers, q' == q] of
-          h : _ -> h
-          [] -> (Just 1, 1, \_ _ _ -> pure (Left "nobody does it"))
-        ended = maybe False (t >=) most
-    -- one that never ends would keep its worker
-    result <- try (timeout 300000000 (f db n payload))
-    case either Left (fromMaybe (Left "it took more than five minutes")) result of
-      Right () -> pure ()
-      Left why -> do
-        let about = ["queue" .= q, "job" .= n, "try" .= t, "why" .= why]
-        if ended then logError "a job failed" about else logWarn "a job will be tried again" about
-        now <- getCurrentTime
-        _ <- loosely db (sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", run_at = ", P (put (addSeconds (wait t longest) now)), T (", failed_at = " ++ (if ended then "now()" else "null") ++ " where id = "), P (put n)]) :: IO (Either () [[String]])
-        pure ()
-    pure True
+-- Takes the next jobs, up to so many. They are of this process while it is alive,
+-- which is while its connection to the database is: the rest see at once that it
+-- is not.
+next :: DB -> Int -> [Handler] -> Int -> IO [Taken]
+next db me handlers most = do
+  rows <- loosely db $ sql
+    ([T "update lif_jobs set tries = tries + 1, worker = ", P (put me), T " where id in (select id from lif_jobs where failed_at is null and run_at <= now() and (worker is null or worker <> all (array(select objid::bigint from pg_locks where locktype = 'advisory' and classid = 7164 and database = (select oid from pg_database where datname = current_database())))) and queue in ("]
+      ++ commas [[P ("=" ++ q)] | Handler q _ _ _ <- handlers]
+      ++ [T ") order by run_at, id limit ", P (put most), T "::bigint for update skip locked) returning id, queue, payload, tries"]) :: IO (Either () [[String]])
+  pure [Taken n' (S.drop 1 q) (S.drop 1 payload) t' | [n, q, payload, t] <- either (const []) id rows, Just n' <- [get n], Just t' <- [get t]]
+
+perform :: DB -> [Handler] -> Taken -> IO ()
+perform db handlers (Taken n q payload t) = do
+  let (most, longest, f) = case [(m, l, g) | Handler q' m l g <- handlers, q' == q] of
+        h : _ -> h
+        [] -> (Just 1, 1, \_ _ _ -> pure (Left "nobody does it"))
+      ended = maybe False (t >=) most
+  -- one that never ends would keep its worker
+  result <- try (timeout 300000000 (f db n payload))
+  case either Left (fromMaybe (Left "it took more than five minutes")) result of
+    Right () -> pure ()
+    Left why -> do
+      let about = ["queue" .= q, "job" .= n, "try" .= t, "why" .= why]
+      if ended then logError "a job failed" about else logWarn "a job will be tried again" about
+      now <- getCurrentTime
+      _ <- loosely db (sql [T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", run_at = ", P (put (addSeconds (wait t longest) now)), T (", failed_at = " ++ (if ended then "now()" else "null") ++ " where id = "), P (put n)]) :: IO (Either () [[String]])
+      pure ()
   where wait t longest = fromIntegral (min longest (2 ^ min 20 (t - 1)))
 
 foreign import go "github.com/Ragnagrok/lif/pg.Alive" goAlive :: DB -> IO (Either String Int)
 
--- Does jobs for ever, so many at once.
+-- Does jobs for ever, so many at once. One worker at a time asks the database, and
+-- for all that are free: many that have nothing to do cost what one does.
 work :: DB -> Int -> [Handler] -> IO ()
-work db many handlers = mapConcurrently_ (\_ -> forever one) [1 .. many]
+work db many handlers = do
+  free <- newMVar (0 :: Int)
+  taken <- newMVar []
+  let one = do
+        modifyMVar_ free (pure . (+ 1))
+        job <- try (modifyMVar taken (take' free))
+        modifyMVar_ free (pure . subtract 1)
+        case job of
+          Right (Just j) -> try (perform db handlers j) >>= either trouble pure
+          Right Nothing -> pure ()
+          Left why -> trouble why
+      -- to be told to stop is not an error
+      trouble why = unless (S.isInfixOf "context canceled" why) (logError "the worker" ["why" .= why]) >> threadDelay 1000000
+  mapConcurrently_ (\_ -> forever one) [1 .. many]
   where
-    one = try (goAlive db >>= either (pure . Left) (\me -> Right <$> step db me handlers)) >>= \r -> case join r of
-      Right True -> pure ()
-      Right False -> threadDelay 200000
-      Left why -> logError "the worker" ["why" .= why] >> threadDelay 1000000
+    take' free = \case
+      j : js -> pure (js, Just j)
+      [] -> do
+         n <- readMVar free
+         me <- goAlive db >>= either error pure
+         next db me handlers n >>= \case
+           [] -> threadDelay 200000 >> pure ([], Nothing)
+           j : js -> pure (js, Just j)
 
 -- Does those there are now, for a test.
 drain :: DB -> [Handler] -> IO ()
 drain db handlers = goAlive db >>= either error go
-  where go me = step db me handlers >>= \more -> when more (go me)
+  where
+    go me = next db me handlers 1 >>= \case
+      [] -> pure ()
+      js -> mapM_ (perform db handlers) js >> go me
