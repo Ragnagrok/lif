@@ -59,10 +59,37 @@ An insert gives every column, or does not compile. A query names its tables: wit
 ## A transaction has no IO in it
 
 `Tx e a` reads, writes and refuses with an `e`, which undoes it all. There is no way to put `IO` in it. So running it
-again is always safe, so it runs `serializable`, and again by itself when Postgres asks for it. No program writes a lock. One that
-has met others twice waits for its turn, and those go one by one: a crowd that wants the same row gets through in place of
-trying all at once until it gives up (`tries/Crowd.hgo`).
+again is always safe, so it runs `serializable`, and again by itself when Postgres asks for it. No program writes a lock.
 What has to happen outside (a mail, a coupon in a shop) is a job, written in the same transaction.
+
+## A transaction takes few trips
+
+What takes long in a small transaction is not what Postgres does: it is to go there and come back, and to write to the disk at
+the end. Nobody has to write a program for that (`Lif/Talk.hgo`, `pg/`):
+
+- **A statement goes when its answer is needed.** An `insert`, an `enqueue`, an `update` whose count nobody reads wait for the next one that
+  somebody reads, or for the end, and go with it. A line of `do` with no name says that nobody reads it, since `>>` is a method of `Monad`. The first error is told, as if
+  each had been waited for.
+- **What does not depend on each other goes at once:** `(,) <$> select a <*> select b`, and `traverse` over a list, are one trip.
+- **`begin` goes with the first statement, and `commit` with the last,** if what they give is known to be right. The time, once a program has asked for it, comes with `begin`, and so do the
+  ids that the same kind of transaction used the last time, so an `insertGet` of an id is not waited for either.
+- **What refuses in Postgres is not waited for.** `updateOr e` divides by zero if it changed nothing, so nothing after it is done, and the end is an error that is told as `e`.
+- **`once` does it, and then writes its key.** If the key was there Postgres undoes it all, and the next try begins by looking. Most requests are not asked twice.
+- **The bookkeeping of flows and jobs does not wait for the disk:** if Postgres dies at once, what was lost is done again. What a `step` did, and what `outside` gave, do wait.
+
+A purchase of the box office went from ten trips to three.
+
+## Those who want the same row go together
+
+When two transactions meet at a row, there is a line for that row for two seconds: who comes to it takes a place, and waits with no connection. It is known by the table and the first column
+that is compared with a value, so nobody else waits. And the one that ends its work, if there is somebody next, does not commit: the next goes on in the same transaction behind a
+savepoint, and so on, for some milliseconds, four times what a commit takes. The last one commits for all, and only then is each told that it was done. What one refuses or gets wrong is undone alone. If the end fails, none was done and each
+is tried again. So a hundred who buy the same thing write to the disk a few times, and not a hundred.
+
+The lines are of a process. Those of several servers meet in Postgres, and one that has met others six times takes a turn there.
+
+One that lost its connection when the end was already sent does not know if it was done. It says so, unless it had a key of `once` or had only read: those look, and go on. `tries/Line.hgo` has 150 clients
+at three rows, where some refuse, fail, leave in the middle or ask twice, and Postgres closes their connection now and then: who was told that it was done is there once, and who was told that not is not. It found three mistakes in this, two of them put there on purpose.
 
 ## `once`
 
