@@ -1,0 +1,29 @@
+-- Days and hours as they are somewhere: a zone is "America/Montevideo", and a
+-- day "2026-12-28", whose order is that of its text.
+module Lif.Clock where
+
+import Data.Time (Time, addSeconds)
+
+foreign import go "github.com/Ragnagrok/lif/clock.In" formatIn :: String -> String -> Time -> String
+foreign import go "github.com/Ragnagrok/lif/clock.Parse" parseIn :: String -> String -> String -> Either String Time
+foreign import go "github.com/Ragnagrok/lif/clock.AddDays" addDays :: String -> Int -> String
+foreign import go "github.com/Ragnagrok/lif/clock.AddMonths" addMonths :: String -> Int -> String
+foreign import go "github.com/Ragnagrok/lif/clock.Weekday" weekdayOf :: String -> Int
+foreign import go "github.com/Ragnagrok/lif/clock.WeekOf" weekOf :: String -> String
+foreign import go "github.com/Ragnagrok/lif/clock.Valid" isZone :: String -> Bool
+
+dayAt :: String -> Time -> String
+dayAt zone = formatIn zone "2006-01-02"
+
+startOf :: String -> String -> Maybe Time
+startOf zone day = either (const Nothing) Just (parseIn zone "2006-01-02" day)
+
+-- Its last second.
+endOf :: String -> String -> Maybe Time
+endOf zone day = addSeconds (-1) <$> startOf zone (addDays day 1)
+
+-- So many working days after one, without holidays.
+workingDays :: Int -> String -> String
+workingDays n day
+  | n <= 0 = day
+  | otherwise = let d = addDays day 1 in workingDays (if weekdayOf d <= 5 then n - 1 else n) d

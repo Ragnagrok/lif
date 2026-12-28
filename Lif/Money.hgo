@@ -1,0 +1,75 @@
+-- Amounts of money, exact: ten-thousandths of the currency's unit. Nothing of
+-- Postgres is here, so a page can use it too.
+module Lif.Money
+  ( Money, units, zero, isZero, plus, minus, times, percent, total, amount, parseAmount, shown
+  ) where
+
+import Data.Char (isDigit)
+import Data.Json
+import qualified Data.String as S
+
+newtype Money = Money Int
+  deriving (Eq, Ord)
+
+instance Show Money where
+  show = amount
+
+-- A whole number of the currency's unit.
+units :: Int -> Money
+units n = Money (n * 10000)
+
+zero :: Money
+zero = Money 0
+
+isZero :: Money -> Bool
+isZero (Money n) = n == 0
+
+plus, minus :: Money -> Money -> Money
+plus (Money a) (Money b) = Money (a + b)
+minus (Money a) (Money b) = Money (a - b)
+
+times :: Int -> Money -> Money
+times k (Money a) = Money (k * a)
+
+instance Semigroup Money where
+  a <> b = plus a b
+instance Monoid Money where
+  mempty = zero
+
+total :: [Money] -> Money
+total = foldl plus zero
+
+-- Hundredths of a percent of it (1250 is 12.5 %), to the hundredth of a unit,
+-- a half away from zero.
+percent :: Int -> Money -> Money
+percent points (Money a) = Money (signum a * div (abs a * points + 500000) 1000000 * 100)
+
+-- As it travels, and as Postgres's numeric is: 35000.0000
+amount :: Money -> String
+amount (Money n) = (if n < 0 then "-" else "") ++ show (div (abs n) 10000) ++ "." ++ S.takeEnd 4 ("0000" ++ show (mod (abs n) 10000))
+
+-- With a point, and four decimals at most.
+parseAmount :: String -> Maybe Money
+parseAmount s = case S.uncons s of
+  Just ('-', rest) -> (\(Money n) -> Money (negate n)) <$> unsigned rest
+  _ -> unsigned s
+  where
+    unsigned t = case S.splitOn "." t of
+      [a] | digits a -> Just (make a "")
+      [a, b] | digits a, digits b, S.length b <= 4 -> Just (make a b)
+      _ -> Nothing
+    digits t = t /= "" && S.all isDigit t && S.length t <= 14
+    make a b = Money (number a * 10000 + number (S.take 4 (b ++ "0000")))
+    number t = fromMaybe 0 (read t)
+
+-- For people, as in Spanish: 1.234.567 or 12,50
+shown :: Money -> String
+shown (Money n) = (if n < 0 then "-" else "") ++ thousands (show (div cents 100)) ++ (if mod cents 100 == 0 then "" else "," ++ S.takeEnd 2 ("0" ++ show (mod cents 100)))
+  where
+    cents = div (abs n + 50) 100
+    thousands t = if S.length t <= 3 then t else thousands (S.dropEnd 3 t) ++ "." ++ S.takeEnd 3 t
+
+instance ToJson Money where
+  toJson = toJson . amount
+instance FromJson Money where
+  decoder = decoder >>= maybe (fail "an amount is as 35000.0000") pure . parseAmount

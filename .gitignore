@@ -1,3 +1,4 @@
-spike/spike
-spike/lif
-spike/err.txt
+# what a build leaves
+/examples/*/web/
+/examples/*/bin/
+*.prof

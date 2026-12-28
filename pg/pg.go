@@ -1,10 +1,12 @@
-// Package pg is the little of Postgres that Lif needs: every value goes and comes as text.
+// Package pg is what Lif needs of Postgres: every value goes and comes as text.
 package pg
 
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -21,18 +23,29 @@ func Open(ctx context.Context, url string) (DB, error) {
 	}
 	config.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	config.ConnConfig.RuntimeParams["datestyle"] = "ISO"
-	return pgxpool.NewWithConfig(ctx, config)
+	return pgxpool.NewWithConfig(context.Background(), config)
 }
 
-func Begin(ctx context.Context, db DB) (Tx, error) {
-	return db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+// Begin starts a transaction, serializable unless it is a loose one.
+func Begin(ctx context.Context, db DB, loose bool) (Tx, error) {
+	level := pgx.Serializable
+	if loose {
+		level = pgx.ReadCommitted
+	}
+	return db.BeginTx(ctx, pgx.TxOptions{IsoLevel: level})
 }
 
 // An error that is worth another try starts with "!".
 func told(err error) error {
 	var pe *pgconn.PgError
-	if errors.As(err, &pe) && (pe.Code == "40001" || pe.Code == "40P01") {
-		return errors.New("!" + pe.Message)
+	if errors.As(err, &pe) {
+		switch pe.Code {
+		case "40001", "40P01":
+			return errors.New("!" + pe.Message)
+		}
+		if pe.ConstraintName != "" {
+			return errors.New(pe.Message + " (" + pe.ConstraintName + ")")
+		}
 	}
 	return err
 }
@@ -40,7 +53,12 @@ func told(err error) error {
 func Commit(ctx context.Context, tx Tx) error { return told(tx.Commit(ctx)) }
 func Rollback(tx Tx)                          { _ = tx.Rollback(context.Background()) }
 
-// A value is "=" and its text, or "" for NULL; a row is one after another.
+// Wait is a little longer each time, and never the same for two that collide.
+func Wait(try int) {
+	time.Sleep(time.Duration(rand.Int64N(int64(min(try, 10)) * int64(4*time.Millisecond))))
+}
+
+// Run gives the rows, each value "=" and its text, or "" for NULL.
 func Run(ctx context.Context, tx Tx, sql string, args []string) ([][]string, error) {
 	params := make([][]byte, len(args))
 	for i, a := range args {

@@ -1,0 +1,240 @@
+-- The words of the business, which the page and the server share. Nothing here
+-- does anything: it says what there is, and who may do what.
+module Domain where
+
+import Data.Json
+import qualified Data.String as S
+import Data.Time (Time)
+import Lif.Money
+
+data Role = Admin | Manager | Counter | Accounting | Viewer
+  deriving (Eq, Ord, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data May
+  = Redeem | Export | EditProducts | LoadCodes | Publish | EditBranches | EditMerchant | ChooseKinds
+  | SeeNumbers | SeePayouts | HandlePayouts | SeeBank | EditBank | HandleTeam | HandleKeys | SeeCatalog | SeeHistory | HandleShop | SetCoupons
+  deriving (Eq, Ord, Show, Read, Enum, Bounded)
+
+can :: Role -> May -> Bool
+can role what = case role of
+  Admin -> True
+  Manager -> what `elem` [Redeem, Export, EditProducts, LoadCodes, Publish, EditBranches, SeeNumbers, SeeBank, SeeCatalog, SeeHistory, SetCoupons]
+  Counter -> what `elem` [Redeem, Export]
+  Accounting -> what `elem` [Export, SeeNumbers, SeePayouts, HandlePayouts, SeeBank, EditBank, SeeCatalog, SeeHistory]
+  Viewer -> what `elem` [Export, SeeNumbers, SeeBank, SeeCatalog, SeeHistory]
+
+-- Products ------------------------------------------------------------
+
+data Kind = Discount | GiftCard | Voucher
+  deriving (Eq, Ord, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data Offer
+  = Card Worth Use
+  | Good Money -- a voucher, and what it is worth
+  | Percent Int String -- and its condition
+  | Off Money String
+  | Gift String String
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Worth = Fixed Money | Between Money Money
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Use = Many | Once
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+kindOf :: Offer -> Kind
+kindOf = \case
+  Card _ _ -> GiftCard
+  Good _ -> Voucher
+  _ -> Discount
+
+-- Those that are for money, and so are paid to the merchant.
+paid :: Kind -> Bool
+paid = (/= Discount)
+
+wrongOffer :: Offer -> Maybe String
+wrongOffer = \case
+  Card (Fixed m) _ | m <= zero -> Just "El monto tiene que ser mayor que cero"
+  Card (Between a b) _ | a <= zero || b <= a -> Just "El máximo tiene que ser mayor que el mínimo, y el mínimo mayor que cero"
+  Good m | m <= zero -> Just "El precio de referencia tiene que ser mayor que cero"
+  Percent n _ | n < 1 || n > 100 -> Just "El porcentaje es un número entero de 1 a 100"
+  Off m _ | m <= zero -> Just "El monto a descontar tiene que ser mayor que cero"
+  Gift what _ | S.strip what == "" -> Just "Falta decir qué se regala"
+  _ -> Nothing
+
+-- As a person reads it: "$ 10.000", "15% off", "La segunda unidad con la compra de una".
+offerText :: String -> Offer -> String
+offerText currency = \case
+  Card (Fixed m) _ -> price currency m
+  Card (Between a b) _ -> "Entre " ++ price currency a ++ " y " ++ price currency b
+  Good m -> price currency m
+  Percent n _ -> show n ++ "% off"
+  Off m _ -> price currency m ++ " off"
+  Gift what with -> capital (S.strip (what ++ " " ++ with))
+
+price :: String -> Money -> String
+price currency m = (if currency `elem` ["USD", "EUR"] then currency else "$") ++ " " ++ shown m
+
+capital :: String -> String
+capital s = S.toUpper (S.take 1 s) ++ S.drop 1 s
+
+data ProductStatus = Draft | Active | Paused | Ended
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+-- Lots ----------------------------------------------------------------
+
+data Expiry = Never | DaysAfterSale Int | On Time
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Place = Here | TheirSystem
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+-- Where the codes come from, and with it how many there are. That a budget is
+-- redeemed here, or that a code for all is not, needs no rule: there is no
+-- other way to say it.
+data Stock
+  = Units Int Place
+  | Budget Money
+  | Brought [String]
+  | ForAll String (Maybe Int)
+  deriving (Eq, Show, ToJson, FromJson)
+
+placeOf :: Stock -> Place
+placeOf = \case
+  Units _ p -> p
+  Budget _ -> Here
+  Brought _ -> TheirSystem
+  ForAll _ _ -> TheirSystem
+
+data LotStatus = Selling | SoldOut | Over | Annulled | Replaced
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data LotKind = ByUnits | ByBudget | ByList | ByAll
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data CodeStatus = Free | Sold | Used
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+-- Publications --------------------------------------------------------
+
+data PubStatus = PubDraft | InReview | PubActive | PubPaused | PubClosed
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data Where = InStore | Online | Both
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data Terms = Terms
+  { used :: Where, shop, steps, days, booking :: String, combines, several :: Bool
+  , perPerson, minimum, cap, excludes, refunds, notes :: String }
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- Merchants -----------------------------------------------------------
+
+data MerchantStatus = Reviewing | Approved | Suspended | Closed
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data TaxStatus = Checking | Verified | ToCorrect
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data Vat = Registered | Simplified | Exempt | NotReached
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+-- Payouts -------------------------------------------------------------
+
+data Every = Month | Fortnight | Week
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data PayoutKind = PaymentOrder | WithInvoice
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data PayoutStatus = Pending | Invoiced | Accepted | OnTheWay | Paid | Rejected
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+data BankStatus = ToVerify | BankVerified | BankRejected | BankReplaced | Withdrawn
+  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+
+-- Countries -----------------------------------------------------------
+
+data Country = Country {code, name, currency, zone, tax :: String}
+
+countries :: [Country]
+countries =
+  [ Country "AR" "Argentina" "ARS" "America/Argentina/Buenos_Aires" "CUIT"
+  , Country "BO" "Bolivia" "BOB" "America/La_Paz" "NIT"
+  , Country "BR" "Brasil" "BRL" "America/Sao_Paulo" "CNPJ"
+  , Country "CL" "Chile" "CLP" "America/Santiago" "RUT"
+  , Country "CO" "Colombia" "COP" "America/Bogota" "NIT"
+  , Country "CR" "Costa Rica" "CRC" "America/Costa_Rica" "Cédula jurídica"
+  , Country "EC" "Ecuador" "USD" "America/Guayaquil" "RUC"
+  , Country "GT" "Guatemala" "GTQ" "America/Guatemala" "NIT"
+  , Country "MX" "México" "MXN" "America/Mexico_City" "RFC o CURP"
+  , Country "PA" "Panamá" "USD" "America/Panama" "RUC"
+  , Country "PE" "Perú" "PEN" "America/Lima" "RUC"
+  , Country "PY" "Paraguay" "PYG" "America/Asuncion" "RUC"
+  , Country "UY" "Uruguay" "UYU" "America/Montevideo" "RUT"
+  , Country "ES" "España" "EUR" "Europe/Madrid" "NIF"
+  , Country "US" "Estados Unidos" "USD" "America/New_York" "EIN"
+  , Country "FR" "Francia" "USD" "Europe/Paris" "SIREN"
+  ]
+
+country :: String -> Maybe Country
+country c = find (\x -> x.code == c) countries
+
+currencies :: [String]
+currencies = ["ARS", "USD", "EUR", "BOB", "BRL", "CLP", "COP", "CRC", "GTQ", "MXN", "PEN", "PYG", "UYU"]
+
+-- What an account in a bank of that country is paid in.
+bankCurrency :: String -> String
+bankCurrency c = case country c of
+  Just x | c `elem` ["AR", "MX", "UY", "CO", "PE", "US"] -> x.currency
+  _ -> "USD"
+
+-- What is wrong with a document's number, as each country checks it.
+wrongTax :: String -> String -> Maybe String
+wrongTax c number = case c of
+  "AR" | not (cuit ds) -> Just "El CUIT no es válido: revisá los números"
+  "UY" | length ds /= 12 -> Just "El RUT tiene 12 números"
+  "MX" | S.length alnum `notElem` [12, 13, 18] -> Just "Un RFC tiene 12 o 13 caracteres, y una CURP 18"
+  _ | S.length alnum < 5 -> Just "Falta el número"
+  _ -> Nothing
+  where
+    alnum = S.filter (\x -> x `S.elem` "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ0123456789") (S.toUpper number)
+    ds = digitsOf number
+
+digitsOf :: String -> [Int]
+digitsOf s = [d | c <- unpack s, Just d <- [read (pack [c])]]
+
+cuit :: [Int] -> Bool
+cuit ds = length ds == 11 && last ds == Just check
+  where
+    r = 11 - mod (sum (zipWith (*) [5, 4, 3, 2, 7, 6, 5, 4, 3, 2] ds)) 11
+    check = if r == 11 then 0 else if r == 10 then 9 else r
+
+cbu :: String -> Bool
+cbu s = length ds == 22 && S.length s == 22 && block [7, 1, 3, 9, 7, 1, 3] (take 8 ds) && block [3, 9, 7, 1, 3, 9, 7, 1, 3, 9, 7, 1, 3] (drop 8 ds)
+  where
+    ds = digitsOf s
+    block weights b = last b == Just (mod (10 - mod (sum (zipWith (*) weights b)) 10) 10)
+
+clabe :: String -> Bool
+clabe s = length ds == 18 && S.length s == 18 && last ds == Just (mod (10 - mod (sum [mod (a * b) 10 | (a, b) <- zip (cycle' [3, 7, 1]) (take 17 ds)]) 10) 10)
+  where
+    ds = digitsOf s
+    cycle' xs = concat (replicate 6 xs)
+
+routing :: String -> Bool
+routing s = length ds == 9 && S.length s == 9 && mod (sum (zipWith (*) [3, 7, 1, 3, 7, 1, 3, 7, 1] ds)) 10 == 0
+  where ds = digitsOf s
+
+iban :: String -> Bool
+iban s = S.length t >= 15 && S.length t <= 34 && foldl (\r n -> mod ((if n > 9 then r * 100 else r * 10) + n) 97) 0 (concatMap value (unpack (S.drop 4 t ++ S.take 4 t))) == 1
+  where
+    t = S.toUpper (S.replace " " "" s)
+    value c = case S.breakOn (pack [c]) "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ" of
+      (before, rest) | rest /= "" -> [S.length before]
+      _ -> [0]
+
+categories :: [(String, Int)] -- and the commission that is proposed, in hundredths of a percent
+categories =
+  [ ("Gastronomía", 1200), ("Indumentaria", 1500), ("Belleza y bienestar", 1500), ("Librería y regalos", 1200), ("Deportes", 1400)
+  , ("Supermercado", 600), ("Electro y tecnología", 800), ("Turismo", 1000), ("Educación", 1500), ("Otro", 1200) ]

@@ -1,0 +1,134 @@
+-- What a channel sells: each unit takes its code from a lot, and the sale, the
+-- code and what is left of the lot are written together or not at all.
+module Sales where
+
+import Access
+import Api
+import Catalog
+import Control.Monad
+
+import Data.List (sortOn)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+
+import Domain
+import Lif.Clock
+import Lif.Money
+import Lif.Queue
+import Lif.Sql
+import Schema
+
+-- A sale whose code goes to the merchant's shop too, in Shop.
+soldOutside :: Queue Int
+soldOutside = queue "sold-outside"
+
+-- code is a new one, for a lot that makes them as it sells, and sealed the data
+-- of the person. The same reference again is the same sale.
+buy :: String -> Maybe String -> String -> Buy -> Tx Wrong Bought
+buy code sealed buyer b = once (wrong "Esa referencia ya se usó para otra compra") ("buy/" ++ buyer ++ "/" ++ b.reference) b $ do
+  needs "reference" "Falta la referencia de la compra" (b.reference /= "")
+  now <- moment
+  let p = ProductsId b.product
+  (merchant, zone, currency, offer, asks) <- orWrong "Ese producto no está a la venta" $ selectOne $ do
+    x <- from products
+    m <- from merchants
+    pp <- from publicationProducts
+    pub <- from publications
+    where_ (x.id .== val p .&& m.id .== x.merchantId .&& pp.productId .== x.id .&& pub.id .== pp.publicationId)
+    where_ (x.status .== tag Active .&& m.status .== tag Approved .&& pub.status .== tag PubActive)
+    pure ((,,,,) <$> col m.id <*> col m.zone <*> col x.currency <*> readOffer x <*> col x.asks)
+  price' <- case offer of
+    Card (Fixed m) _ -> pure m
+    Card (Between low high) _ -> do
+      let m = fromMaybe zero b.amount
+      needs "amount" ("El monto va de " ++ price currency low ++ " a " ++ price currency high) (m >= low && m <= high)
+      pure m
+    Good m -> pure m
+    _ -> pure zero
+  ls <- batches p
+  -- first those that end first
+  let open = sortOn (\l -> (maybe True (const False) l.sellUntil, l.sellUntil, l.id)) [l | l <- ls, statusAt now l == Selling, room price' (left l)]
+  l <- case open of
+    x : _ -> pure x
+    [] -> refuse (wrong "Se agotó")
+  points <- if not (paid (kindOf offer)) then pure Nothing else
+    selectOne (do { a <- from agreements; where_ (a.merchantId .== val merchant); pure (col (if kindOf offer == GiftCard then a.cardPoints else a.voucherPoints)) })
+  order <- insertGet (Orders {id = fresh, channel = val "web", buyer = val buyer, reference = val (buyer ++ "/" ++ b.reference), at = val now}) (\o -> col o.id)
+  sale@(SalesId n) <- insertGet (Sales
+    { id = fresh, orderId = val order, merchantId = val merchant, productId = val p, lotId = val l.id, kind = tag (kindOf offer), place = tag l.place, currency = val currency
+    , amount = val price', points = val points, at = val now, payoutId = val Nothing }) (\x -> col x.id)
+  let worth = if paid (kindOf offer) then Just price' else Nothing
+      ends = goodUntil zone l.expiry now
+  case l.kind of
+    ByAll -> pure ()
+    _ | l.made -> do
+          c <- selectOne (do { x <- from codes; where_ (x.lotId .== val l.id .&& x.status .== tag Free); ascending x.id; page 1 0; pure (col x.id) }) >>= maybe (broken "a lot with codes left has none") pure
+          () <$ update codes (\x -> [x.status .= tag Sold, x.amount .= val worth, x.balance .= val worth, x.expiresAt .= val ends, x.saleId .= val (Just sale), x.asks .= val asks, x.person .= val sealed]) (\x -> x.id .== val c)
+      | otherwise -> insert (Codes
+          { id = fresh, lotId = val l.id, merchantId = val merchant, value = val code, status = tag Sold, amount = val worth, balance = val worth, expiresAt = val ends, usedAt = val Nothing, saleId = val (Just sale), asks = val asks
+          , person = val sealed, wrong = val 0, lockedUntil = val Nothing, verifiedUntil = val Nothing, verifiedFor = val "" })
+  _ <- update lots (\x -> [x.sold .= x.sold .+ val 1, x.spent .= x.spent .+ val price']) (\x -> x.id .== val l.id)
+  when (l.place == TheirSystem) (enqueue soldOutside n)
+  warn merchant p price' l
+  boughtBy buyer (Just sale) >>= \case
+    x : _ -> pure x
+    [] -> broken "a sale that was just made is not there"
+
+room :: Money -> Left' -> Bool
+room price' = \case
+  Codes' n -> n > 0
+  Money' m -> m >= price'
+  NoLimit -> True
+
+-- Once for each lot, when there is about 15 % left of it.
+warn :: MerchantsId -> ProductsId -> Money -> Batch -> Tx e ()
+warn merchant p price' l = when few $ do
+  told <- update lots (\x -> [x.warned .= val True]) (\x -> x.id .== val l.id .&& not_ x.warned)
+  when (told == 1) $ do
+    name <- selectOne (do { x <- from products; where_ (x.id .== val p); pure (col x.name) })
+    tell merchant [Admin, Manager] ("Quedan pocos: " ++ fromMaybe "" name) ("A un lote de " ++ fromMaybe "" name ++ " le queda menos del 15 %. Cargá otro para no cortar la venta.")
+  where
+    few = case (l.units, l.budget) of
+      (Just n, _) -> n > 1 && (n - l.sold - 1) * 100 <= n * 15
+      (_, Just m) -> times 100 (minus m (plus l.spent price')) <= times 15 m
+      _ -> False
+
+-- What someone bought, the last first.
+boughtBy :: String -> Maybe SalesId -> Tx e [Bought]
+boughtBy buyer one = do
+  now <- moment
+  select $ do
+    s <- from sales
+    o <- from orders
+    p <- from products
+    m <- from merchants
+    l <- from lots
+    c <- leftJoin codes (\c -> c.saleId .== some s.id)
+    where_ (o.id .== s.orderId .&& p.id .== s.productId .&& m.id .== s.merchantId .&& l.id .== s.lotId .&& o.buyer .== val buyer)
+    whenJust_ one (\n -> s.id .== val n)
+    descending s.id
+    page 50 0
+    pure ((\(SalesId n) product merchant zone offer currency shared fixed place amount code ->
+        let (value, status, ends, needs') = case code of
+              Just (v, st, e, a, person) -> (v, statusOf now st e, e, isJust a && isNothing person)
+              Nothing -> (fromMaybe "" shared, statusOf now Sold fixed, fixed, False)
+         in Bought {product, merchant, code = value, offer = if isZero amount then offerText currency offer else price currency amount, expires = maybe "No vence" (dayAt zone) ends, whereTo = if place == Here then "En el local" else "En la caja o la tienda del comercio", status, needs = needs', sale = n})
+      <$> col s.id <*> col p.name <*> col m.name <*> col m.zone <*> readOffer p <*> col p.currency <*> col l.shared <*> col l.expiresAt <*> tagged l.place <*> col s.amount
+      <*> joined c (\x -> (,,,,) <$> col x.value <*> tagged x.status <*> col x.expiresAt <*> col x.asks <*> col x.person))
+  where
+    statusOf now st e = case st of
+      Used -> "Usado"
+      _ | maybe False (< now) e -> "Vencido"
+        | otherwise -> "Para usar"
+
+fillPerson :: String -> String -> (Int, Person) -> Tx Wrong ()
+fillPerson buyer sealed (sale, person) = do
+  needs "document" "Falta el número del documento" (S.strip person.document /= "")
+  needs "fullName" "Falta el nombre completo" (S.strip person.fullName /= "")
+  c <- orWrong "Esa compra no pide datos" $ selectOne $ do
+    x <- from codes
+    s <- from sales
+    o <- from orders
+    where_ (x.saleId .== some s.id .&& s.id .== val (SalesId sale) .&& o.id .== s.orderId .&& o.buyer .== val buyer .&& isThere x.asks .&& x.status .== tag Sold)
+    pure (col x.id)
+  () <$ update codes (\x -> [x.person .= val (Just sealed), x.wrong .= val 0]) (\x -> x.id .== val c)

@@ -1,0 +1,747 @@
+-- Written by lif schema from the migrations: change those, not this.
+module Schema where
+
+import Data.Json (FromJson, Json, ToJson)
+import Data.Time (Time)
+import Lif.Money (Money)
+import Lif.Sql
+
+data Agreements f = Agreements
+  { merchantId :: f MerchantsId
+  , cardPoints :: f Int
+  , voucherPoints :: f Int
+  , every :: f String
+  , days :: f Int
+  , confirmed :: f Bool
+  , since :: f Time
+  }
+
+agreements :: Named Agreements
+agreements = theTable
+
+instance Table Agreements where
+  tableName _ = "agreements"
+  columnsOf p = Agreements { merchantId = named p "merchant_id", cardPoints = named p "card_points", voucherPoints = named p "voucher_points", every = named p "every", days = named p "days", confirmed = named p "confirmed", since = named p "since" }
+  assigned r = [to "merchant_id" r.merchantId, to "card_points" r.cardPoints, to "voucher_points" r.voucherPoints, to "every" r.every, to "days" r.days, to "confirmed" r.confirmed, to "since" r.since]
+
+newtype ApiKeysId = ApiKeysId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh ApiKeysId where
+  fresh = given
+
+data ApiKeys f = ApiKeys
+  { id :: f ApiKeysId
+  , memberId :: f MembersId
+  , merchantId :: f MerchantsId
+  , name :: f String
+  , prefix :: f String
+  , hash :: f String
+  , writes :: f Bool
+  , usedAt :: f (Maybe Time)
+  , createdAt :: f Time
+  }
+
+apiKeys :: Named ApiKeys
+apiKeys = theTable
+
+instance Table ApiKeys where
+  tableName _ = "api_keys"
+  columnsOf p = ApiKeys { id = named p "id", memberId = named p "member_id", merchantId = named p "merchant_id", name = named p "name", prefix = named p "prefix", hash = named p "hash", writes = named p "writes", usedAt = named p "used_at", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "member_id" r.memberId, to "merchant_id" r.merchantId, to "name" r.name, to "prefix" r.prefix, to "hash" r.hash, to "writes" r.writes, to "used_at" r.usedAt, to "created_at" r.createdAt]
+
+newtype BankAccountsId = BankAccountsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh BankAccountsId where
+  fresh = given
+
+data BankAccounts f = BankAccounts
+  { id :: f BankAccountsId
+  , merchantId :: f MerchantsId
+  , country :: f String
+  , currency :: f String
+  , holder :: f String
+  , bank :: f String
+  , details :: f String
+  , ending :: f String
+  , status :: f String
+  , note :: f String
+  , byStaff :: f Bool
+  , proof :: f (Maybe FilesId)
+  , createdAt :: f Time
+  }
+
+bankAccounts :: Named BankAccounts
+bankAccounts = theTable
+
+instance Table BankAccounts where
+  tableName _ = "bank_accounts"
+  columnsOf p = BankAccounts { id = named p "id", merchantId = named p "merchant_id", country = named p "country", currency = named p "currency", holder = named p "holder", bank = named p "bank", details = named p "details", ending = named p "ending", status = named p "status", note = named p "note", byStaff = named p "by_staff", proof = named p "proof", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "country" r.country, to "currency" r.currency, to "holder" r.holder, to "bank" r.bank, to "details" r.details, to "ending" r.ending, to "status" r.status, to "note" r.note, to "by_staff" r.byStaff, to "proof" r.proof, to "created_at" r.createdAt]
+
+newtype BranchesId = BranchesId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh BranchesId where
+  fresh = given
+
+data Branches f = Branches
+  { id :: f BranchesId
+  , merchantId :: f MerchantsId
+  , name :: f String
+  , address :: f String
+  , city :: f String
+  , country :: f String
+  , spot :: f String
+  , phone :: f String
+  , notes :: f String
+  , active :: f Bool
+  , deletedAt :: f (Maybe Time)
+  }
+
+branches :: Named Branches
+branches = theTable
+
+instance Table Branches where
+  tableName _ = "branches"
+  columnsOf p = Branches { id = named p "id", merchantId = named p "merchant_id", name = named p "name", address = named p "address", city = named p "city", country = named p "country", spot = named p "spot", phone = named p "phone", notes = named p "notes", active = named p "active", deletedAt = named p "deleted_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "name" r.name, to "address" r.address, to "city" r.city, to "country" r.country, to "spot" r.spot, to "phone" r.phone, to "notes" r.notes, to "active" r.active, to "deleted_at" r.deletedAt]
+
+newtype CodesId = CodesId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh CodesId where
+  fresh = given
+
+data Codes f = Codes
+  { id :: f CodesId
+  , lotId :: f LotsId
+  , merchantId :: f MerchantsId
+  , value :: f String
+  , status :: f String
+  , amount :: f (Maybe Money)
+  , balance :: f (Maybe Money)
+  , expiresAt :: f (Maybe Time)
+  , usedAt :: f (Maybe Time)
+  , saleId :: f (Maybe SalesId)
+  , asks :: f (Maybe Json)
+  , person :: f (Maybe String)
+  , wrong :: f Int
+  , lockedUntil :: f (Maybe Time)
+  , verifiedUntil :: f (Maybe Time)
+  , verifiedFor :: f String
+  }
+
+codes :: Named Codes
+codes = theTable
+
+instance Table Codes where
+  tableName _ = "codes"
+  columnsOf p = Codes { id = named p "id", lotId = named p "lot_id", merchantId = named p "merchant_id", value = named p "value", status = named p "status", amount = named p "amount", balance = named p "balance", expiresAt = named p "expires_at", usedAt = named p "used_at", saleId = named p "sale_id", asks = named p "asks", person = named p "person", wrong = named p "wrong", lockedUntil = named p "locked_until", verifiedUntil = named p "verified_until", verifiedFor = named p "verified_for" }
+  assigned r = [to "id" r.id, to "lot_id" r.lotId, to "merchant_id" r.merchantId, to "value" r.value, to "status" r.status, to "amount" r.amount, to "balance" r.balance, to "expires_at" r.expiresAt, to "used_at" r.usedAt, to "sale_id" r.saleId, to "asks" r.asks, to "person" r.person, to "wrong" r.wrong, to "locked_until" r.lockedUntil, to "verified_until" r.verifiedUntil, to "verified_for" r.verifiedFor]
+
+newtype ContactsId = ContactsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh ContactsId where
+  fresh = given
+
+data Contacts f = Contacts
+  { id :: f ContactsId
+  , merchantId :: f MerchantsId
+  , name :: f String
+  , email :: f String
+  , phone :: f String
+  , about :: f String
+  }
+
+contacts :: Named Contacts
+contacts = theTable
+
+instance Table Contacts where
+  tableName _ = "contacts"
+  columnsOf p = Contacts { id = named p "id", merchantId = named p "merchant_id", name = named p "name", email = named p "email", phone = named p "phone", about = named p "about" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "name" r.name, to "email" r.email, to "phone" r.phone, to "about" r.about]
+
+newtype CouponsId = CouponsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh CouponsId where
+  fresh = given
+
+data Coupons f = Coupons
+  { id :: f CouponsId
+  , merchantId :: f MerchantsId
+  , lotId :: f LotsId
+  , codeId :: f (Maybe CodesId)
+  , value :: f String
+  , status :: f String
+  , why :: f String
+  , at :: f Time
+  }
+
+coupons :: Named Coupons
+coupons = theTable
+
+instance Table Coupons where
+  tableName _ = "coupons"
+  columnsOf p = Coupons { id = named p "id", merchantId = named p "merchant_id", lotId = named p "lot_id", codeId = named p "code_id", value = named p "value", status = named p "status", why = named p "why", at = named p "at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "lot_id" r.lotId, to "code_id" r.codeId, to "value" r.value, to "status" r.status, to "why" r.why, to "at" r.at]
+
+newtype ExportsId = ExportsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh ExportsId where
+  fresh = given
+
+data Exports f = Exports
+  { id :: f ExportsId
+  , merchantId :: f MerchantsId
+  , userId :: f UsersId
+  , kind :: f String
+  , since :: f String
+  , until :: f String
+  , lot :: f (Maybe Int)
+  , fileId :: f (Maybe FilesId)
+  , rows :: f Int
+  , at :: f Time
+  }
+
+exports :: Named Exports
+exports = theTable
+
+instance Table Exports where
+  tableName _ = "exports"
+  columnsOf p = Exports { id = named p "id", merchantId = named p "merchant_id", userId = named p "user_id", kind = named p "kind", since = named p "since", until = named p "until", lot = named p "lot", fileId = named p "file_id", rows = named p "rows", at = named p "at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "user_id" r.userId, to "kind" r.kind, to "since" r.since, to "until" r.until, to "lot" r.lot, to "file_id" r.fileId, to "rows" r.rows, to "at" r.at]
+
+newtype FilesId = FilesId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh FilesId where
+  fresh = given
+
+data Files f = Files
+  { id :: f FilesId
+  , name :: f String
+  , type_ :: f String
+  , content :: f String
+  }
+
+files :: Named Files
+files = theTable
+
+instance Table Files where
+  tableName _ = "files"
+  columnsOf p = Files { id = named p "id", name = named p "name", type_ = named p "type", content = named p "content" }
+  assigned r = [to "id" r.id, to "name" r.name, to "type" r.type_, to "content" r.content]
+
+newtype HistoryId = HistoryId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh HistoryId where
+  fresh = given
+
+data History f = History
+  { id :: f HistoryId
+  , merchantId :: f MerchantsId
+  , who :: f String
+  , what :: f String
+  , at :: f Time
+  }
+
+history :: Named History
+history = theTable
+
+instance Table History where
+  tableName _ = "history"
+  columnsOf p = History { id = named p "id", merchantId = named p "merchant_id", who = named p "who", what = named p "what", at = named p "at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "who" r.who, to "what" r.what, to "at" r.at]
+
+newtype LotsId = LotsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh LotsId where
+  fresh = given
+
+data Lots f = Lots
+  { id :: f LotsId
+  , productId :: f ProductsId
+  , kind :: f String
+  , place :: f String
+  , units :: f (Maybe Int)
+  , budget :: f (Maybe Money)
+  , shared :: f (Maybe String)
+  , made :: f Bool
+  , sold :: f Int
+  , spent :: f Money
+  , expiryKind :: f String
+  , expiryDays :: f (Maybe Int)
+  , expiresAt :: f (Maybe Time)
+  , sellUntil :: f (Maybe Time)
+  , status :: f String
+  , replaces :: f (Maybe LotsId)
+  , note :: f String
+  , coupons :: f String
+  , warned :: f Bool
+  , downloadedAt :: f (Maybe Time)
+  , createdAt :: f Time
+  }
+
+lots :: Named Lots
+lots = theTable
+
+instance Table Lots where
+  tableName _ = "lots"
+  columnsOf p = Lots { id = named p "id", productId = named p "product_id", kind = named p "kind", place = named p "place", units = named p "units", budget = named p "budget", shared = named p "shared", made = named p "made", sold = named p "sold", spent = named p "spent", expiryKind = named p "expiry_kind", expiryDays = named p "expiry_days", expiresAt = named p "expires_at", sellUntil = named p "sell_until", status = named p "status", replaces = named p "replaces", note = named p "note", coupons = named p "coupons", warned = named p "warned", downloadedAt = named p "downloaded_at", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "product_id" r.productId, to "kind" r.kind, to "place" r.place, to "units" r.units, to "budget" r.budget, to "shared" r.shared, to "made" r.made, to "sold" r.sold, to "spent" r.spent, to "expiry_kind" r.expiryKind, to "expiry_days" r.expiryDays, to "expires_at" r.expiresAt, to "sell_until" r.sellUntil, to "status" r.status, to "replaces" r.replaces, to "note" r.note, to "coupons" r.coupons, to "warned" r.warned, to "downloaded_at" r.downloadedAt, to "created_at" r.createdAt]
+
+data MemberBranches f = MemberBranches
+  { memberId :: f MembersId
+  , branchId :: f BranchesId
+  }
+
+memberBranches :: Named MemberBranches
+memberBranches = theTable
+
+instance Table MemberBranches where
+  tableName _ = "member_branches"
+  columnsOf p = MemberBranches { memberId = named p "member_id", branchId = named p "branch_id" }
+  assigned r = [to "member_id" r.memberId, to "branch_id" r.branchId]
+
+newtype MembersId = MembersId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh MembersId where
+  fresh = given
+
+data Members f = Members
+  { id :: f MembersId
+  , merchantId :: f MerchantsId
+  , userId :: f UsersId
+  , role :: f String
+  , invitation :: f (Maybe String)
+  , createdAt :: f Time
+  }
+
+members :: Named Members
+members = theTable
+
+instance Table Members where
+  tableName _ = "members"
+  columnsOf p = Members { id = named p "id", merchantId = named p "merchant_id", userId = named p "user_id", role = named p "role", invitation = named p "invitation", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "user_id" r.userId, to "role" r.role, to "invitation" r.invitation, to "created_at" r.createdAt]
+
+data MerchantCountries f = MerchantCountries
+  { merchantId :: f MerchantsId
+  , country :: f String
+  }
+
+merchantCountries :: Named MerchantCountries
+merchantCountries = theTable
+
+instance Table MerchantCountries where
+  tableName _ = "merchant_countries"
+  columnsOf p = MerchantCountries { merchantId = named p "merchant_id", country = named p "country" }
+  assigned r = [to "merchant_id" r.merchantId, to "country" r.country]
+
+data MerchantKinds f = MerchantKinds
+  { merchantId :: f MerchantsId
+  , kind :: f String
+  }
+
+merchantKinds :: Named MerchantKinds
+merchantKinds = theTable
+
+instance Table MerchantKinds where
+  tableName _ = "merchant_kinds"
+  columnsOf p = MerchantKinds { merchantId = named p "merchant_id", kind = named p "kind" }
+  assigned r = [to "merchant_id" r.merchantId, to "kind" r.kind]
+
+newtype MerchantsId = MerchantsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh MerchantsId where
+  fresh = given
+
+data Merchants f = Merchants
+  { id :: f MerchantsId
+  , name :: f String
+  , country :: f String
+  , currency :: f String
+  , zone :: f String
+  , vat :: f (Maybe String)
+  , legalName :: f String
+  , taxId :: f String
+  , taxStatus :: f String
+  , taxNote :: f String
+  , address :: f String
+  , city :: f String
+  , category :: f String
+  , description :: f String
+  , logo :: f (Maybe FilesId)
+  , email :: f String
+  , phone :: f String
+  , web :: f String
+  , instagram :: f String
+  , facebook :: f String
+  , status :: f String
+  , statusNote :: f String
+  , confirmed :: f Bool
+  , inviteCode :: f String
+  , invitedBy :: f (Maybe MerchantsId)
+  , heard :: f String
+  , keysOn :: f Bool
+  , asksOn :: f Bool
+  , createdAt :: f Time
+  }
+
+merchants :: Named Merchants
+merchants = theTable
+
+instance Table Merchants where
+  tableName _ = "merchants"
+  columnsOf p = Merchants { id = named p "id", name = named p "name", country = named p "country", currency = named p "currency", zone = named p "zone", vat = named p "vat", legalName = named p "legal_name", taxId = named p "tax_id", taxStatus = named p "tax_status", taxNote = named p "tax_note", address = named p "address", city = named p "city", category = named p "category", description = named p "description", logo = named p "logo", email = named p "email", phone = named p "phone", web = named p "web", instagram = named p "instagram", facebook = named p "facebook", status = named p "status", statusNote = named p "status_note", confirmed = named p "confirmed", inviteCode = named p "invite_code", invitedBy = named p "invited_by", heard = named p "heard", keysOn = named p "keys_on", asksOn = named p "asks_on", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "name" r.name, to "country" r.country, to "currency" r.currency, to "zone" r.zone, to "vat" r.vat, to "legal_name" r.legalName, to "tax_id" r.taxId, to "tax_status" r.taxStatus, to "tax_note" r.taxNote, to "address" r.address, to "city" r.city, to "category" r.category, to "description" r.description, to "logo" r.logo, to "email" r.email, to "phone" r.phone, to "web" r.web, to "instagram" r.instagram, to "facebook" r.facebook, to "status" r.status, to "status_note" r.statusNote, to "confirmed" r.confirmed, to "invite_code" r.inviteCode, to "invited_by" r.invitedBy, to "heard" r.heard, to "keys_on" r.keysOn, to "asks_on" r.asksOn, to "created_at" r.createdAt]
+
+newtype OrdersId = OrdersId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh OrdersId where
+  fresh = given
+
+data Orders f = Orders
+  { id :: f OrdersId
+  , channel :: f String
+  , buyer :: f String
+  , reference :: f String
+  , at :: f Time
+  }
+
+orders :: Named Orders
+orders = theTable
+
+instance Table Orders where
+  tableName _ = "orders"
+  columnsOf p = Orders { id = named p "id", channel = named p "channel", buyer = named p "buyer", reference = named p "reference", at = named p "at" }
+  assigned r = [to "id" r.id, to "channel" r.channel, to "buyer" r.buyer, to "reference" r.reference, to "at" r.at]
+
+newtype PayoutsId = PayoutsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh PayoutsId where
+  fresh = given
+
+data Payouts f = Payouts
+  { id :: f PayoutsId
+  , merchantId :: f MerchantsId
+  , number :: f Int
+  , kind :: f String
+  , currency :: f String
+  , every :: f String
+  , since :: f String
+  , until :: f String
+  , gross :: f Money
+  , commission :: f Money
+  , status :: f String
+  , note :: f String
+  , payBy :: f (Maybe Time)
+  , invoice :: f (Maybe FilesId)
+  , reference :: f String
+  , proof :: f (Maybe FilesId)
+  , paidAt :: f (Maybe Time)
+  , receivedAt :: f (Maybe Time)
+  , receivedBy :: f String
+  , assumedFrom :: f (Maybe Time)
+  , issue :: f String
+  , issueOpen :: f Bool
+  , reminded :: f Bool
+  , createdAt :: f Time
+  }
+
+payouts :: Named Payouts
+payouts = theTable
+
+instance Table Payouts where
+  tableName _ = "payouts"
+  columnsOf p = Payouts { id = named p "id", merchantId = named p "merchant_id", number = named p "number", kind = named p "kind", currency = named p "currency", every = named p "every", since = named p "since", until = named p "until", gross = named p "gross", commission = named p "commission", status = named p "status", note = named p "note", payBy = named p "pay_by", invoice = named p "invoice", reference = named p "reference", proof = named p "proof", paidAt = named p "paid_at", receivedAt = named p "received_at", receivedBy = named p "received_by", assumedFrom = named p "assumed_from", issue = named p "issue", issueOpen = named p "issue_open", reminded = named p "reminded", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "number" r.number, to "kind" r.kind, to "currency" r.currency, to "every" r.every, to "since" r.since, to "until" r.until, to "gross" r.gross, to "commission" r.commission, to "status" r.status, to "note" r.note, to "pay_by" r.payBy, to "invoice" r.invoice, to "reference" r.reference, to "proof" r.proof, to "paid_at" r.paidAt, to "received_at" r.receivedAt, to "received_by" r.receivedBy, to "assumed_from" r.assumedFrom, to "issue" r.issue, to "issue_open" r.issueOpen, to "reminded" r.reminded, to "created_at" r.createdAt]
+
+newtype PhotosId = PhotosId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh PhotosId where
+  fresh = given
+
+data Photos f = Photos
+  { id :: f PhotosId
+  , publicationId :: f PublicationsId
+  , fileId :: f FilesId
+  , width :: f Int
+  , position :: f Int
+  }
+
+photos :: Named Photos
+photos = theTable
+
+instance Table Photos where
+  tableName _ = "photos"
+  columnsOf p = Photos { id = named p "id", publicationId = named p "publication_id", fileId = named p "file_id", width = named p "width", position = named p "position" }
+  assigned r = [to "id" r.id, to "publication_id" r.publicationId, to "file_id" r.fileId, to "width" r.width, to "position" r.position]
+
+data ProductBranches f = ProductBranches
+  { productId :: f ProductsId
+  , branchId :: f BranchesId
+  }
+
+productBranches :: Named ProductBranches
+productBranches = theTable
+
+instance Table ProductBranches where
+  tableName _ = "product_branches"
+  columnsOf p = ProductBranches { productId = named p "product_id", branchId = named p "branch_id" }
+  assigned r = [to "product_id" r.productId, to "branch_id" r.branchId]
+
+data ProductCountries f = ProductCountries
+  { productId :: f ProductsId
+  , country :: f String
+  }
+
+productCountries :: Named ProductCountries
+productCountries = theTable
+
+instance Table ProductCountries where
+  tableName _ = "product_countries"
+  columnsOf p = ProductCountries { productId = named p "product_id", country = named p "country" }
+  assigned r = [to "product_id" r.productId, to "country" r.country]
+
+newtype ProductsId = ProductsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh ProductsId where
+  fresh = given
+
+data Products f = Products
+  { id :: f ProductsId
+  , merchantId :: f MerchantsId
+  , name :: f String
+  , description :: f String
+  , kind :: f String
+  , currency :: f String
+  , value :: f (Maybe Money)
+  , valueMax :: f (Maybe Money)
+  , percent :: f (Maybe Int)
+  , gift :: f (Maybe String)
+  , condition :: f String
+  , uses :: f (Maybe String)
+  , everywhere :: f Bool
+  , status :: f String
+  , asks :: f (Maybe Json)
+  , shopProduct :: f String
+  , shopPrice :: f (Maybe Money)
+  , createdAt :: f Time
+  }
+
+products :: Named Products
+products = theTable
+
+instance Table Products where
+  tableName _ = "products"
+  columnsOf p = Products { id = named p "id", merchantId = named p "merchant_id", name = named p "name", description = named p "description", kind = named p "kind", currency = named p "currency", value = named p "value", valueMax = named p "value_max", percent = named p "percent", gift = named p "gift", condition = named p "condition", uses = named p "uses", everywhere = named p "everywhere", status = named p "status", asks = named p "asks", shopProduct = named p "shop_product", shopPrice = named p "shop_price", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "name" r.name, to "description" r.description, to "kind" r.kind, to "currency" r.currency, to "value" r.value, to "value_max" r.valueMax, to "percent" r.percent, to "gift" r.gift, to "condition" r.condition, to "uses" r.uses, to "everywhere" r.everywhere, to "status" r.status, to "asks" r.asks, to "shop_product" r.shopProduct, to "shop_price" r.shopPrice, to "created_at" r.createdAt]
+
+data PublicationProducts f = PublicationProducts
+  { publicationId :: f PublicationsId
+  , productId :: f ProductsId
+  , position :: f Int
+  }
+
+publicationProducts :: Named PublicationProducts
+publicationProducts = theTable
+
+instance Table PublicationProducts where
+  tableName _ = "publication_products"
+  columnsOf p = PublicationProducts { publicationId = named p "publication_id", productId = named p "product_id", position = named p "position" }
+  assigned r = [to "publication_id" r.publicationId, to "product_id" r.productId, to "position" r.position]
+
+newtype PublicationsId = PublicationsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh PublicationsId where
+  fresh = given
+
+data Publications f = Publications
+  { id :: f PublicationsId
+  , merchantId :: f MerchantsId
+  , name :: f String
+  , short :: f String
+  , long :: f String
+  , kind :: f String
+  , currency :: f String
+  , status :: f String
+  , note :: f String
+  , terms :: f Json
+  , termsOk :: f Bool
+  , seenAt :: f (Maybe Time)
+  , hidden :: f (Maybe String)
+  , pausedAt :: f (Maybe Time)
+  , createdAt :: f Time
+  }
+
+publications :: Named Publications
+publications = theTable
+
+instance Table Publications where
+  tableName _ = "publications"
+  columnsOf p = Publications { id = named p "id", merchantId = named p "merchant_id", name = named p "name", short = named p "short", long = named p "long", kind = named p "kind", currency = named p "currency", status = named p "status", note = named p "note", terms = named p "terms", termsOk = named p "terms_ok", seenAt = named p "seen_at", hidden = named p "hidden", pausedAt = named p "paused_at", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "name" r.name, to "short" r.short, to "long" r.long, to "kind" r.kind, to "currency" r.currency, to "status" r.status, to "note" r.note, to "terms" r.terms, to "terms_ok" r.termsOk, to "seen_at" r.seenAt, to "hidden" r.hidden, to "paused_at" r.pausedAt, to "created_at" r.createdAt]
+
+newtype RedemptionsId = RedemptionsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh RedemptionsId where
+  fresh = given
+
+data Redemptions f = Redemptions
+  { id :: f RedemptionsId
+  , merchantId :: f MerchantsId
+  , number :: f Int
+  , codeId :: f CodesId
+  , branchId :: f (Maybe BranchesId)
+  , userId :: f UsersId
+  , medium :: f String
+  , amount :: f (Maybe Money)
+  , remaining :: f (Maybe Money)
+  , metadata :: f (Maybe Json)
+  , at :: f Time
+  , payoutId :: f (Maybe PayoutsId)
+  }
+
+redemptions :: Named Redemptions
+redemptions = theTable
+
+instance Table Redemptions where
+  tableName _ = "redemptions"
+  columnsOf p = Redemptions { id = named p "id", merchantId = named p "merchant_id", number = named p "number", codeId = named p "code_id", branchId = named p "branch_id", userId = named p "user_id", medium = named p "medium", amount = named p "amount", remaining = named p "remaining", metadata = named p "metadata", at = named p "at", payoutId = named p "payout_id" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "number" r.number, to "code_id" r.codeId, to "branch_id" r.branchId, to "user_id" r.userId, to "medium" r.medium, to "amount" r.amount, to "remaining" r.remaining, to "metadata" r.metadata, to "at" r.at, to "payout_id" r.payoutId]
+
+newtype ReportsId = ReportsId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh ReportsId where
+  fresh = given
+
+data Reports f = Reports
+  { id :: f ReportsId
+  , merchantId :: f MerchantsId
+  , codeId :: f CodesId
+  , branchId :: f (Maybe BranchesId)
+  , origin :: f String
+  , at :: f Time
+  }
+
+reports :: Named Reports
+reports = theTable
+
+instance Table Reports where
+  tableName _ = "reports"
+  columnsOf p = Reports { id = named p "id", merchantId = named p "merchant_id", codeId = named p "code_id", branchId = named p "branch_id", origin = named p "origin", at = named p "at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "code_id" r.codeId, to "branch_id" r.branchId, to "origin" r.origin, to "at" r.at]
+
+newtype SalesId = SalesId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh SalesId where
+  fresh = given
+
+data Sales f = Sales
+  { id :: f SalesId
+  , orderId :: f OrdersId
+  , merchantId :: f MerchantsId
+  , productId :: f ProductsId
+  , lotId :: f LotsId
+  , kind :: f String
+  , place :: f String
+  , currency :: f String
+  , amount :: f Money
+  , points :: f (Maybe Int)
+  , at :: f Time
+  , payoutId :: f (Maybe PayoutsId)
+  }
+
+sales :: Named Sales
+sales = theTable
+
+instance Table Sales where
+  tableName _ = "sales"
+  columnsOf p = Sales { id = named p "id", orderId = named p "order_id", merchantId = named p "merchant_id", productId = named p "product_id", lotId = named p "lot_id", kind = named p "kind", place = named p "place", currency = named p "currency", amount = named p "amount", points = named p "points", at = named p "at", payoutId = named p "payout_id" }
+  assigned r = [to "id" r.id, to "order_id" r.orderId, to "merchant_id" r.merchantId, to "product_id" r.productId, to "lot_id" r.lotId, to "kind" r.kind, to "place" r.place, to "currency" r.currency, to "amount" r.amount, to "points" r.points, to "at" r.at, to "payout_id" r.payoutId]
+
+data Shops f = Shops
+  { merchantId :: f MerchantsId
+  , name :: f String
+  , url :: f String
+  , currency :: f String
+  , token :: f String
+  , everyLot :: f Bool
+  , connected :: f Bool
+  , why :: f String
+  , createdAt :: f Time
+  }
+
+shops :: Named Shops
+shops = theTable
+
+instance Table Shops where
+  tableName _ = "shops"
+  columnsOf p = Shops { merchantId = named p "merchant_id", name = named p "name", url = named p "url", currency = named p "currency", token = named p "token", everyLot = named p "every_lot", connected = named p "connected", why = named p "why", createdAt = named p "created_at" }
+  assigned r = [to "merchant_id" r.merchantId, to "name" r.name, to "url" r.url, to "currency" r.currency, to "token" r.token, to "every_lot" r.everyLot, to "connected" r.connected, to "why" r.why, to "created_at" r.createdAt]
+
+newtype UsersId = UsersId Int
+  deriving (Eq, Ord, Show)
+  deriving newtype (FromJson, ToJson, SqlType)
+
+instance Fresh UsersId where
+  fresh = given
+
+data Users f = Users
+  { id :: f UsersId
+  , name :: f String
+  , email :: f String
+  , password :: f (Maybe String)
+  , lang :: f String
+  , staff :: f Bool
+  , emailCode :: f (Maybe String)
+  , emailCodeUntil :: f (Maybe Time)
+  , emailCodeTries :: f Int
+  , createdAt :: f Time
+  }
+
+users :: Named Users
+users = theTable
+
+instance Table Users where
+  tableName _ = "users"
+  columnsOf p = Users { id = named p "id", name = named p "name", email = named p "email", password = named p "password", lang = named p "lang", staff = named p "staff", emailCode = named p "email_code", emailCodeUntil = named p "email_code_until", emailCodeTries = named p "email_code_tries", createdAt = named p "created_at" }
+  assigned r = [to "id" r.id, to "name" r.name, to "email" r.email, to "password" r.password, to "lang" r.lang, to "staff" r.staff, to "email_code" r.emailCode, to "email_code_until" r.emailCodeUntil, to "email_code_tries" r.emailCodeTries, to "created_at" r.createdAt]

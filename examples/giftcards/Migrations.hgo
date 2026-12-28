@@ -1,0 +1,373 @@
+module Migrations where
+
+import Domain
+import Lif.Migration
+
+migrations :: [Migration]
+migrations =
+  [ migration "2026_12_28_people" $ do
+      create "files" $ do
+        identity
+        string "name"
+        string "type"
+        string "content" -- in base64
+      create "users" $ do
+        identity
+        string "name"
+        string "email"
+        nullable (string "password")
+        string "lang"
+        boolean "staff"
+        nullable (string "email_code")
+        nullable (timestamp "email_code_until")
+        integer "email_code_tries"
+        timestamp "created_at"
+        unique ["email"]
+      create "merchants" $ do
+        identity
+        string "name"
+        string "country"
+        string "currency"
+        string "zone"
+        nullable (oneOfThese "vat" vats)
+        string "legal_name"
+        string "tax_id"
+        oneOfThese "tax_status" taxStatuses
+        string "tax_note"
+        string "address"
+        string "city"
+        string "category"
+        string "description"
+        nullable (foreignId "logo" "files")
+        string "email"
+        string "phone"
+        string "web"
+        string "instagram"
+        string "facebook"
+        oneOfThese "status" merchantStatuses
+        string "status_note"
+        boolean "confirmed"
+        string "invite_code"
+        nullable (foreignId "invited_by" "merchants")
+        string "heard"
+        boolean "keys_on"
+        boolean "asks_on"
+        timestamp "created_at"
+        unique ["invite_code"]
+      create "merchant_kinds" $ do
+        foreignId "merchant_id" "merchants"
+        oneOfThese "kind" kinds
+        unique ["merchant_id", "kind"]
+      create "merchant_countries" $ do
+        foreignId "merchant_id" "merchants"
+        string "country"
+        unique ["merchant_id", "country"]
+      create "contacts" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        string "name"
+        string "email"
+        string "phone"
+        string "about"
+      create "branches" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        string "name"
+        string "address"
+        string "city"
+        string "country"
+        string "spot" -- latitude,longitude, or nothing
+        string "phone"
+        string "notes"
+        boolean "active"
+        nullable (timestamp "deleted_at")
+      create "members" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        foreignId "user_id" "users"
+        oneOfThese "role" roles
+        nullable (string "invitation")
+        timestamp "created_at"
+        unique ["merchant_id", "user_id"]
+      create "member_branches" $ do
+        foreignId "member_id" "members"
+        foreignId "branch_id" "branches"
+        unique ["member_id", "branch_id"]
+      create "api_keys" $ do
+        identity
+        foreignId "member_id" "members"
+        foreignId "merchant_id" "merchants"
+        string "name"
+        string "prefix"
+        string "hash"
+        boolean "writes"
+        nullable (timestamp "used_at")
+        timestamp "created_at"
+        unique ["hash"]
+      create "history" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        string "who"
+        string "what"
+        timestamp "at"
+      index "history" ["merchant_id", "id"]
+
+  , migration "2026_12_28_catalogue" $ do
+      create "products" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        string "name"
+        string "description"
+        oneOfThese "kind" kinds
+        string "currency"
+        nullable (money "value")
+        nullable (money "value_max")
+        nullable (integer "percent")
+        nullable (string "gift")
+        string "condition"
+        nullable (oneOfThese "uses" uses)
+        boolean "everywhere"
+        oneOfThese "status" productStatuses
+        nullable (json "asks")
+        string "shop_product"
+        nullable (money "shop_price")
+        timestamp "created_at"
+        check "offer" "(kind = 'GiftCard' and value > 0 and percent is null and gift is null and uses is not null) or (kind = 'Voucher' and value > 0 and value_max is null and percent is null and gift is null and uses is null) or (kind = 'Discount' and value_max is null and uses is null and num_nonnulls(value, percent, gift) = 1)"
+        check "percent" "percent between 1 and 100"
+        check "between" "value_max > value"
+      index "products" ["merchant_id"]
+      create "product_countries" $ do
+        foreignId "product_id" "products"
+        string "country"
+        unique ["product_id", "country"]
+      create "product_branches" $ do
+        foreignId "product_id" "products"
+        foreignId "branch_id" "branches"
+        unique ["product_id", "branch_id"]
+      create "lots" $ do
+        identity
+        foreignId "product_id" "products"
+        oneOfThese "kind" lotKinds
+        oneOfThese "place" places
+        nullable (integer "units") -- of a code for all, how many times, or no limit
+        nullable (money "budget")
+        nullable (string "shared")
+        boolean "made" -- whether every code of it is in the table of codes
+        integer "sold"
+        money "spent"
+        string "expiry_kind"
+        nullable (integer "expiry_days")
+        nullable (timestamp "expires_at")
+        nullable (timestamp "sell_until")
+        oneOfThese "status" lotStatuses
+        nullable (foreignId "replaces" "lots")
+        string "note"
+        string "coupons"
+        boolean "warned"
+        nullable (timestamp "downloaded_at")
+        timestamp "created_at"
+        check "expiry" "(expiry_kind, expiry_days is not null, expires_at is not null) in (('never', false, false), ('days', true, false), ('date', false, true))"
+        check "stock" "(kind = 'ByUnits' and units is not null and budget is null and shared is null) or (kind = 'ByList' and place = 'TheirSystem' and units is not null and made) or (kind = 'ByBudget' and place = 'Here' and budget is not null and not made) or (kind = 'ByAll' and place = 'TheirSystem' and shared is not null and expiry_kind = 'date')"
+        check "not_oversold" "sold <= units and spent <= budget"
+      index "lots" ["product_id"]
+
+  , migration "2026_12_28_publications" $ do
+      create "publications" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        string "name"
+        string "short"
+        string "long"
+        oneOfThese "kind" kinds
+        string "currency"
+        oneOfThese "status" pubStatuses
+        string "note"
+        json "terms"
+        boolean "terms_ok"
+        nullable (timestamp "seen_at")
+        nullable (string "hidden")
+        nullable (timestamp "paused_at")
+        timestamp "created_at"
+      create "publication_products" $ do
+        foreignId "publication_id" "publications"
+        foreignId "product_id" "products"
+        integer "position"
+        unique ["product_id"]
+      create "photos" $ do
+        identity
+        foreignId "publication_id" "publications"
+        foreignId "file_id" "files"
+        integer "width"
+        integer "position"
+
+  , migration "2026_12_28_sales" $ do
+      create "payouts" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        integer "number"
+        oneOfThese "kind" payoutKinds
+        string "currency"
+        oneOfThese "every" everies
+        string "since"
+        string "until"
+        money "gross"
+        money "commission"
+        oneOfThese "status" payoutStatuses
+        string "note"
+        nullable (timestamp "pay_by")
+        nullable (foreignId "invoice" "files")
+        string "reference"
+        nullable (foreignId "proof" "files")
+        nullable (timestamp "paid_at")
+        nullable (timestamp "received_at")
+        string "received_by"
+        nullable (timestamp "assumed_from") -- the ten days are counted from here
+        string "issue"
+        boolean "issue_open"
+        boolean "reminded"
+        timestamp "created_at"
+        unique ["merchant_id", "number"]
+      create "orders" $ do
+        identity
+        string "channel"
+        string "buyer"
+        string "reference"
+        timestamp "at"
+        unique ["channel", "reference"]
+      create "sales" $ do -- a unit of a product, in an order
+        identity
+        foreignId "order_id" "orders"
+        foreignId "merchant_id" "merchants"
+        foreignId "product_id" "products"
+        foreignId "lot_id" "lots"
+        oneOfThese "kind" kinds
+        oneOfThese "place" places
+        string "currency"
+        money "amount"
+        nullable (integer "points") -- of commission; nothing while there is no agreement
+        timestamp "at"
+        nullable (foreignId "payout_id" "payouts")
+      index "sales" ["merchant_id", "at"]
+      index "sales" ["lot_id"]
+      create "codes" $ do
+        identity
+        foreignId "lot_id" "lots"
+        foreignId "merchant_id" "merchants"
+        string "value"
+        oneOfThese "status" codeStatuses
+        nullable (money "amount")
+        nullable (money "balance")
+        nullable (timestamp "expires_at")
+        nullable (timestamp "used_at")
+        nullable (foreignId "sale_id" "sales")
+        nullable (json "asks")
+        nullable (string "person") -- sealed
+        integer "wrong"
+        nullable (timestamp "locked_until")
+        nullable (timestamp "verified_until")
+        string "verified_for"
+        check "not_overspent" "balance >= 0 and balance <= amount"
+      index "codes" ["lot_id", "status"]
+      statement "create unique index codes_value on codes (lower(value))"
+      index "codes" ["sale_id"]
+      create "redemptions" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        integer "number"
+        foreignId "code_id" "codes"
+        nullable (foreignId "branch_id" "branches")
+        foreignId "user_id" "users"
+        string "medium"
+        nullable (money "amount")
+        nullable (money "remaining")
+        nullable (json "metadata")
+        timestamp "at"
+        nullable (foreignId "payout_id" "payouts")
+        unique ["merchant_id", "number"]
+      index "redemptions" ["merchant_id", "at"]
+      index "redemptions" ["code_id"]
+      create "reports" $ do -- codes said to be used in another system
+        identity
+        foreignId "merchant_id" "merchants"
+        foreignId "code_id" "codes"
+        nullable (foreignId "branch_id" "branches")
+        string "origin"
+        timestamp "at"
+        unique ["code_id"]
+
+  , migration "2026_12_28_money" $ do
+      create "agreements" $ do
+        foreignId "merchant_id" "merchants"
+        integer "card_points"
+        integer "voucher_points"
+        oneOfThese "every" everies
+        integer "days"
+        boolean "confirmed"
+        timestamp "since"
+        unique ["merchant_id"]
+      create "bank_accounts" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        string "country"
+        string "currency"
+        string "holder"
+        string "bank"
+        string "details" -- sealed
+        string "ending"
+        oneOfThese "status" bankStatuses
+        string "note"
+        boolean "by_staff"
+        nullable (foreignId "proof" "files")
+        timestamp "created_at"
+      create "exports" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        foreignId "user_id" "users"
+        string "kind"
+        string "since"
+        string "until"
+        nullable (integer "lot")
+        nullable (foreignId "file_id" "files")
+        integer "rows"
+        timestamp "at"
+
+  , migration "2026_12_28_shops" $ do
+      create "shops" $ do
+        foreignId "merchant_id" "merchants"
+        string "name"
+        string "url"
+        string "currency"
+        string "token" -- sealed
+        boolean "every_lot"
+        boolean "connected"
+        string "why"
+        timestamp "created_at"
+        unique ["merchant_id"]
+      create "coupons" $ do
+        identity
+        foreignId "merchant_id" "merchants"
+        foreignId "lot_id" "lots"
+        nullable (foreignId "code_id" "codes")
+        string "value"
+        string "status" -- Waiting, Created, Failed, Spent, Deleted
+        string "why"
+        timestamp "at"
+        unique ["lot_id", "value"]
+  ]
+  where
+    roles = [minBound .. maxBound :: Role]
+    kinds = [minBound .. maxBound :: Kind]
+    uses = [minBound .. maxBound :: Use]
+    places = [minBound .. maxBound :: Place]
+    productStatuses = [minBound .. maxBound :: ProductStatus]
+    lotKinds = [minBound .. maxBound :: LotKind]
+    lotStatuses = [minBound .. maxBound :: LotStatus]
+    codeStatuses = [minBound .. maxBound :: CodeStatus]
+    pubStatuses = [minBound .. maxBound :: PubStatus]
+    merchantStatuses = [minBound .. maxBound :: MerchantStatus]
+    taxStatuses = [minBound .. maxBound :: TaxStatus]
+    vats = [minBound .. maxBound :: Vat]
+    everies = [minBound .. maxBound :: Every]
+    payoutKinds = [minBound .. maxBound :: PayoutKind]
+    payoutStatuses = [minBound .. maxBound :: PayoutStatus]
+    bankStatuses = [minBound .. maxBound :: BankStatus]

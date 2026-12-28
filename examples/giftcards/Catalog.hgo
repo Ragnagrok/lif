@@ -1,0 +1,518 @@
+-- Products, and the lots of codes they are sold from.
+module Catalog where
+
+import Access
+import Account (kindName)
+import qualified Api
+import Api (Asks (..), ChangeLot (..), LotChange (..), Named' (..), NewLot (..), Product (..), ProductPage (..), When (..), Wrong (..), wrong)
+import Control.Monad
+import qualified Crypto.Hash as Hash
+
+import Data.Char (isAlphaNum, isAscii)
+import Data.Json (FromJson, Json, fromJson, toJson)
+import Data.List (nubBy)
+import Data.Maybe (isJust, isNothing)
+
+import qualified Data.String as S
+import Data.Time (Time)
+import Domain
+import Lif.Clock
+import Lif.Money
+import Lif.Queue
+import Lif.Safe (letterDigits)
+import Lif.Sql
+import Schema
+
+-- An offer is one value in the program, and six columns in its table --------
+
+readOffer :: Products Expr -> Row Offer
+readOffer p = refine offerOf ((,,,,,,) <$> tagged p.kind <*> col p.value <*> col p.valueMax <*> col p.percent <*> col p.gift <*> col p.condition <*> col p.uses)
+
+offerOf :: (Kind, Maybe Money, Maybe Money, Maybe Int, Maybe String, String, Maybe String) -> Maybe Offer
+offerOf = \case
+  (GiftCard, Just v, Nothing, Nothing, Nothing, _, Just u) -> Card (Fixed v) <$> read u
+  (GiftCard, Just v, Just w, Nothing, Nothing, _, Just u) -> Card (Between v w) <$> read u
+  (Voucher, Just v, Nothing, Nothing, Nothing, _, Nothing) -> Just (Good v)
+  (Discount, Nothing, Nothing, Just n, Nothing, c, Nothing) -> Just (Percent n c)
+  (Discount, Just v, Nothing, Nothing, Nothing, c, Nothing) -> Just (Off v c)
+  (Discount, Nothing, Nothing, Nothing, Just g, c, Nothing) -> Just (Gift g c)
+  _ -> Nothing
+
+writeOffer :: Offer -> Products Expr -> Products Expr
+writeOffer o p = case o of
+  Card (Fixed v) u -> put' (Just v) Nothing Nothing Nothing "" (Just u)
+  Card (Between v w) u -> put' (Just v) (Just w) Nothing Nothing "" (Just u)
+  Good v -> put' (Just v) Nothing Nothing Nothing "" Nothing
+  Percent n c -> put' Nothing Nothing (Just n) Nothing c Nothing
+  Off v c -> put' (Just v) Nothing Nothing Nothing c Nothing
+  Gift g c -> put' Nothing Nothing Nothing (Just g) c Nothing
+  where
+    put' v w n g c u = p {kind = tag (kindOf o), value = val v, valueMax = val w, percent = val n, gift = val g, condition = val c, uses = val (show <$> u)}
+
+offerChanges :: Offer -> Products Expr -> [Change]
+offerChanges o p = [p.kind .= w.kind, p.value .= w.value, p.valueMax .= w.valueMax, p.percent .= w.percent, p.gift .= w.gift, p.condition .= w.condition, p.uses .= w.uses]
+  where w = writeOffer o p
+
+-- As an expiry is three -----------------------------------------------------
+
+readExpiry :: Lots Expr -> Row Expiry
+readExpiry l = refine expiryOf ((,,) <$> col l.expiryKind <*> col l.expiryDays <*> col l.expiresAt)
+
+expiryOf :: (String, Maybe Int, Maybe Time) -> Maybe Expiry
+expiryOf = \case
+  ("never", Nothing, Nothing) -> Just Never
+  ("days", Just n, Nothing) -> Just (DaysAfterSale n)
+  ("date", Nothing, Just t) -> Just (On t)
+  _ -> Nothing
+
+expiryColumns :: Expiry -> (String, Maybe Int, Maybe Time)
+expiryColumns = \case
+  Never -> ("never", Nothing, Nothing)
+  DaysAfterSale n -> ("days", Just n, Nothing)
+  On t -> ("date", Nothing, Just t)
+
+expiryChanges :: Expiry -> Lots Expr -> [Change]
+expiryChanges e l = let (k, n, t) = expiryColumns e in [l.expiryKind .= val k, l.expiryDays .= val n, l.expiresAt .= val t]
+
+-- Until when a code sold then is good.
+goodUntil :: String -> Expiry -> Time -> Maybe Time
+goodUntil zone e sold = case e of
+  Never -> Nothing
+  DaysAfterSale n -> endOf zone (addDays (dayAt zone sold) n)
+  On t -> Just t
+
+expiryText :: String -> Expiry -> String
+expiryText zone = \case
+  Never -> "No vence"
+  DaysAfterSale n -> "A los " ++ show n ++ " días de la compra"
+  On t -> "El " ++ dayAt zone t
+
+-- Lots ----------------------------------------------------------------------
+
+-- A lot as the rules see it.
+data Batch = Batch
+  { id :: LotsId, product :: ProductsId, kind :: LotKind, place :: Place, units :: Maybe Int, budget :: Maybe Money, shared :: Maybe String, made :: Bool, sold :: Int, spent :: Money
+  , expiry :: Expiry, sellUntil :: Maybe Time, state :: LotStatus, replaces :: Maybe LotsId, note :: String, coupons :: String, downloaded :: Maybe Time, created :: Time }
+
+readBatch :: Lots Expr -> Row Batch
+readBatch l = Batch <$> col l.id <*> col l.productId <*> tagged l.kind <*> tagged l.place <*> col l.units <*> col l.budget <*> col l.shared <*> col l.made <*> col l.sold <*> col l.spent
+  <*> readExpiry l <*> col l.sellUntil <*> tagged l.status <*> col l.replaces <*> col l.note <*> col l.coupons <*> col l.downloadedAt <*> col l.createdAt
+
+batches :: ProductsId -> Tx e [Batch]
+batches p = select (do { l <- from lots; where_ (l.productId .== val p); ascending l.id; pure (readBatch l) })
+
+-- How many are left. Nothing is no limit.
+data Left' = Codes' Int | Money' Money | NoLimit
+  deriving (Eq)
+
+left :: Batch -> Left'
+left b = case (b.kind, b.units, b.budget) of
+  (ByBudget, _, Just m) -> Money' (minus m b.spent)
+  (_, Just n, _) -> Codes' (n - b.sold)
+  _ -> NoLimit
+
+-- What it is now: its time and its stock end it with nobody touching it.
+statusAt :: Time -> Batch -> LotStatus
+statusAt now b
+  | b.state /= Selling = b.state
+  | maybe False (< now) b.sellUntil || (case b.expiry of { On t -> t < now; _ -> False }) = Over
+  | left b == Codes' 0 || left b == Money' zero = SoldOut
+  | otherwise = Selling
+
+-- A product is redeemed in one place, as long as a lot of it is in play: with
+-- something to sell, or sold and not used yet.
+inPlay :: Time -> ProductsId -> Tx e [Batch]
+inPlay now p = do
+  all' <- batches p
+  alive <- select $ do
+    c <- from codes
+    l <- from lots
+    where_ (c.lotId .== l.id .&& l.productId .== val p .&& c.status .== tag Sold .&& (isNull c.expiresAt .|| orElse c.expiresAt (val now) .> val now))
+    groupBy_ l.id
+    pure (col l.id)
+  pure [b | b <- all', statusAt now b == Selling || b.id `elem` alive || (b.kind == ByAll && b.sold > 0 && (case b.expiry of { On t -> t > now; _ -> True }))]
+
+owned :: Seat -> Int -> Tx Wrong (ProductsId, Offer, ProductStatus)
+owned s n = orWrong "Ese producto no está" (selectOne (do { p <- from products; where_ (p.id .== val (ProductsId n) .&& p.merchantId .== val s.merchant); pure ((,,) <$> col p.id <*> readOffer p <*> tagged p.status) }))
+
+-- So many codes that nobody can guess, out of a seed that is random.
+codesFrom :: String -> Int -> [String]
+codesFrom seed n = map code [1 .. n]
+  where
+    code i = pack (take 12 (letters' (hexPairs (Hash.hmacSha256 seed (show i)))))
+    alphabet = letterDigits
+    letters' ds = [c | d <- ds, d < 248, Just (c, _) <- [S.uncons (S.drop (mod d 31) alphabet)]]
+    hexPairs h = if S.null h then [] else hexOf (S.take 2 h) : hexPairs (S.drop 2 h)
+    hexOf a = foldl (\t c -> t * 16 + S.length (fst (S.breakOn (pack [c]) "0123456789abcdef"))) 0 (unpack a)
+
+whenOf :: String -> String -> When -> Tx Wrong Expiry
+whenOf zone today = \case
+  Forever -> pure Never
+  Days n -> needs "when" "Los días van de 1 a 3650" (n >= 1 && n <= 3650) >> pure (DaysAfterSale n)
+  Day d -> do
+    needs "when" "Elegí una fecha a futuro" (d >= today)
+    On <$> orWrong "Elegí una fecha" (pure (endOf zone d))
+
+-- An end for its sale: none, or a day that has not passed and is not after the codes'.
+endOfSale :: String -> String -> Expiry -> String -> Tx Wrong (Maybe Time)
+endOfSale zone today expiry = \case
+  "" -> pure Nothing
+  d -> do
+    needs "sellUntil" "Elegí una fecha a futuro" (d >= today)
+    t <- orWrong "Elegí una fecha" (pure (endOf zone d))
+    needs "sellUntil" "No puede venderse después de que venzan sus códigos" (case expiry of { On e -> t <= e; _ -> True })
+    pure (Just t)
+
+wrongCode :: String -> Bool
+wrongCode c = S.length c < 4 || S.length c > 64 || S.any (\x -> x <= ' ' || x `S.elem` ",;\"") c
+
+createLot :: String -> Seat -> NewLot -> Tx Wrong Int
+createLot seed s n = do
+  now <- moment
+  let today = dayAt s.zone now
+      place = placeOf n.stock
+  (p, offer, status) <- owned s n.product
+  needs "" "Ese producto venció" (status /= Ended)
+  asks <- selectOne (do { x <- from products; where_ (x.id .== val p); pure (col (isThere x.asks)) })
+  playing <- inPlay now p
+  expiry <- whenOf s.zone today n.when
+  until <- endOfSale s.zone today expiry n.sellUntil
+  needs "stock" "Un producto que pide datos se canjea siempre en el portal" (asks /= Just True || place == Here)
+  let selling = [b | b <- playing, statusAt now b == Selling]
+      forAll = [b | b <- selling, b.kind == ByAll]
+      lot = Lots {id = fresh, productId = val p, kind = tag ByUnits, place = tag place, units = val Nothing, budget = val Nothing, shared = val Nothing, made = val False, sold = val 0, spent = val zero
+        , expiryKind = val "never", expiryDays = val Nothing, expiresAt = val Nothing, sellUntil = val until, status = tag Selling, replaces = val Nothing, note = val "", coupons = val n.coupons, warned = val False, downloadedAt = val Nothing, createdAt = val now}
+      (kind', days, at) = expiryColumns expiry
+      dated = lot {expiryKind = val kind', expiryDays = val days, expiresAt = val at}
+  needs "stock" "Mientras tenga un código para todos a la venta, el producto no suma otros lotes" (null forAll)
+  needs "place" (if place == Here then "Este producto tiene códigos en juego que se canjean en tu sistema: usá otro producto" else "Este producto tiene códigos en juego que se canjean en el portal: usá otro producto") (all (\b -> b.place == place) playing)
+  l@(LotsId i) <- case n.stock of
+    Units k _ -> do
+      needs "units" "De 1 a 10.000 códigos por lote" (k >= 1 && k <= 10000)
+      let made = place == TheirSystem
+      l <- insertGet (dated {units = val (Just k), made = val made}) (\x -> col x.id)
+      when made (freeCodes s l expiry (codesFrom seed k))
+      pure l
+    Budget m -> do
+      needs "stock" "El monto total es sólo para gift cards" (kindOf offer == GiftCard)
+      needs "units" "El monto tiene que alcanzar para una al menos" (m >= least offer)
+      insertGet (dated {kind = tag ByBudget, budget = val (Just m)}) (\x -> col x.id)
+    Brought raw -> do
+      let mine = nubBy (\a b -> S.toLower a == S.toLower b) (filter (/= "") (map S.strip raw))
+      needs "codes" "De 1 a 10.000 códigos por lote" (mine /= [] && length mine <= 10000)
+      forM_ (find wrongCode mine) (\c -> refuse (Wrong {field = "codes", why = "«" ++ S.take 70 c ++ "» no sirve: de 4 a 64 caracteres, sin espacios"}))
+      taken <- select (do { c <- from codes; where_ (oneOf (lower c.value) (map S.toLower mine)); page 3 0; pure (col c.value) })
+      needs "codes" ("Ya están en uso: " ++ S.intercalate ", " taken) (null taken)
+      l <- insertGet (dated {kind = tag ByList, units = val (Just (length mine)), made = val True}) (\x -> col x.id)
+      freeCodes s l expiry mine
+      pure l
+    ForAll raw most -> do
+      let c = S.toUpper (S.strip raw)
+      needs "stock" "Un código para todos es sólo para descuentos" (kindOf offer == Discount)
+      needs "stock" "El producto tiene lotes de un código por persona a la venta: usá otro" (null selling)
+      needs "code" "De 4 a 32 letras sin tilde y números, sin espacios" (S.length c >= 4 && S.length c <= 32 && S.all (\x -> isAscii x && isAlphaNum x) c)
+      needs "when" "Un código para todos vence siempre, en una fecha" (case expiry of { On _ -> True; _ -> False })
+      needs "units" "El tope va de 1 a 1.000.000" (maybe True (\k -> k >= 1 && k <= 1000000) most)
+      clash <- select (do { x <- from lots; where_ (x.shared .== some (val c) .&& x.status ./= tag Annulled .&& orElse x.expiresAt (val now) .> val now); pure (col x.id) })
+      clash' <- selectOne (do { x <- from codes; where_ (lower x.value .== val (S.toLower c)); pure (col x.id) })
+      needs "code" "Este código no está disponible: probá con otro" (null clash && isNothing clash')
+      insertGet (dated {kind = tag ByAll, units = val most, shared = val (Just c)}) (\x -> col x.id)
+  Access.note s ("Cargó un lote de " ++ stockText n.stock)
+  pure i
+
+least :: Offer -> Money
+least = \case
+  Card (Fixed m) _ -> m
+  Card (Between m _) _ -> m
+  _ -> zero
+
+stockText :: Stock -> String
+stockText = \case
+  Units n _ -> show n ++ " códigos"
+  Budget m -> shown m ++ " en total"
+  Brought cs -> show (length cs) ++ " códigos propios"
+  ForAll c _ -> "un código para todos, " ++ S.toUpper c
+
+freeCodes :: Seat -> LotsId -> Expiry -> [String] -> Tx e ()
+freeCodes s l expiry values = insertAll
+  [ Codes {id = fresh, lotId = val l, merchantId = val s.merchant, value = val v, status = tag Free, amount = val Nothing, balance = val Nothing, expiresAt = val fixed, usedAt = val Nothing, saleId = val Nothing, asks = val Nothing
+    , person = val Nothing, wrong = val 0, lockedUntil = val Nothing, verifiedUntil = val Nothing, verifiedFor = val ""} | v <- values ]
+  where fixed = case expiry of { On t -> Just t; _ -> Nothing }
+
+-- The codes of a lot that makes them when they are sold, all at once: for a sheet.
+makeCodes :: String -> Seat -> Batch -> Tx e ()
+makeCodes seed s b = case (b.made, b.kind, left b) of
+  (False, ByUnits, Codes' n) -> do
+     freeCodes s b.id b.expiry (codesFrom seed n)
+     () <$ update lots (\l -> [l.made .= val True]) (\l -> l.id .== val b.id)
+  _ -> pure ()
+
+-- What a change of coupons asks the shop, in Shop.
+couponDates :: Queue Int
+couponDates = queue "coupon-dates"
+
+-- What it would do, in words, and it is done only when it is really asked for.
+changeLot :: Seat -> ChangeLot -> Tx Wrong [String]
+changeLot s ask = do
+  now <- moment
+  b <- orWrong "Ese lote no está" (selectOne (do { l <- from lots; p <- from products; where_ (l.id .== val (LotsId ask.lot) .&& l.productId .== p.id .&& p.merchantId .== val s.merchant); pure (readBatch l) }))
+  let today = dayAt s.zone now
+      state = statusAt now b
+      day t = dayAt s.zone t
+      LotsId n = b.id
+      mine l = l.id .== val b.id
+      really act = when ask.really $ do
+        () <- act
+        _ <- update lots (\l -> [l.note .= val ask.note]) mine
+        pure ()
+      unsold = case left b of
+        Codes' k -> show k ++ " códigos sin vender"
+        Money' m -> shown m ++ " sin vender"
+        NoLimit -> "lo que queda por vender"
+  needs "" "Ese lote ya no se cambia" (b.state == Selling)
+  case ask.change of
+    Extend when' until also -> do
+      let alsoSold = also || b.kind == ByAll
+      expiry <- case (b.expiry, when') of
+        (_, Forever) -> pure b.expiry
+        (Never, _) -> refuse (wrong "Sus códigos no vencen: no hay nada que extender")
+        (DaysAfterSale k, Days m) -> needs "when" ("Tienen que ser más de " ++ show k ++ " días") (m > k && m <= 3650) >> pure (DaysAfterSale m)
+        (On t, Day d) -> needs "when" ("Tiene que ser después del " ++ day t) (d > day t && d >= today) >> whenOf s.zone today (Day d)
+        _ -> refuse (Wrong {field = "when", why = "La forma de vencer no cambia: para eso, reemplazá lo que no se vendió"})
+      end <- if until == "" then pure b.sellUntil else do
+        needs "sellUntil" (maybe "Se vende sin fecha límite: no hay nada que extender" (\t -> "Tiene que ser después del " ++ day t) b.sellUntil) (maybe False (\t -> until > day t) b.sellUntil)
+        endOfSale s.zone today expiry until
+      needs "" "No cambia nada" (expiry /= b.expiry || end /= b.sellUntil)
+      let after = b {expiry, sellUntil = end}
+          reopened = state == Over && statusAt now after == Selling
+      sold <- unusedOf b
+      really $ do
+        _ <- update lots (\l -> expiryChanges expiry l ++ [l.sellUntil .= val end]) mine
+        when (expiry /= b.expiry) $ do
+          redate s b expiry alsoSold
+          when alsoSold (enqueue couponDates n)
+        Access.note s ("Extendió la vigencia del lote " ++ show n)
+      pure $ ["Vencen: " ++ expiryText s.zone b.expiry ++ " → " ++ expiryText s.zone expiry | expiry /= b.expiry]
+        ++ ["Se vende hasta: " ++ maybe "sin fecha" day b.sellUntil ++ " → " ++ maybe "sin fecha" day end | end /= b.sellUntil]
+        ++ [if alsoSold && expiry /= b.expiry then show sold ++ " vendidos sin usar toman la vigencia nueva" else show sold ++ " vendidos sin usar quedan como están"]
+        ++ ["Este lote se va a volver a vender: vuelven " ++ unsold | reopened]
+        ++ ["Extendé la fecha también en tu sistema: ahí es donde se validan" | b.place == TheirSystem]
+    SetExpiry when' -> do
+      needs "" "Sus códigos ya vencen: extendé la vigencia" (b.expiry == Never && state == Selling)
+      needs "when" "Elegí cómo vencen" (when' /= Forever)
+      expiry <- whenOf s.zone today when'
+      needs "when" "No puede ser antes de que termine su venta" (case (expiry, b.sellUntil) of { (On t, Just e) -> t >= e; _ -> True })
+      sold <- unusedOf b
+      really $ do
+        _ <- update lots (expiryChanges expiry) mine
+        redate s b expiry False
+        Access.note s ("Le puso vencimiento al lote " ++ show n)
+      pure [capital unsold ++ " van a vencer: " ++ expiryText s.zone expiry, show sold ++ " vendidos sin usar quedan sin vencimiento"]
+    Shorten d -> do
+      needs "" "Ese lote ya no se vende" (state == Selling)
+      needs "sellUntil" "Puede ser hoy o cualquier día a futuro" (d >= today)
+      needs "sellUntil" "Tiene que ser antes de la fecha que ya tiene: para darle más tiempo, extendelo" (maybe True (\t -> d < day t) b.sellUntil)
+      end <- endOfSale s.zone today b.expiry d
+      sold <- unusedOf b
+      really $ do
+        _ <- update lots (\l -> [l.sellUntil .= val end]) mine
+        Access.note s ("Acortó la venta del lote " ++ show n)
+      pure ["Se vende hasta: " ++ maybe "sin fecha" day b.sellUntil ++ " → " ++ d, "Dejan de venderse ese día " ++ unsold, "Los " ++ show sold ++ " vendidos sin usar siguen valiendo: " ++ expiryText s.zone b.expiry]
+    Replace when' until -> do
+      needs "" "Un código para todos no se reemplaza: acortá su venta, o cargá otro" (b.kind /= ByAll)
+      needs "" "No queda nada para pasar a otro lote" (state == Selling)
+      needs "" "Todavía no vendió nada: anulalo y cargá uno nuevo" (b.sold > 0 || isJust b.replaces)
+      expiry <- whenOf s.zone today when'
+      end <- endOfSale s.zone today expiry until
+      really $ do
+        let (k, days, at) = expiryColumns expiry
+            rest = case left b of { Codes' m -> Just m; _ -> Nothing }
+            money = case left b of { Money' m -> Just m; _ -> Nothing }
+        new <- insertGet (Lots {id = fresh, productId = val b.product, kind = tag b.kind, place = tag b.place, units = val rest, budget = val money, shared = val Nothing, made = val b.made, sold = val 0, spent = val zero
+          , expiryKind = val k, expiryDays = val days, expiresAt = val at, sellUntil = val end, status = tag Selling, replaces = val (Just b.id), note = val "", coupons = val b.coupons, warned = val False, downloadedAt = val b.downloaded, createdAt = val now}) (\l -> col l.id)
+        _ <- update codes (\c -> [c.lotId .= val new, c.expiresAt .= val (case expiry of { On t -> Just t; _ -> Nothing })]) (\c -> c.lotId .== val b.id .&& c.status .== tag Free)
+        _ <- update lots (\l -> [l.status .= tag Replaced, l.units .= val (b.sold <$ b.units), l.budget .= val (b.spent <$ b.budget)]) mine
+        Access.note s ("Reemplazó lo no vendido del lote " ++ show n)
+      pure $ ["Pasan a un lote nuevo " ++ unsold ++ ". Vencen: " ++ expiryText s.zone expiry, show b.sold ++ " vendidos se quedan en éste, como se vendieron"]
+        ++ ["Actualizá antes la vigencia en tu sistema: los códigos son los mismos" | b.place == TheirSystem]
+    Annul -> do
+      needs "" "Ya vendió: lo vendido es de tus clientes. Podés reemplazar lo que no se vendió" (b.sold == 0)
+      needs "" "Tiene los códigos de un lote anterior: reemplazalo otra vez" (isNothing b.replaces)
+      really $ do
+        _ <- delete codes (\c -> c.lotId .== val b.id)
+        _ <- update lots (\l -> [l.status .= tag Annulled]) mine
+        Access.note s ("Anuló el lote " ++ show n)
+      pure $ ["Salen de la venta " ++ unsold, "Sus códigos se borran"] ++ ["Alguien descargó la planilla el " ++ day t ++ ": sacalos de tu sistema" | Just t <- [b.downloaded]]
+
+-- Those sold and not used yet, or sold in all for a code that everyone has.
+unusedOf :: Batch -> Tx e Int
+unusedOf b
+  | b.kind == ByAll = pure b.sold
+  | otherwise = fromMaybe 0 <$> selectOne (do { c <- from codes; where_ (c.lotId .== val b.id .&& c.status .== tag Sold); pure (col countAll) })
+
+-- New dates for the codes there are. Those of days are counted from each sale.
+redate :: Seat -> Batch -> Expiry -> Bool -> Tx e ()
+redate s b expiry alsoSold = case expiry of
+  DaysAfterSale n -> when alsoSold (() <$ sql
+    [ T "update codes c set expires_at = ((date_trunc('day', s.at at time zone ", P (put s.zone), T "::text) + make_interval(days => ", P (put (n + 1)), T "::int)) at time zone ", P (put s.zone)
+    , T "::text) - interval '1 second' from sales s where s.id = c.sale_id and c.status = 'Sold' and c.lot_id = ", P (put b.id) ])
+  _ -> () <$ update codes (\c -> [c.expiresAt .= val fixed]) (\c -> c.lotId .== val b.id .&& oneOf c.status (show Free : [show Sold | alsoSold]))
+  where fixed = case expiry of { On t -> Just t; _ -> Nothing }
+
+-- Products ------------------------------------------------------------------
+
+productsOf :: Seat -> Maybe Int -> Tx e [Product]
+productsOf s one = do
+  now <- moment
+  found <- select $ do
+    p <- from products
+    where_ (p.merchantId .== val s.merchant)
+    whenJust_ one (\n -> p.id .== val (ProductsId n))
+    descending p.id
+    pure ((,,,,,,,,) <$> col p.id <*> col p.name <*> col p.description <*> readOffer p <*> col p.currency <*> col p.everywhere <*> tagged p.status <*> maybeKept p.asks <*> col p.shopProduct)
+  forM found $ \(p@(ProductsId i), name, description, offer, currency, everywhere, status, asks, shopProduct) -> do
+    countries' <- select (do { c <- from productCountries; where_ (c.productId .== val p); ascending c.country; pure (col c.country) })
+    at <- select (do { b <- from productBranches; where_ (b.productId .== val p); ascending b.branchId; pure (col b.branchId) })
+    ls <- batches p
+    used <- selectOne (do { c <- from codes; l <- from lots; where_ (c.lotId .== l.id .&& l.productId .== val p .&& c.status .== tag Used); pure (col countAll) })
+    publication <- selectOne (do { x <- from publicationProducts; b <- from publications; where_ (x.productId .== val p .&& x.publicationId .== b.id); pure ((\(PublicationsId k) n -> Named' {id = k, name = n}) <$> col b.id <*> col b.name) })
+    let open = [left b | b <- ls, statusAt now b == Selling]
+        money = [m | Money' m <- open]
+    pure (Product {id = i, name, description, offer, currency, everywhere, countries = countries', branches = [b | BranchesId b <- at], status, asks
+      , free = if NoLimit `elem` open then Nothing else Just (sum [n | Codes' n <- open]), budget = if null money then Nothing else Just (total money), sold = sum (map (.sold) ls), used = fromMaybe 0 used, publication, shopProduct})
+  where maybeKept e = refine (maybe (Just Nothing) (fmap Just . fromJson')) (col e)
+
+productPage :: Seat -> Int -> Tx e (Maybe ProductPage)
+productPage s n = productsOf s (Just n) >>= \case
+  [product] -> do
+     now <- moment
+     let p = ProductsId n
+     ls <- batches p
+     used <- select (do { c <- from codes; l <- from lots; where_ (c.lotId .== l.id .&& l.productId .== val p .&& c.status .== tag Used); groupBy_ l.id; pure ((,) <$> col l.id <*> col countAll) })
+     playing <- inPlay now p
+     let view b = Api.Lot {id = lotNumber b.id, kind = b.kind, place = b.place, shared = fromMaybe "" b.shared, expiry = expiryText s.zone b.expiry, expires = b.expiry, sellUntil = maybe "" (dayAt s.zone) b.sellUntil
+           , units = b.units, free = case left b of { Codes' k -> Just k; _ -> Nothing }, budget = case left b of { Money' m -> Just m; _ -> Nothing }, sold = b.sold, used = fromMaybe 0 (lookup b.id used), status = statusAt now b, note = b.note
+           , created = dayAt s.zone b.created, downloaded = maybeWhen s.zone b.downloaded, coupons = b.coupons, replaces = lotNumber <$> b.replaces, replacedBy = lotNumber <$> find' [x.id | x <- ls, x.replaces == Just b.id], made = b.made}
+         find' = \case { x : _ -> Just x; [] -> Nothing }
+     pure (Just (ProductPage {product, lots = map view (reverse ls), fixedPlace = find' (map (.place) playing), frozen = not (null ls)}))
+  _ -> pure Nothing
+
+lotNumber :: LotsId -> Int
+lotNumber (LotsId n) = n
+
+saveProduct :: Seat -> Product -> Tx Wrong Int
+saveProduct s p = do
+  needs "name" "Falta el nombre" (S.strip p.name /= "")
+  needs "name" "Que diga qué ofrecés, no el nombre de tu comercio" (S.toLower (S.strip p.name) /= S.toLower s.store)
+  forM_ (wrongOffer p.offer) (\why -> refuse (Wrong {field = "offer", why}))
+  needs "currency" "Elegí la moneda" (p.currency `elem` currencies)
+  needs "countries" "Elegí en qué países se usa, o que es internacional" (p.everywhere || p.countries /= [] && all (isJust . country) p.countries)
+  places <- select (do { b <- from branches; where_ (b.merchantId .== val s.merchant .&& isNull b.deletedAt); pure ((,,) <$> col b.id <*> col b.name <*> col b.country) })
+  forM_ p.branches $ \n -> case [(name, land) | (b, name, land) <- places, b == BranchesId n] of
+    (name, land) : _ -> needs "branches" (name ++ " está en " ++ maybe land (.name) (country land) ++ ", donde no se usa") (p.everywhere || land `elem` p.countries)
+    [] -> refuse (Wrong {field = "branches", why = "Esa sucursal no está"})
+  now <- moment
+  kinds <- sells s.merchant
+  forM_ p.asks $ \a -> do
+    on <- selectOne (do { m <- from merchants; where_ (m.id .== val s.merchant); pure (col m.asksOn) })
+    needs "asks" "Tu comercio no tiene habilitado pedir datos: escribinos" (on == Just True)
+    needs "asks" "Elegí qué documento acepta" (a.documents /= [] && all (`elem` ["CI", "DNI", "PASSPORT"]) a.documents && isJust (country a.country))
+  let row = writeOffer p.offer (Products {id = fresh, merchantId = val s.merchant, name = val (S.strip p.name), description = val (S.strip p.description), kind = val "", currency = val p.currency, value = val Nothing, valueMax = val Nothing
+        , percent = val Nothing, gift = val Nothing, condition = val "", uses = val Nothing, everywhere = val p.everywhere, status = tag Draft, asks = val (toJson <$> p.asks), shopProduct = val p.shopProduct, shopPrice = val Nothing, createdAt = val now})
+  if p.id == 0 then do
+     needs "offer" ("Activá antes " ++ kindName (kindOf p.offer) ++ " en tu perfil") (kindOf p.offer `elem` kinds)
+     new@(ProductsId n) <- insertGet row (\x -> col x.id)
+     links new
+     Access.note s ("Creó el producto " ++ p.name)
+     pure n
+    else do
+      (this, was, status) <- owned s p.id
+      ls <- batches this
+      playing <- inPlay now this
+      old <- productsOf s (Just p.id) >>= \case { x : _ -> pure x; [] -> refuse (wrong "Ese producto no está") }
+      needs "" "Un producto vencido no se cambia" (status /= Ended)
+      needs "currency" "La moneda queda fija desde el primer lote" (p.currency == old.currency || null ls)
+      needs "currency" "Sacalo antes de su publicación" (p.currency == old.currency || isNothing old.publication)
+      needs "offer" "El tipo de valor no cambia mientras tenga códigos en juego" (shape p.offer == shape was || null playing && kindOf p.offer == kindOf was)
+      when (status /= Draft) $ do
+        needs "name" "Con el producto activo, el nombre lo cambiamos nosotros: escribinos" (S.strip p.name == old.name)
+        needs "offer" "Con el producto activo, el valor no cambia" (worthOf p.offer == worthOf was)
+      needs "offer" "Sus códigos ya están en tu sistema con el valor de antes" (all (\b -> b.place == Here) ls || amounts p.offer == amounts was)
+      case (was, p.offer) of
+        (Card _ Many, Card _ Once) -> needs "offer" "Ya vendió: pasar a una sola vez le quitaría saldo a quien la compró" (old.sold == 0)
+        _ -> pure ()
+      needs "asks" "Tiene códigos que se canjean en tu sistema: ahí nadie verifica a la persona" (isNothing p.asks || all (\b -> b.place == Here) playing)
+      others <- select (do { a <- from publicationProducts; b <- from publicationProducts; x <- from products; where_ (a.productId .== val this .&& b.publicationId .== a.publicationId .&& b.productId ./= val this .&& x.id .== b.productId); pure (col x.asks) })
+      needs "asks" "Los productos de una publicación piden todos lo mismo" (all (== (toJson <$> p.asks)) others || p.asks == old.asks)
+      _ <- update products (\x -> offerChanges p.offer x ++ [x.name .= val (S.strip p.name), x.description .= val (S.strip p.description), x.currency .= val p.currency, x.everywhere .= val p.everywhere, x.asks .= val (toJson <$> p.asks), x.shopProduct .= val p.shopProduct]) (\x -> x.id .== val this)
+      _ <- delete productCountries (\x -> x.productId .== val this)
+      _ <- delete productBranches (\x -> x.productId .== val this)
+      links this
+      Access.note s ("Cambió el producto " ++ p.name)
+      pure p.id
+  where
+    links to' = do
+      insertAll [ProductCountries {productId = val to', country = val c} | not p.everywhere, c <- p.countries]
+      insertAll [ProductBranches {productId = val to', branchId = val (BranchesId b)} | b <- p.branches]
+
+-- What of an offer makes it another one, what it is worth without how it is
+-- used, and what a system of others was given.
+shape :: Offer -> Int
+shape = \case
+  Card (Fixed _) _ -> 0
+  Card (Between _ _) _ -> 1
+  Good _ -> 2
+  Percent _ _ -> 3
+  Off _ _ -> 4
+  Gift _ _ -> 5
+
+worthOf :: Offer -> Offer
+worthOf = \case
+  Card w _ -> Card w Many
+  o -> o
+
+amounts :: Offer -> Offer
+amounts o = case worthOf o of
+  Percent n _ -> Percent n ""
+  Off m _ -> Off m ""
+  Gift _ _ -> Gift "" ""
+  w -> w
+
+setProduct :: Seat -> (Int, ProductStatus) -> Tx Wrong ()
+setProduct s (n, to') = do
+  (p, _, was) <- owned s n
+  case (was, to') of
+    (Draft, Active) -> pure ()
+    (Active, Paused) -> pure ()
+    (Paused, Active) -> pure ()
+    (Active, Ended) -> pure ()
+    (Paused, Ended) -> pure ()
+    _ -> refuse (wrong "Ese producto no puede pasar a ese estado")
+  if to' == Ended then endProductOf p else () <$ update products (\x -> [x.status .= tag to']) (\x -> x.id .== val p)
+  Access.note s (case to' of { Active -> "Activó un producto"; Paused -> "Pausó un producto"; _ -> "Venció un producto" })
+  where endProductOf p = () <$ update products (\x -> [x.status .= tag Ended]) (\x -> x.id .== val p)
+
+deleteProduct :: Seat -> Int -> Tx Wrong ()
+deleteProduct s n = do
+  (p, _, was) <- owned s n
+  needs "" "Sólo se elimina un borrador: a uno activo lo podés pausar o vencer" (was == Draft)
+  mine <- select (do { l <- from lots; where_ (l.productId .== val p); pure ((,) <$> col l.id <*> col l.sold) })
+  needs "" "Ya vendió" (all (\(_, sold) -> sold == 0) mine)
+  forM_ (reverse mine) $ \(l, _) -> do
+    _ <- delete codes (\c -> c.lotId .== val l)
+    delete lots (\x -> x.id .== val l)
+  _ <- delete publicationProducts (\x -> x.productId .== val p)
+  _ <- delete productCountries (\x -> x.productId .== val p)
+  _ <- delete productBranches (\x -> x.productId .== val p)
+  _ <- delete products (\x -> x.id .== val p)
+  Access.note s "Eliminó un borrador"
+
+setCoupons :: Seat -> (Int, String) -> Tx Wrong ()
+setCoupons s (n, how) = do
+  needs "" "Según tu tienda, sí o no" (how `elem` ["", "yes", "no"])
+  there <- selectOne (do { l <- from lots; p <- from products; where_ (l.id .== val (LotsId n) .&& p.id .== l.productId .&& p.merchantId .== val s.merchant .&& l.place .== tag TheirSystem); pure (col l.id) })
+  needs "" "Sólo los lotes que se canjean en tu sistema crean cupones" (isJust there)
+  () <$ update lots (\l -> [l.coupons .= val how]) (\l -> l.id .== val (LotsId n))
+
+fromJson' :: FromJson a => Json -> Maybe a
+fromJson' = either (const Nothing) Just . fromJson

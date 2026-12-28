@@ -1,6 +1,6 @@
 # The data layer
 
-Not decided until it says so here. What was tried is in [`spike`](../spike).
+Not decided until it says so here. What was tried first is in the history (`spike`, commit 28d187d); what came of it is in `Lif`.
 
 ## The migrations say what the tables are
 

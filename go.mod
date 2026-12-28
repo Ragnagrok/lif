@@ -1,4 +1,4 @@
-module example.com/lifspike
+module github.com/Ragnagrok/lif
 
 go 1.27.0
 

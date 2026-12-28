@@ -1,0 +1,78 @@
+-- Who asks, and what every part of the server uses.
+module Access where
+
+import Api
+import Control.Monad
+import qualified Data.String as S
+import Data.Time (Time)
+import Domain
+import Lif.Clock
+import Lif.Mail
+import Lif.Sql
+import Schema
+
+-- Someone in a merchant: what they do there is with this.
+data Seat = Seat
+  { user :: UsersId, name :: String, email :: String, member :: MembersId, role :: Role, merchant :: MerchantsId, store, country, currency, zone :: String
+  , mine :: [BranchesId], status :: MerchantStatus, medium :: String }
+
+data Who = Who {user :: UsersId, name, email, lang :: String, staff, confirmed :: Bool, seat :: Maybe Seat}
+
+-- What the program is told when it starts.
+data Settings = Settings {secret, address, brand :: String}
+
+when_ :: String -> Time -> String
+when_ zone = formatIn zone "2006-01-02 15:04"
+
+maybeWhen :: String -> Maybe Time -> String
+maybeWhen zone = maybe "" (when_ zone)
+
+noteAs :: MerchantsId -> String -> String -> Tx e ()
+noteAs merchant who what = do
+  now <- moment
+  insert (History {id = fresh, merchantId = val merchant, who = val who, what = val what, at = val now})
+
+note :: Seat -> String -> Tx e ()
+note s = noteAs s.merchant s.name
+
+orWrong :: String -> Tx Wrong (Maybe a) -> Tx Wrong a
+orWrong why t = t >>= maybe (refuse (wrong why)) pure
+
+needs :: String -> String -> Bool -> Tx Wrong ()
+needs field why ok = unless ok (refuse (Wrong {field, why}))
+
+-- To everyone of a merchant whose role is one of these.
+tell :: MerchantsId -> [Role] -> String -> String -> Tx e ()
+tell merchant roles subject body = do
+  who <- select $ do
+    m <- from members
+    u <- from users
+    where_ (m.userId .== u.id .&& m.merchantId .== val merchant .&& isNull m.invitation .&& oneOf m.role (map show roles))
+    pure (col u.email)
+  forM_ who (\address -> mail (Mail {to = address, subject, body}))
+
+saveFile :: Upload -> Tx Wrong FilesId
+saveFile u = do
+  needs "file" "El archivo es demasiado grande: hasta 8 MB" (S.length u.content <= 11200000)
+  insertGet (Files {id = fresh, name = val u.name, type_ = val u.type_, content = val u.content}) (\f -> col f.id)
+
+image :: Upload -> Bool
+image u = u.type_ `elem` ["image/png", "image/jpeg", "image/webp"]
+
+branchNames :: MerchantsId -> Tx e [Named']
+branchNames merchant = select $ do
+  b <- from branches
+  where_ (b.merchantId .== val merchant .&& isNull b.deletedAt)
+  ascending b.id
+  pure ((\(BranchesId n) name -> Named' {id = n, name}) <$> col b.id <*> col b.name)
+
+sells :: MerchantsId -> Tx e [Kind]
+sells merchant = select (do { k <- from merchantKinds; where_ (k.merchantId .== val merchant); ascending k.kind; pure (tagged k.kind) })
+
+nextNumber :: Table t => MerchantsId -> Named t -> (t Expr -> Expr MerchantsId) -> (t Expr -> Expr Int) -> Tx e Int
+nextNumber merchant table owner n = do
+  most <- selectOne $ do
+    t <- from table
+    where_ (owner t .== val merchant)
+    pure (col (orElse (latest (n t)) (val 0)))
+  pure (fromMaybe 0 most + 1)

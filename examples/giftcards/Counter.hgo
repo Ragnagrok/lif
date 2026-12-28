@@ -1,0 +1,348 @@
+-- The counter: a code is tried, whoever has it is verified if it asks for
+-- that, and it is redeemed. The page and the API of others are this same one.
+module Counter
+  ( clean, tryCode, verify, confirm, tryMany, confirmOne, redemptionsWhere, Which (..), anyOf, asked, reportsOf, refusalText, refusalOf, formatted, forgetPeople
+  ) where
+
+import Access
+import Api
+import Catalog (fromJson', readOffer)
+import Control.Monad
+import Data.Json (Json)
+import qualified Data.Json as Json
+
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Data.Time (Time, addSeconds)
+import Domain
+import Lif.Clock
+import Lif.Money
+
+import Lif.Safe (unseal)
+import Lif.Sql
+import Schema
+
+-- As it is looked for: capitals do not matter, nor the spaces around it.
+clean :: String -> String
+clean = S.toLower . S.strip
+
+-- A code with all that decides whether it is redeemed.
+data Item = Item
+  { id :: CodesId, value :: String, merchant :: MerchantsId, store :: String, status :: CodeStatus, balance :: Maybe Money, amount :: Maybe Money, expires, used :: Maybe Time
+  , asks :: Maybe Asks, person :: Maybe String, wrong :: Int, locked, verified :: Maybe Time, verifiedFor :: String, product :: ProductsId, name :: String, offer :: Offer, currency :: String, place :: Place }
+
+item :: String -> Tx e (Maybe Item)
+item code = selectOne $ do
+  c <- from codes
+  l <- from lots
+  p <- from products
+  m <- from merchants
+  where_ (lower c.value .== val (clean code) .&& l.id .== c.lotId .&& p.id .== l.productId .&& m.id .== c.merchantId)
+  pure (Item <$> col c.id <*> col c.value <*> col c.merchantId <*> col m.name <*> tagged c.status <*> col c.balance <*> col c.amount <*> col c.expiresAt <*> col c.usedAt
+    <*> maybeAsks c.asks <*> col c.person <*> col c.wrong <*> col c.lockedUntil <*> col c.verifiedUntil <*> col c.verifiedFor <*> col p.id <*> col p.name <*> readOffer p <*> col p.currency <*> tagged l.place)
+  where maybeAsks e = refine (maybe (Just Nothing) (fmap Just . fromJson')) (col e)
+
+-- What it is, if it is this merchant's and somebody bought it.
+mine :: Seat -> String -> Tx Refusal Item
+mine s code = item code >>= \case
+  Nothing -> do
+    forAll <- selectOne (do { l <- from lots; p <- from products; where_ (p.id .== l.productId .&& p.merchantId .== val s.merchant .&& l.shared .== some (val (S.toUpper (S.strip code))) .&& l.status ./= tag Annulled); pure (col l.id) })
+    refuse (if isJust forAll then ForAll' else NotFound)
+  Just i
+    | i.merchant /= s.merchant -> do
+        also <- selectOne (do { m <- from members; where_ (m.userId .== val s.user .&& m.merchantId .== val i.merchant .&& isNull m.invitation); pure (col m.id) })
+        refuse (if isJust also then OtherOfYours i.store else OtherMerchant)
+    | i.status == Free -> refuse NotSold
+    | otherwise -> pure i
+
+-- Where it is redeemed: whoever has branches is always in one of theirs.
+placed :: Seat -> Maybe Int -> Tx Refusal ()
+placed s branch = do
+  unless (can s.role Redeem) (refuse NotAllowed)
+  case branch of
+    Nothing -> refuseWhen (s.mine /= []) BranchNeeded
+    Just n -> do
+      there <- selectOne (do { b <- from branches; where_ (b.id .== val (BranchesId n) .&& b.merchantId .== val s.merchant .&& isNull b.deletedAt .&& b.active); pure (col b.id) })
+      refuseWhen (isNothing there || (s.mine /= [] && BranchesId n `notElem` s.mine)) NotYourBranch
+
+inBranch :: Maybe Int -> Item -> Tx Refusal ()
+inBranch branch i = do
+  only' <- select (do { b <- from productBranches; where_ (b.productId .== val i.product); pure (col b.branchId) })
+  case branch of
+    _ | only' == [] -> pure ()
+    Nothing -> refuse BranchNeeded
+    Just n -> refuseWhen (BranchesId n `notElem` only') WrongBranch
+
+-- A code that can be redeemed here and now, but for who has it.
+good :: Seat -> String -> Maybe Int -> Tx Refusal Item
+good s code branch = do
+  placed s branch
+  i <- mine s code
+  now <- moment
+  refuseWhen (i.place == TheirSystem) NotHere
+  refuseWhen (i.status == Used) (AlreadyUsed (maybeWhen s.zone i.used))
+  forM_ i.expires (\t -> refuseWhen (t < now) (Expired (dayAt s.zone t)))
+  inBranch branch i
+  pure i
+
+tryCode :: Seat -> Try -> Tx Refusal Found
+tryCode s t = do
+  i <- good s t.code t.branch
+  now <- moment
+  pure (Found
+    { code = i.value, product = i.name, offer = offerText i.currency i.offer, expires = maybe "" (dayAt s.zone) i.expires, currency = i.currency, kind = kindOf i.offer, amount = i.amount, balance = i.balance
+    , use = case i.offer of { Card _ u -> Just u; _ -> Nothing }
+    , asks = (\a -> Asking {documents = a.documents, country = a.country, filled = isJust i.person, verified = verifiedBy s t.branch now i, left = most - i.wrong, locked = lockedAt s now i}) <$> i.asks })
+
+-- Tries at a document, before an hour with none.
+most :: Int
+most = 5
+
+lockedAt :: Seat -> Time -> Item -> String
+lockedAt s now i = case i.locked of
+  Just t | t > now -> formatIn s.zone "15:04" t
+  _ -> ""
+
+here :: Seat -> Maybe Int -> String
+here s branch = let UsersId u = s.user in show u ++ "/" ++ maybe "" show branch
+
+verifiedBy :: Seat -> Maybe Int -> Time -> Item -> Bool
+verifiedBy s branch now i = maybe False (> now) i.verified && i.verifiedFor == here s branch
+
+free' :: Time -> Item -> Tx Refusal ()
+free' now i = forM_ i.locked (\t -> refuseWhen (t > now) (Locked (minutesTo t)))
+  where minutesTo t = length (takeWhile (\k -> addSeconds (fromIntegral (60 * k)) now < t) [0 .. 60])
+
+-- A document that is not the one is an answer and no refusal: the try stays
+-- counted.
+verify :: String -> Seat -> Verify -> Tx Refusal Verified'
+verify secret s v = do
+  i <- good s v.code v.branch
+  now <- moment
+  refuseWhen (isNothing i.asks) NotAsked
+  free' now i
+  sealed <- maybe (refuse DataMissing) pure i.person
+  person <- case unseal secret sealed >>= Json.decode of
+    Right p -> pure (p :: Person)
+    Left why -> broken ("the data of who has a code: " ++ why)
+  let same = plain v.document /= "" && plain v.document == plain person.document
+      wrong = i.wrong + 1
+      set changes = () <$ update codes changes (\c -> c.id .== val i.id)
+      hour = addSeconds 3600 now
+      end = addSeconds 900 now
+  if same then do
+      set (\c -> [c.wrong .= val 0, c.verifiedUntil .= val (Just end), c.verifiedFor .= val (here s v.branch)])
+      pure (Verified' {match = True, fullName = person.fullName, until = formatIn s.zone "15:04" end, left = most, locked = ""})
+    else if wrong >= most then do
+      set (\c -> [c.wrong .= val 0, c.lockedUntil .= val (Just hour), c.verifiedUntil .= val Nothing])
+      pure (Verified' {match = False, fullName = "", until = "", left = 0, locked = formatIn s.zone "15:04" hour})
+    else do
+      set (\c -> [c.wrong .= val wrong, c.verifiedUntil .= val Nothing])
+      pure (Verified' {match = False, fullName = "", until = "", left = most - wrong, locked = ""})
+  where plain = S.toUpper . S.filter (\c -> S.elem c "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+
+-- Redeems. The same key again gives the redemption that it made.
+confirm :: Maybe Json -> Seat -> Confirm -> Tx Refusal Redemption
+confirm metadata s c = if c.key == "" then act else once Repeated (let UsersId u = s.user in "redeem/" ++ show u ++ "/" ++ c.key) (c, metadata) act
+  where
+    act = do
+      i <- good s c.code c.branch
+      now <- moment
+      when (isJust i.asks) $ do
+        free' now i
+        refuseWhen (isNothing i.person) DataMissing
+        refuseWhen (not (verifiedBy s c.branch now i)) NotVerified
+      taken <- case (i.offer, i.balance) of
+        (Card _ use, Just balance) -> do
+          let asks = fromMaybe balance c.amount
+          refuseWhen (asks <= zero || asks > balance) (TooMuch balance)
+          refuseWhen (use == Once && asks /= balance) NoParts
+          pure (Just asks)
+        (_, balance) -> do
+          refuseWhen (isJust c.amount && c.amount /= balance) NoParts
+          pure balance
+      let rest = minus <$> i.balance <*> taken
+          over = maybe True isZero rest
+      n <- nextNumber s.merchant redemptions (.merchantId) (.number)
+      _ <- update codes (\x -> [x.balance .= val rest, x.verifiedUntil .= val Nothing] ++ [y | over, y <- [x.status .= tag Used, x.usedAt .= val (Just now)]]) (\x -> x.id .== val i.id)
+      new <- insertGet (Redemptions
+        { id = fresh, merchantId = val s.merchant, number = val n, codeId = val i.id, branchId = val (BranchesId <$> c.branch), userId = val s.user, medium = val s.medium
+        , amount = val taken, remaining = val rest, metadata = val metadata, at = val now, payoutId = val Nothing }) (\r -> col r.id)
+      redemptionsWhere s anyOf {one = Just new} >>= \case
+        r : _ -> pure r
+        [] -> broken "a redemption that was just made is not there"
+
+-- What is looked for in the history.
+data Which = Which {one :: Maybe RedemptionsId, number :: Maybe Int, since, until, medium :: String, branch :: Maybe Int, size, skip :: Int}
+
+anyOf :: Which
+anyOf = Which {one = Nothing, number = Nothing, since = "", until = "", medium = "", branch = Nothing, size = 30, skip = 0}
+
+-- RDM-0042, 42, or a medium.
+asked :: Asked -> Which
+asked a = anyOf {since = a.since, until = a.until, branch = a.branch, skip = 30 * a.page, number = numbered, medium = if isJust numbered then "" else S.strip a.text}
+  where numbered = read (fromMaybe (S.strip a.text) (S.stripPrefix "RDM-" (S.toUpper (S.strip a.text))))
+
+redemptionsWhere :: Seat -> Which -> Tx e [Redemption]
+redemptionsWhere s w = select $ do
+  r <- from redemptions
+  c <- from codes
+  l <- from lots
+  p <- from products
+  u <- from users
+  b <- leftJoin branches (\b -> some b.id .== r.branchId)
+  where_ (r.merchantId .== val s.merchant .&& c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId .&& u.id .== r.userId)
+  -- who has branches sees what was redeemed in them
+  unless (null s.mine) (where_ (oneOf r.branchId (map Just s.mine)))
+  whenJust_ w.one (\n -> r.id .== val n)
+  whenJust_ w.number (\n -> r.number .== val n)
+  whenJust_ w.branch (\n -> r.branchId .== some (val (BranchesId n)))
+  whenJust_ (startOf s.zone w.since) (\t -> r.at .>= val t)
+  whenJust_ (endOf s.zone w.until) (\t -> r.at .<= val t)
+  when (w.medium /= "") (where_ (lower r.medium .== val (S.toLower w.medium)))
+  descending r.number
+  page w.size w.skip
+  pure ((\(RedemptionsId i) number code product offer branch who medium at currency amount remaining ->
+      Redemption {id = i, number, code, product, offer = offerText currency offer, branch = fromMaybe "" branch, who, medium, at = when_ s.zone at, currency, amount, remaining})
+    <$> col r.id <*> col r.number <*> col c.value <*> col p.name <*> readOffer p <*> joined b (\x -> col x.name) <*> col u.name <*> col r.medium <*> col r.at <*> col p.currency <*> col r.amount <*> col r.remaining)
+
+formatted :: Int -> String
+formatted n = "RDM-" ++ S.takeEnd (max 4 (S.length (show n))) ("0000" ++ show n)
+
+-- Many ----------------------------------------------------------------------
+
+line :: String -> Maybe Item -> BulkResult -> BulkLine
+line code i result = BulkLine {code, product = maybe "" (.name) i, offer = maybe "" (\x -> offerText x.currency x.offer) i, currency = maybe "" (.currency) i, amount = i >>= (.balance), result}
+
+-- What would be done with a code of many.
+judge :: Seat -> Maybe Int -> String -> Tx Refusal (Item, BulkResult)
+judge s branch code = do
+  i <- mine s code
+  if i.place == TheirSystem then do
+      refuseWhen (i.status == Used) AlreadyReported
+      pure (i, WillReport)
+    else do
+      _ <- good s code branch
+      refuseWhen (isJust i.asks) AskedElsewhere
+      pure (i, WillRedeem)
+
+-- In a list, another merchant's is one that is not there.
+inList :: Refusal -> Refusal
+inList = \case
+  OtherMerchant -> NotFound
+  OtherOfYours _ -> NotFound
+  r -> r
+
+tryMany :: Seat -> Bulk -> Tx Wrong [BulkLine]
+tryMany s b = do
+  needs "codes" "Pegá al menos un código" (b.codes /= [])
+  needs "codes" "Hasta 500 códigos por vez" (length b.codes <= 500)
+  attempt (placed s b.branch) >>= either (\r -> refuse (Wrong {field = "branch", why = refusalText r})) pure
+  forM (zip b.codes (marks [] (map clean b.codes))) $ \(code, again) ->
+    if again then pure (line code Nothing (CannotBe Repeated)) else attempt (judge s b.branch code) >>= \case
+      Left r -> do
+        i <- if inList r == NotFound then pure Nothing else item code
+        pure (line code i (CannotBe (inList r)))
+      Right (i, will) -> pure (line i.value (Just i) will)
+  where
+    marks _ [] = []
+    marks seen (c : cs) = (c `elem` seen) : marks (c : seen) cs
+
+-- One of the list, in a transaction of its own: what goes wrong with it is not
+-- the others'. The key is of the list, so to send it again does nothing twice.
+confirmOne :: Seat -> Bulk -> String -> Tx Refusal BulkLine
+confirmOne s b code = once Repeated (let UsersId u = s.user in "bulk/" ++ show u ++ "/" ++ b.key ++ "/" ++ clean code) (b.branch, clean code) $ do
+  placed s b.branch
+  (i, will) <- judge s b.branch code
+  if will == WillReport then do
+      now <- moment
+      report i.id s.merchant b.branch s.medium now
+      pure (line i.value (Just i) Reported)
+    else do
+      r <- confirm Nothing s (Confirm {code, branch = b.branch, amount = Nothing, key = ""})
+      pure (line i.value (Just i) (Redeemed r.number))
+
+-- It was used in another system: that is written, and no money moves.
+report :: CodesId -> MerchantsId -> Maybe Int -> String -> Time -> Tx e ()
+report code merchant branch origin now = do
+  _ <- update codes (\c -> [c.status .= tag Used, c.usedAt .= val (Just now)]) (\c -> c.id .== val code)
+  insert (Reports {id = fresh, merchantId = val merchant, codeId = val code, branchId = val (BranchesId <$> branch), origin = val origin, at = val now})
+
+reportsOf :: Seat -> Asked -> Tx e (Listed Report)
+reportsOf s a = do
+  count <- selectOne (do { (r, _, _) <- those; pure (col (countOf r.id)) })
+  rows <- select $ do
+    (r, c, p) <- those
+    b <- leftJoin branches (\b -> some b.id .== r.branchId)
+    descending r.id
+    page 30 (30 * a.page)
+    pure ((\code product branch origin at -> Report {code, product, branch = fromMaybe "" branch, origin, at = when_ s.zone at}) <$> col c.value <*> col p.name <*> joined b (\x -> col x.name) <*> col r.origin <*> col r.at)
+  pure (Listed {rows, count = fromMaybe 0 count})
+  where
+    those = do
+      r <- from reports
+      c <- from codes
+      l <- from lots
+      p <- from products
+      where_ (r.merchantId .== val s.merchant .&& c.id .== r.codeId .&& l.id .== c.lotId .&& p.id .== l.productId)
+      whenJust_ (startOf s.zone a.since) (\t -> r.at .>= val t)
+      whenJust_ (endOf s.zone a.until) (\t -> r.at .<= val t)
+      pure (r, c, p)
+
+-- The data of people goes thirty days after their code is used or expires.
+forgetPeople :: Tx e Int
+forgetPeople = do
+  now <- moment
+  let month = val (Just (addSeconds (-30 * 86400) now))
+  update codes (\c -> [c.person .= val Nothing]) (\c -> isThere c.person .&& (c.usedAt .< month .|| c.expiresAt .< month))
+
+-- In words, and as the API says it --------------------------------------------
+
+refusalText :: Refusal -> String
+refusalText = \case
+  NotFound -> "No encontramos ese código. Revisá que esté bien escrito."
+  OtherMerchant -> "Este código es de otro comercio y no se puede canjear acá."
+  OtherOfYours store -> "Este código es de " ++ store ++ ", otro comercio en el que tenés acceso. Cambiá de comercio para canjearlo."
+  AlreadyUsed _ -> "Este código ya se canjeó."
+  AlreadyReported -> "Este código ya se informó como usado."
+  Expired _ -> "Este código está vencido."
+  NotSold -> "Este código todavía no se vendió, así que no se puede canjear."
+  NotHere -> "Este código se canjea en tu sistema (tu caja o tu tienda online). Canjealo ahí."
+  ForAll' -> "Es un código para todos: no se canjea acá. Se usa en tu caja o tu tienda online."
+  WrongBranch -> "Este producto no se canjea en la sucursal elegida."
+  BranchNeeded -> "Elegí en qué sucursal estás para poder canjear."
+  NotYourBranch -> "No podés canjear en esta sucursal. Hablá con un encargado."
+  TooMuch _ -> "El monto supera el saldo que le queda a la gift card. Validá el código de nuevo para ver el saldo actual."
+  NoParts -> "Se usa de una sola vez: no se puede canjear una parte."
+  DataMissing -> "Faltan los datos de quien usa el código. La persona tiene que completarlos donde lo recibió. Hasta entonces no se puede canjear."
+  NotVerified -> "La verificación del documento venció o ya se usó en otro canje. Verificá el documento de nuevo."
+  NotAsked -> "Este código no pide documento: canjealo sin verificar."
+  Locked n -> "El documento no coincidió varias veces seguidas. Podés volver a intentar en " ++ show n ++ " minutos."
+  NotAllowed -> "Tu rol no puede canjear. Hablá con el Administrador de tu comercio."
+  Repeated -> "Ese pedido ya se usó para otra cosa."
+  AskedElsewhere -> "Pide verificar el documento: canjealo de a uno."
+
+-- A status of HTTP and a code.
+refusalOf :: Refusal -> (Int, String)
+refusalOf = \case
+  NotFound -> (404, "CODE_NOT_FOUND")
+  OtherMerchant -> (403, "CODE_WRONG_MERCHANT")
+  OtherOfYours _ -> (403, "CODE_WRONG_MERCHANT")
+  AlreadyUsed _ -> (409, "CODE_ALREADY_REDEEMED")
+  AlreadyReported -> (409, "CODE_ALREADY_REDEEMED")
+  Expired _ -> (409, "CODE_EXPIRED")
+  NotSold -> (409, "CODE_NOT_ASSIGNED")
+  NotHere -> (409, "CODE_NOT_TRACKED")
+  ForAll' -> (409, "CODE_SHARED_NOT_REDEEMABLE")
+  WrongBranch -> (409, "BRANCH_NOT_ALLOWED")
+  BranchNeeded -> (422, "BRANCH_REQUIRED")
+  NotYourBranch -> (403, "OPERATOR_BRANCH_NOT_ALLOWED")
+  TooMuch _ -> (409, "AMOUNT_EXCEEDS_BALANCE")
+  NoParts -> (409, "PARTIAL_REDEMPTION_NOT_ALLOWED")
+  DataMissing -> (409, "BENEFICIARY_DATA_MISSING")
+  NotVerified -> (409, "BENEFICIARY_NOT_VERIFIED")
+  NotAsked -> (422, "BENEFICIARY_NOT_REQUIRED")
+  Locked _ -> (429, "BENEFICIARY_VERIFICATION_LOCKED")
+  NotAllowed -> (403, "FORBIDDEN")
+  Repeated -> (422, "VALIDATION_FAILED")
+  AskedElsewhere -> (409, "BENEFICIARY_NOT_VERIFIED")

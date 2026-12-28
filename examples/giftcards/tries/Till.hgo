@@ -1,0 +1,142 @@
+-- The counter against a real database: hago run -i . tries/Till.hgo
+module Main where
+
+import Access
+import Account
+import Api
+import Catalog
+import Control.Concurrent.Async (mapConcurrently)
+import Control.Monad
+import Counter
+import Data.Json (encode, toJson)
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Lif.Migration (migrate)
+import Lif.Money
+import Lif.Safe
+import Lif.Sql
+import Migrations
+import Sales
+import Schema
+import System.Environment (lookupEnv)
+import System.Exit (exitFailure)
+
+data Check = Check String Bool
+
+must :: Show e => String -> Either e a -> IO a
+must what = either (\e -> error (what ++ ": " ++ show e)) pure
+
+main :: IO ()
+main = do
+  url <- fromMaybe "" <$> lookupEnv "DATABASE_URL"
+  db <- connect url
+  mark <- token digits 8
+  let set = Settings {secret = "a secret for a trial, of 32 or so", address = "http://localhost", brand = "Regalos"}
+      form = SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Panadería " ++ mark, country = "UY", zone = "", vat = Nothing, name = "Ana", email = mark ++ "@example.com", phone = "099123456", password = "secreto123", invite = "", heard = "", terms = True}
+  hash <- hashPassword form.password
+  invited <- token letterDigits 8
+  user <- transaction db (signUp set hash "123456" invited form) >>= must "sign up"
+  twice <- transaction db (signUp set hash "123456" "OTHER" form)
+  who <- always db (whoIs "Portal" user Nothing)
+  s <- case who >>= (.seat) of { Just x -> pure x; Nothing -> error "no seat" }
+  _ <- always db (update merchants (\m -> [m.status .= tag Approved, m.asksOn .= val True]) (\m -> m.id .== val s.merchant))
+  b1 <- transaction db (saveBranch s (Branch {id = 0, name = "Centro", address = "18 de Julio 1", city = "", country = "UY", spot = "", phone = "", notes = "", active = True})) >>= must "branch"
+  b2 <- transaction db (saveBranch s (Branch {id = 0, name = "Pocitos", address = "Rambla 2", city = "", country = "UY", spot = "", phone = "", notes = "", active = True})) >>= must "branch"
+  let product name offer = Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""}
+      publish kind ids = always db $ do
+        now <- moment
+        pub <- insertGet (Publications {id = fresh, merchantId = val s.merchant, name = val "Todo", short = val "", long = val "", kind = tag kind, currency = val "UYU", status = tag PubActive, note = val "", terms = val (toJson ()), termsOk = val True, seenAt = val (Just now), hidden = val Nothing, pausedAt = val Nothing, createdAt = val now}) (\x -> col x.id)
+        insertAll [PublicationProducts {publicationId = val pub, productId = val (ProductsId i), position = val n} | (i, n) <- zip ids [1 ..]]
+      create p stock when_' = do
+        i <- transaction db (saveProduct s p) >>= must "product"
+        seed <- token letterDigits 30
+        l <- transaction db (createLot seed s (NewLot {product = i, stock, when = when_', sellUntil = "", coupons = ""})) >>= must "lot"
+        transaction db (setProduct s (i, Active)) >>= must "activate"
+        pure (i, l)
+      purchase i amount person ref = do
+        code <- token letterDigits 12
+        sealed <- forM person (seal set.secret . encode)
+        transaction db (buy code sealed "comprador" (Buy {product = i, amount, reference = mark ++ ref, person}))
+      pay code branch amount key = transaction db (confirm Nothing s (Confirm {code, branch, amount, key}))
+  (card, cardLot) <- create (product "Gift card" (Card (Fixed (units 100)) Many)) (Units 5 Here) Forever
+  (open', _) <- create (product "A elección" (Card (Between (units 50) (units 500)) Once)) (Budget (units 600)) (Days 30)
+  (spa, _) <- create ((product "Masaje" (Good (units 900))) {branches = [b1], asks = Just (Asks {documents = ["CI"], country = "UY", fullName = True})}) (Units 20 Here) (Days 10)
+  (theirs, _) <- create (product "Corte" (Good (units 300))) (Brought ["Corte-" ++ mark ++ "-1", "corte-" ++ mark ++ "-2"]) Forever
+  publish GiftCard [card, open']
+  publish Voucher [spa, theirs]
+
+  -- a card for 100, two hundred tills at once with 1 each
+  c1 <- purchase card Nothing Nothing "a" >>= must "buy"
+  again <- purchase card Nothing Nothing "a" >>= must "buy again"
+  paid' <- mapConcurrently (\n -> pay (S.toLower c1.code) (Just b1) (Just (units 1)) ("k" ++ show n)) [1 .. 200 :: Int]
+  same <- mapConcurrently (\_ -> pay c1.code (Just b1) (Just (units 1)) "k1") [1 .. 10 :: Int]
+  -- five to sell, and thirty who want one
+  buyers <- mapConcurrently (\n -> purchase card Nothing Nothing ("b" ++ show n)) [1 .. 30 :: Int]
+  -- 600 in all, and people who want 250
+  budget <- mapConcurrently (\n -> purchase open' (Just (units 250)) Nothing ("c" ++ show n)) [1 .. 8 :: Int]
+  low <- purchase open' (Just (units 10)) Nothing "d"
+  let once' = case [x | Right x <- budget] of { x : _ -> x.code; [] -> "" }
+  part <- pay once' Nothing (Just (units 100)) "p1"
+  whole <- pay once' Nothing Nothing "p2"
+
+  -- who has the code is verified
+  v <- purchase spa Nothing (Just (Person {document = "1.234.567-8", fullName = "Eva Paz"})) "e" >>= must "buy"
+  let check doc branch = transaction db (verify set.secret s (Verify {code = v.code, branch, document = doc}))
+  wrongPlace <- transaction db (tryCode s (Try {code = v.code, branch = Just b2}))
+  noPlace <- transaction db (tryCode s (Try {code = v.code, branch = Nothing}))
+  unverified <- pay v.code (Just b1) Nothing "v0"
+  miss <- check "111" (Just b1)
+  hit <- check "12345678" (Just b1)
+  used <- pay v.code (Just b1) Nothing "v1"
+  v2 <- purchase spa Nothing (Just (Person {document = "9", fullName = "Leo"})) "f" >>= must "buy"
+  misses <- forM [1 .. 6 :: Int] (\_ -> transaction db (verify set.secret s (Verify {code = v2.code, branch = Just b1, document = "0"})))
+  gifted <- purchase spa Nothing Nothing "g" >>= must "buy"
+  empty' <- pay gifted.code (Just b1) Nothing "v2"
+
+  -- one that is redeemed in their system, and a list with all of them
+  t1 <- purchase theirs Nothing Nothing "h" >>= must "buy"
+  notHere <- pay t1.code Nothing Nothing "t1"
+  d1 <- purchase open' (Just (units 60)) Nothing "i"
+  let rest = [x.code | Right x <- buyers]
+      bulk = Bulk {codes = rest ++ [t1.code, "no-hay", gifted.code, "corte-" ++ mark ++ "-2"] ++ take 1 rest, branch = Just b1, key = "bulk"}
+  seen <- transaction db (tryMany s bulk) >>= must "try many"
+  done <- forM bulk.codes (\c -> transaction db (confirmOne s bulk c))
+  doneAgain <- forM bulk.codes (\c -> transaction db (confirmOne s bulk c))
+  hist <- always db (redemptionsWhere s anyOf {size = 500})
+  page' <- always db (productPage s card)
+
+  let ok xs = length (filter isRight xs)
+      isRight = \case { Right _ -> True; Left _ -> False }
+      left' = \case { Left r -> Just r; Right _ -> Nothing }
+      numbers = map (.number) hist
+      ofCard = [m | r <- hist, r.code == c1.code, Just m <- [r.amount]]
+      checks =
+        [ Check "the same email signs up once" (left' twice /= Nothing)
+        , Check "the same purchase is one sale" (c1 == again)
+        , Check ("of 200 tills with 1 each, 100 pass: " ++ show (ok paid')) (ok paid' == 100)
+        , Check "and their redemptions add up to 100" (total ofCard == units 100)
+        , Check "a repeated request gets the same redemption" (case (same, paid') of { (Right a : _, _) -> all (\r -> fmap (.number) (either (const Nothing) Just r) == Just a.number) same; _ -> all (not . isRight) same })
+        , Check ("four codes were left for thirty: " ++ show (ok buyers)) (ok buyers == 4)
+        , Check ("600 is two of 250: " ++ show (ok budget)) (ok budget == 2)
+        , Check "less than the least is not sold" (not (isRight low))
+        , Check "a card of one use has no parts" (left' part == Just NoParts)
+        , Check "but is used whole" (isRight whole)
+        , Check "in another branch it is not" (left' wrongPlace == Just WrongBranch)
+        , Check "it asks for the branch" (left' noPlace == Just BranchNeeded)
+        , Check "with no document it is not" (left' unverified == Just NotVerified)
+        , Check "a miss leaves four" (fmap (.left) (either (const Nothing) Just miss) == Just 4)
+        , Check "the document is the one, however it is written" (fmap (.match) (either (const Nothing) Just hit) == Just True)
+        , Check "then it is redeemed" (isRight used)
+        , Check "five misses lock it" (map (fmap (.left) . either (const Nothing) Just) misses == [Just 4, Just 3, Just 2, Just 1, Just 0, Nothing])
+        , Check "a gift lacks the data" (left' empty' == Just DataMissing)
+        , Check "theirs is not redeemed here" (left' notHere == Just NotHere)
+        , Check "a card of 60 fits in what is left" (isRight d1)
+        , Check "the list says what would be done" (map (.result) seen == map (const WillRedeem) rest ++ [WillReport, CannotBe NotFound, CannotBe AskedElsewhere, CannotBe NotSold, CannotBe Repeated])
+        , Check "and does it" (ok done == length rest + 2)
+        , Check "once" (map (either (const Nothing) Just) done == map (either (const Nothing) Just) doneAgain)
+        , Check "the numbers have no gap" (numbers == reverse [1 .. length numbers])
+        , Check "the lot is sold out" (fmap (map (.status) . (.lots)) page' == Just [SoldOut])
+        ]
+  forM_ checks (\(Check what good') -> putStrLn ((if good' then "ok   " else "FAIL ") ++ what))
+  unless (and [g | Check _ g <- checks]) exitFailure

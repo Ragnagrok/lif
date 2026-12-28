@@ -1,0 +1,96 @@
+-- Work for later, written in the transaction that asks for it: it is there if
+-- that one ends well, and not if it does not. A worker that dies leaves its job
+-- to another.
+module Lif.Queue
+  ( Queue, queue, enqueue, enqueueAt
+  , Handler, doing, telling, work, drain
+  ) where
+
+import Control.Concurrent (threadDelay)
+import Control.Exception (try)
+import Control.Monad
+import Data.Json
+import qualified Data.String as S
+import Data.Time (Time, addSeconds, getCurrentTime)
+import Lif.Sql hiding ((.=))
+import System.Log (logError, logWarn)
+
+-- The name of a kind of work, and what it takes.
+newtype Queue a = Queue String
+
+queue :: String -> Queue a
+queue = Queue
+
+enqueue :: ToJson a => Queue a -> a -> Tx e ()
+enqueue (Queue q) x = () <$ sql [T "insert into lif_jobs (queue, payload) values (", P ("=" ++ q), T ", ", P ("=" ++ encode x), T ")"]
+
+enqueueAt :: ToJson a => Time -> Queue a -> a -> Tx e ()
+enqueueAt at (Queue q) x =
+  () <$ sql [T "insert into lif_jobs (queue, payload, run_at) values (", P ("=" ++ q), T ", ", P ("=" ++ encode x), T ", ", P (put at), T ")"]
+
+data Handler = Handler String (DB -> Int -> String -> IO (Either String ()))
+
+-- Work on the database alone. It is done and crossed out in one transaction,
+-- so it is done once.
+doing :: FromJson a => Queue a -> (a -> Tx String ()) -> Handler
+doing (Queue q) f = Handler q $ \db n payload -> case decode payload of
+  Left why -> pure (Left why)
+  Right x -> transaction db $ do
+    there <- crossOut n
+    when there (f x)
+
+-- Work outside, as a mail. It is done once at least: the number of the job,
+-- the same in each try, is for who can tell a second time from the first.
+telling :: FromJson a => Queue a -> (Int -> a -> IO (Either String ())) -> Handler
+telling (Queue q) f = Handler q $ \db n payload -> case decode payload of
+  Left why -> pure (Left why)
+  Right x -> f n x >>= \case
+    Left why -> pure (Left why)
+    Right () -> transaction db (() <$ crossOut n)
+
+crossOut :: Int -> Tx e Bool
+crossOut n = not . null <$> sql [T "delete from lif_jobs where id = ", P (put n), T " returning 1"]
+
+tries :: Int
+tries = 8
+
+-- Takes the next job, whose turn comes again in five minutes if nobody ends it.
+next :: DB -> [Handler] -> IO (Maybe (Int, String, String, Int))
+next db handlers = do
+  rows <- loosely db $ sql
+    ([T "update lif_jobs set tries = tries + 1, run_at = now() + interval '5 minutes' where id = (select id from lif_jobs where failed_at is null and run_at <= now() and queue in ("]
+      ++ commas [[P ("=" ++ q)] | Handler q _ <- handlers]
+      ++ [T ") order by run_at, id limit 1 for update skip locked) returning id, queue, payload, tries"]) :: IO (Either () [[String]])
+  pure $ case rows of
+    Right [[n, q, payload, t]] | Just n' <- get n, Just t' <- get t -> Just (n', S.drop 1 q, S.drop 1 payload, t')
+    _ -> Nothing
+
+-- One job. False when there is none to do now.
+step :: DB -> [Handler] -> IO Bool
+step db handlers = next db handlers >>= \case
+  Nothing -> pure False
+  Just (n, q, payload, t) -> do
+    result <- try (case [f | Handler q' f <- handlers, q' == q] of
+      f : _ -> f db n payload
+      [] -> pure (Left "nobody does it"))
+    case either Left id result of
+      Right () -> pure ()
+      Left why -> do
+        let about = ["queue" .= q, "job" .= n, "try" .= t, "why" .= why]
+        if t >= tries then logError "a job failed" about else logWarn "a job will be tried again" about
+        now <- getCurrentTime
+        _ <- loosely db (sql [T "update lif_jobs set why = ", P ("=" ++ why), T ", run_at = ", P (put (addSeconds (wait t) now)), T (", failed_at = " ++ (if t >= tries then "now()" else "null") ++ " where id = "), P (put n)]) :: IO (Either () [[String]])
+        pure ()
+    pure True
+  where wait t = fromIntegral (min 3600 (2 ^ t))
+
+-- Does jobs for ever.
+work :: DB -> [Handler] -> IO ()
+work db handlers = forever $ try (step db handlers) >>= \case
+  Right True -> pure ()
+  Right False -> threadDelay 300000
+  Left why -> logError "the worker" ["why" .= why] >> threadDelay 2000000
+
+-- Does those there are now, for a test.
+drain :: DB -> [Handler] -> IO ()
+drain db handlers = step db handlers >>= \more -> when more (drain db handlers)

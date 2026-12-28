@@ -28,14 +28,20 @@ column n t rest = tell [Column { name = n, is = t, null = False, more = rest }]
 identity :: Columns ()
 identity = column "id" "bigint" " generated always as identity primary key"
 
-string, integer, boolean, timestamp :: String -> Columns ()
+string, integer, boolean, timestamp, money, json :: String -> Columns ()
 string n = column n "text" ""
 integer n = column n "bigint" ""
 boolean n = column n "boolean" ""
 timestamp n = column n "timestamptz" ""
+money n = column n "numeric(20,4)" ""
+json n = column n "jsonb" ""
 
 foreignId :: String -> String -> Columns ()
 foreignId n table = column n "bigint" (" references " ++ table ++ " (id)")
+
+-- Those of a type with constructors of no fields, as tag writes them.
+oneOfThese :: (Bounded a, Enum a, Show a) => String -> [a] -> Columns ()
+oneOfThese n values = string n >> check (n ++ "_is") (n ++ " in (" ++ S.intercalate ", " ["'" ++ show v ++ "'" | v <- values] ++ ")")
 
 nullable :: Columns () -> Columns ()
 nullable columns = tell (map loose (execWriter columns))
@@ -67,7 +73,10 @@ renameColumn table old new = statement ("alter table " ++ table ++ " rename " ++
 dropColumn :: String -> String -> Steps ()
 dropColumn table n = statement ("alter table " ++ table ++ " drop " ++ n)
 
--- What has no word here: an index, or moving what is in the rows.
+-- What has no word here, as moving what is in the rows.
+index :: String -> [String] -> Steps ()
+index table names = statement ("create index on " ++ table ++ " (" ++ S.intercalate ", " names ++ ")")
+
 statement :: String -> Steps ()
 statement s = tell [s]
 
@@ -78,6 +87,7 @@ migrate :: DB -> [Migration] -> IO (Either String [String])
 migrate db migrations = do
   _ <- transaction db (own :: Tx String ())
   transaction db $ do
+    -- before anything is read, so that what is read is of after the wait
     _ <- sql [T "lock table lif_migrations in exclusive mode"]
     done <- map row <$> sql [T "select name, did from lif_migrations"]
     fmap concat $ forM migrations $ \m -> case lookup m.name done of
@@ -93,9 +103,20 @@ migrate db migrations = do
       [n, did] -> (S.drop 1 n, S.drop 1 did)
       _ -> ("", "")
 
+-- What Líf itself keeps.
 own :: Tx e ()
 own = do
   _ <- sql [T "select pg_advisory_xact_lock(7163)"]
-  _ <- sql [T "create table if not exists lif_migrations (name text primary key, did text not null, at timestamptz not null default now())"]
-  _ <- sql [T "create table if not exists lif_once (key text primary key, answer text not null)"]
-  pure ()
+  forM_ ownTables (\s -> sql [T s])
+
+ownTables :: [String]
+ownTables =
+  [ "create table if not exists lif_migrations (name text primary key, did text not null, at timestamptz not null default now())"
+  , "create table if not exists lif_once (key text primary key, asked text not null, answer text not null, at timestamptz not null default now())"
+  , "create table if not exists lif_jobs (id bigint generated always as identity primary key, queue text not null, payload text not null, run_at timestamptz not null default now(), tries bigint not null default 0, failed_at timestamptz, why text)"
+  , "create index if not exists lif_jobs_due on lif_jobs (run_at) where failed_at is null"
+  , "create table if not exists lif_schedule (name text primary key, next_at timestamptz not null)"
+  , "create table if not exists lif_sessions (token text primary key, who bigint not null, expires_at timestamptz not null)"
+  , "create table if not exists lif_limits (key text primary key, since timestamptz not null, count bigint not null)"
+  , "create table if not exists lif_mail (id bigint generated always as identity primary key, address text not null, subject text not null, body text not null, at timestamptz not null default now())"
+  ]

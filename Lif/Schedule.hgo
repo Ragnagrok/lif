@@ -1,0 +1,43 @@
+-- What is done at its hour. Each time is done once, by one of the servers, in
+-- the transaction that writes when the next one is; those that passed while
+-- nobody was there are done too, one by one.
+module Lif.Schedule (Planned, planned, daily, tick, keep) where
+
+import Control.Concurrent (threadDelay)
+import Control.Exception (try)
+import Control.Monad
+import Data.Json ((.=))
+import Data.Time (Time, addSeconds, format, getCurrentTime, parse)
+import Lif.Sql hiding ((.=))
+import System.Log (logError)
+
+-- Its name, when it is after another time, and what it does at one.
+data Planned = Planned String (Time -> Time) (Time -> Tx String ())
+
+planned :: String -> (Time -> Time) -> (Time -> Tx String ()) -> Planned
+planned = Planned
+
+-- Every day at an hour, in UTC.
+daily :: Int -> Time -> Time
+daily hour t = if at > t then at else addSeconds 86400 at
+  where at = either (const t) (addSeconds (fromIntegral (hour * 3600))) (parse "2006-01-02" (format "2006-01-02" t))
+
+tick :: DB -> Time -> [Planned] -> IO ()
+tick db now plans = forM_ plans $ \p@(Planned name after does) -> do
+  done <- transaction db $ sql [T "select next_at from lif_schedule where name = ", P ("=" ++ name)] >>= \case
+    [[t]] | Just at <- get t ->
+      if at > now then pure False else do
+        _ <- sql [T "update lif_schedule set next_at = ", P (put (after at)), T " where name = ", P ("=" ++ name)]
+        does at
+        pure True
+    _ -> False <$ sql [T "insert into lif_schedule (name, next_at) values (", P ("=" ++ name), T ", ", P (put (after now)), T ")"]
+  case done of
+    Right True -> tick db now [p]
+    Right False -> pure ()
+    Left why -> logError "what was planned was refused" ["name" .= name, "why" .= why]
+
+keep :: DB -> [Planned] -> IO ()
+keep db plans = forever $ do
+  now <- getCurrentTime
+  try (tick db now plans) >>= either (\why -> logError "what was planned failed" ["why" .= why]) pure
+  threadDelay 20000000

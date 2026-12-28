@@ -1,0 +1,52 @@
+-- Passwords, secrets, sessions and limits.
+module Lif.Safe
+  ( hashPassword, checkPassword, token, digits, letters, letterDigits, seal, unseal
+  , signIn, signedIn, signOut, signOutAll, limited
+  ) where
+
+import qualified Crypto.Hash as Hash
+import Data.Time (Time, addSeconds)
+import Lif.Sql
+
+foreign import go "github.com/Ragnagrok/lif/safe.HashPassword" hashPassword :: String -> IO String
+foreign import go "github.com/Ragnagrok/lif/safe.CheckPassword" checkPassword :: String -> String -> Bool
+-- So many characters of an alphabet, that nobody can guess.
+foreign import go "github.com/Ragnagrok/lif/safe.Token" token :: String -> Int -> IO String
+-- With a secret, so that who has the database alone cannot read it.
+foreign import go "github.com/Ragnagrok/lif/safe.Seal" seal :: String -> String -> IO String
+foreign import go "github.com/Ragnagrok/lif/safe.Unseal" unseal :: String -> String -> Either String String
+
+digits, letters, letterDigits :: String
+digits = "0123456789"
+letters = "abcdefghijklmnopqrstuvwxyz"
+-- without those that are taken one for another
+letterDigits = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+-- Sessions: the browser has a token, and the database only its hash.
+
+signIn :: Time -> String -> Int -> Tx e ()
+signIn now t who = () <$ sql [T "insert into lif_sessions (token, who, expires_at) values (", P ("=" ++ Hash.sha256 t), T ", ", P (put who), T ", ", P (put (addSeconds (30 * 86400) now)), T ")"]
+
+signedIn :: String -> Tx e (Maybe Int)
+signedIn t = sql [T "select who from lif_sessions where expires_at > now() and token = ", P ("=" ++ Hash.sha256 t)] >>= pure . \case
+  [[n]] -> get n
+  _ -> Nothing
+
+signOut :: String -> Tx e ()
+signOut t = () <$ sql [T "delete from lif_sessions where token = ", P ("=" ++ Hash.sha256 t)]
+
+signOutAll :: Int -> Tx e ()
+signOutAll who = () <$ sql [T "delete from lif_sessions where who = ", P (put who)]
+
+-- One more of something, of which there may be so many in so many seconds:
+-- how many are left, or the seconds to wait.
+limited :: DB -> String -> Int -> Int -> IO (Either Int Int)
+limited db key most seconds = do
+  rows <- loosely db $ sql
+    [ T "insert into lif_limits as l (key, since, count) values (", P ("=" ++ key), T ", now(), 1) on conflict (key) do update set "
+    , T "count = case when l.since < now() - make_interval(secs => ", P (put seconds), T "::int) then 1 else l.count + 1 end, "
+    , T "since = case when l.since < now() - make_interval(secs => ", P (put seconds), T "::int) then now() else l.since end "
+    , T "returning count, ceil(extract(epoch from since - now()))::bigint + ", P (put seconds), T "::bigint" ] :: IO (Either () [[String]])
+  pure $ case rows of
+    Right [[n, wait]] | Just n' <- get n, Just w <- get wait -> if n' <= most then Right (most - n') else Left (max 1 w)
+    _ -> Right 0

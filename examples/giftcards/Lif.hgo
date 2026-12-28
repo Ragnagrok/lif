@@ -1,0 +1,8 @@
+-- The program's lif: hago run Lif.hgo migrate|schema|check|show
+module Main where
+
+import Lif.Commands
+import Migrations
+
+main :: IO ()
+main = lif [] migrations

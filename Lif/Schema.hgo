@@ -46,16 +46,17 @@ schema plain cols = do
     fields <- forM cs (\c -> (\t -> (field c.name, c.name, t)) <$> typeOf c)
     pure (cs, fields)
   let body = concat [define plain cs fields | (cs, fields) <- tables]
-      time = any (\(_, fs) -> any (\(_, _, t) -> S.isInfixOf "Time" t) fs) tables
-  pure (unlines (heading time ++ body))
+      has name = any (\(_, fs) -> any (\(_, _, t) -> S.isSuffixOf name t) fs) tables
+  pure (unlines (heading (has "Json") (has "Time") (has "Money") ++ body))
 
-heading :: Bool -> [String]
-heading time =
+heading :: Bool -> Bool -> Bool -> [String]
+heading json time money =
   [ "-- Written by lif schema from the migrations: change those, not this."
   , "module Schema where"
   , ""
-  , "import Data.Json (FromJson, ToJson)" ]
+  , "import Data.Json (FromJson, " ++ (if json then "Json, " else "") ++ "ToJson)" ]
   ++ ["import Data.Time (Time)" | time]
+  ++ ["import Lif.Money (Money)" | money]
   ++ ["import Lif.Sql"]
 
 typeOf :: Col -> Either String String
@@ -69,6 +70,8 @@ typeOf c = (if c.loose then ("Maybe " ++) else id) <$> plainType
         "integer" -> Right "Int"
         "text" -> Right "String"
         "boolean" -> Right "Bool"
+        "jsonb" -> Right "Json"
+        t | S.isPrefixOf "numeric" t -> Right "Money"
         "timestamp with time zone" -> Right "Time"
         other -> Left (c.table ++ "." ++ c.name ++ " is a " ++ other ++ ", which has no type in Hago yet")
 

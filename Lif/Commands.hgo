@@ -1,0 +1,30 @@
+-- What a program's own lif does: main = lif plain migrations, where plain has
+-- the tables that want a record of their own.
+module Lif.Commands (lif) where
+
+import Lif.Migration
+import Lif.Schema
+import Lif.Sql
+import System.Environment (getArgs, lookupEnv)
+import System.Exit
+
+lif :: [String] -> [Migration] -> IO ()
+lif plain migrations = lookupEnv "DATABASE_URL" >>= \case
+  Nothing -> stop "DATABASE_URL says no database"
+  Just url -> do
+    db <- connect url
+    getArgs >>= \case
+      ["migrate"] -> migrate db migrations >>= either stop (mapM_ putStrLn)
+      ["schema"] -> made db >>= writeFile "Schema.hgo" >>= either (stop . show) pure
+      ["check"] -> do
+        now <- made db
+        kept <- readFile "Schema.hgo"
+        if kept == Right now then putStrLn "Schema.hgo is what the migrations make"
+          else stop "Schema.hgo is not what the migrations make: run lif schema"
+      ["show"] -> mapM_ (\m -> putStrLn ("-- " ++ m.name) >> mapM_ (putStrLn . (++ ";")) m.does) migrations
+      _ -> stop "migrate, schema, check or show"
+  where
+    made db = schema plain <$> columns db migrations >>= either stop pure
+
+stop :: String -> IO a
+stop why = putStrLn why >> exitWith (ExitFailure 1)
