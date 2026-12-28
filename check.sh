@@ -73,7 +73,7 @@ applications() {
     (cd "$app" && hago verify && hago run Lif.hgo check && hago build Server.hgo -o "$tmp/program")
     echo "ok   $app"
   done
-  cd examples/giftcards && hago run Lif.hgo check && hago test
+  cd examples/giftcards && hago run Lif.hgo check && hago test -i .
 }
 jobs_() {
   DATABASE_URL=$(at "${n}_queue") hago run -i . tries/Queue.hgo

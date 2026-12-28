@@ -66,7 +66,7 @@ portalOf db set bill = Portal
   , history = reading SeeHistory events
   , products = reading SeeCatalog (\s () -> productsOf s Nothing)
   , product = reading SeeCatalog productPage
-  , saveProduct = writing EditProducts saveProduct
+  , saveProduct = writing EditProducts (savingProduct set.brand)
   , setProduct = writing EditProducts setProduct
   , deleteProduct = writing EditProducts deleteProduct
   , createLot = seated LoadCodes (\s l -> token letterDigits 30 >>= \seed -> transaction db (createLot seed s l))
@@ -137,7 +137,7 @@ portalOf db set bill = Portal
       there <- always db (select (do { c <- from codes; where_ (oneOf (lower c.value) (map S.toLower values)); pure (col (lower c.value)) }))
       pure (marked there values)
     marked _ [] = []
-    marked seen (c : cs) = (c, not (wrongCode c) && not (S.toLower c `elem` seen)) : marked (S.toLower c : seen) cs
+    marked seen (c : cs) = (c, unfit c == Nothing && not (S.toLower c `elem` seen)) : marked (S.toLower c : seen) cs
 
 firstOf :: [a] -> Maybe a
 firstOf = \case

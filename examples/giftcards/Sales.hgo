@@ -7,6 +7,7 @@ import Api
 import Catalog
 import Control.Monad
 
+import Data.Json (Json)
 import Data.List (sortOn)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
@@ -51,6 +52,7 @@ buy code sealed buyer b = once (wrong "Esa referencia ya se usó para otra compr
   l <- case open of
     x : _ -> pure x
     [] -> refuse (wrong "Se agotó")
+  forM_ b.person (\person -> when (isJust asks) (whole asks person))
   points <- if not (paid (kindOf offer)) then pure Nothing else
     selectOne (do { a <- from agreements; where_ (a.merchantId .== val merchant); pure (col (if kindOf offer == GiftCard then a.cardPoints else a.voucherPoints)) })
   order <- insertGet (Orders {id = fresh, channel = val "web", buyer = val buyer, reference = val (buyer ++ "/" ++ b.reference), at = val now}) (\o -> col o.id)
@@ -110,8 +112,8 @@ boughtBy buyer one = do
     page 50 0
     pure ((\(SalesId n) product merchant zone offer currency shared fixed place amount code ->
         let (value, status, ends, needs') = case code of
-              Just (v, st, e, a, person) -> (v, statusOf now st e, e, isJust a && isNothing person)
-              Nothing -> (fromMaybe "" shared, statusOf now Sold fixed, fixed, False)
+              Just (v, st, e, a, person) -> let lacks = if isNothing person && statusOf now st e == "Para usar" then a >>= fromJson' else Nothing in (if isJust lacks then "" else v, statusOf now st e, e, lacks)
+              Nothing -> (fromMaybe "" shared, statusOf now Sold fixed, fixed, Nothing)
          in Bought {product, merchant, code = value, offer = if isZero amount then offerText currency offer else price currency amount, expires = maybe "No vence" (dayAt zone) ends, whereTo = if place == Here then "En el local" else "En la caja o la tienda del comercio", status, needs = needs', sale = n})
       <$> col s.id <*> col p.name <*> col m.name <*> col m.zone <*> readOffer p <*> col p.currency <*> col l.shared <*> col l.expiresAt <*> tagged l.place <*> col s.amount
       <*> joined c (\x -> (,,,,) <$> col x.value <*> tagged x.status <*> col x.expiresAt <*> col x.asks <*> col x.person))
@@ -123,12 +125,17 @@ boughtBy buyer one = do
 
 fillPerson :: String -> String -> (Int, Person) -> Tx Wrong ()
 fillPerson buyer sealed (sale, person) = do
-  needs "document" "Falta el número del documento" (S.strip person.document /= "")
-  needs "fullName" "Falta el nombre completo" (S.strip person.fullName /= "")
-  c <- orWrong "Esa compra no pide datos" $ selectOne $ do
-    x <- from codes
-    s <- from sales
-    o <- from orders
-    where_ (x.saleId .== some s.id .&& s.id .== val (SalesId sale) .&& o.id .== s.orderId .&& o.buyer .== val buyer .&& isThere x.asks .&& x.status .== tag Sold)
-    pure (col x.id)
+  (c, asks) <- orWrong "Esa compra no pide datos" $ selectOne $ do
+     x <- from codes
+     s <- from sales
+     o <- from orders
+     where_ (x.saleId .== some s.id .&& s.id .== val (SalesId sale) .&& o.id .== s.orderId .&& o.buyer .== val buyer .&& isThere x.asks .&& x.status .== tag Sold)
+     pure ((,) <$> col x.id <*> col x.asks)
+  whole asks person
   () <$ update codes (\x -> [x.person .= val (Just sealed), x.wrong .= val 0]) (\x -> x.id .== val c)
+
+-- That a person has what a product asks for.
+whole :: Maybe Json -> Person -> Tx Wrong ()
+whole asks person = do
+  needs "document" "Falta el número del documento" (S.strip person.document /= "")
+  needs "fullName" "Falta el nombre y apellido" (S.strip person.fullName /= "" || maybe False (not . (.fullName)) (asks >>= fromJson' :: Maybe Asks))

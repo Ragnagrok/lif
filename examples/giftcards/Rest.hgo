@@ -124,7 +124,7 @@ codeJson s value asking = do
             , "percentage" .= percentage, "discountAmount" .= off, "reward" .= reward, "condition" .= condition, "status" .= (case status of { Used -> "redeemed"; Sold -> "assigned"; Free -> "available" } :: String)
             , "assignedToOrderItemId" .= fmap (\(SalesId n) -> idOf "oit" n) sale, "redeemedAt" .= fmap iso8601 used
             , "beneficiary" .= fmap (\a -> object
-                [ "status" .= (if a.filled then "captured" else "missing"), "fields" .= ["document", "fullName"], "documentTypes" .= a.documents, "documentCountry" .= a.country, "verified" .= a.verified
+                [ "status" .= (if a.filled then "captured" else "missing"), "fields" .= ("document" : ["fullName" | a.fullName]), "documentTypes" .= a.documents, "documentCountry" .= a.country, "verified" .= a.verified
                 , "attemptsRemaining" .= a.left, "lockedUntil" .= (if a.locked == "" then Nothing else iso8601 <$> locked) ]) asking ]
 
 -- Redemptions as the API shows them, and how many there are.

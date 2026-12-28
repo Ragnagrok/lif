@@ -8,7 +8,7 @@ import Api
 import Catalog
 import Control.Monad
 import Data.Json (Json, toJson)
-import Data.List (intersect, nub, sortOn)
+import Data.List (nub, sortOn)
 import Data.Maybe (catMaybes)
 import qualified Data.String as S
 
@@ -43,15 +43,8 @@ productsOfPub :: PublicationsId -> Tx e [ProductsId]
 productsOfPub p = select (do { x <- from publicationProducts; where_ (x.publicationId .== val p); ascending x.position; pure (col x.productId) })
 
 -- The countries where all of them are used. Nothing is any.
-together :: [Item] -> Maybe [String]
-together is = case [i.lands | i <- is, not i.everywhere] of
-  [] -> Nothing
-  l : ls -> Just (foldl intersect l ls)
-
-shownText :: [Item] -> String
-shownText is = case together is of
-  Nothing -> "Todos los países"
-  Just ls -> S.intercalate ", " (map (\c -> maybe c (.name) (country c)) ls)
+landsOf :: [Item] -> Maybe [String]
+landsOf is = together [if i.everywhere then Nothing else Just i.lands | i <- is]
 
 -- Whether what it says of where is so: a branch that works, an address.
 cannotUse :: String -> Terms -> [Item] -> Maybe Wrong
@@ -98,7 +91,7 @@ termsText zone web legal t is = S.intercalate "\n\n" (filter (/= "") [part "Vige
           [ps] | ps /= [] -> "Sucursales: " ++ S.intercalate ", " ps ++ "."
           pss | all null pss -> "En todas las sucursales."
               | otherwise -> S.intercalate ". " [i.name ++ ": " ++ (if null i.places then "todas las sucursales" else S.intercalate ", " i.places) | i <- is] ++ "."
-      , "Vale en: " ++ shownText is ++ "." ]
+      , "Vale en: " ++ landsText (landsOf is) ++ "." ]
     how = case filter (/= "") (map S.strip (lines t.steps)) of
       [] -> standardSteps web t
       ls -> ls
@@ -151,7 +144,7 @@ pubsOf s one = do
       , lacks = ["La descripción corta" | S.strip short == ""] ++ ["Al menos una foto" | null photos] ++ ["Condiciones de uso sin revisar" | not termsOk] ++ use
       , stops = ["No tiene ningún producto" | null is] ++ ["Tiene un producto en borrador: " ++ i.name | i <- is, i.status == Draft] ++ ["Condiciones de uso sin revisar" | not termsOk] ++ use
           ++ ["Tu cuenta todavía está en revisión" | s.status /= Approved]
-      , shownIn = shownText is
+      , shownIn = landsText (landsOf is)
       , seen = case (status, seen, hidden) of
           (_, _, _) | status `elem` [PubDraft, InReview, PubClosed] -> ""
           (PubPaused, _, _) -> "Oculta: está pausada" ++ maybe "" (\t -> " desde el " ++ dated (dayAt s.zone t)) paused
@@ -184,7 +177,7 @@ savePub s p = do
   let kind = kindOf first.offer
   needs "products" "Los productos de una publicación son del mismo tipo y la misma moneda" (all (\i -> kindOf i.offer == kind && i.currency == first.currency) is)
   needs "products" "Los productos de una publicación piden todos los mismos datos" (all (\i -> i.asks == first.asks) is)
-  needs "products" "No comparten ningún país: armá una publicación para cada uno" (together is /= Just [])
+  needs "products" "No comparten ningún país: armá una publicación para cada uno" (landsOf is /= Just [])
   elsewhere <- select (do { x <- from publicationProducts; b <- from publications; where_ (x.publicationId .== b.id .&& oneOf x.productId (map (.id) is) .&& b.id ./= val (PublicationsId p.id)); pure (col x.productId) })
   needs "products" "Uno de los productos ya está en otra publicación" (null elsewhere)
   other <- selectOne (do { b <- from publications; where_ (b.merchantId .== val s.merchant .&& b.kind .== tag kind .&& b.currency .== val first.currency .&& b.status ./= tag PubClosed .&& b.id ./= val (PublicationsId p.id)); pure (col b.name) })

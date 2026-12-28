@@ -93,7 +93,7 @@ tryCode s t = do
   pure (Found
     { code = i.value, product = i.name, offer = offerText i.currency i.offer, expires = maybe "" (dayAt s.zone) i.expires, currency = i.currency, kind = kindOf i.offer, amount = i.amount, balance = i.balance
     , use = case i.offer of { Card _ u -> Just u; _ -> Nothing }
-    , asks = (\a -> Asking {documents = a.documents, country = a.country, filled = isJust i.person, verified = verifiedBy s t.branch now i, left = most - i.wrong, locked = lockedAt s now i}) <$> i.asks })
+    , asks = (\a -> Asking {documents = a.documents, country = a.country, fullName = a.fullName, filled = isJust i.person, verified = verifiedBy s t.branch now i, left = most - i.wrong, locked = lockedAt s now i}) <$> i.asks })
 
 -- Tries at a document, before an hour with none.
 most :: Int
@@ -133,7 +133,7 @@ verify secret s v = do
       end = addSeconds 900 now
   if same then do
      set (\c -> [c.wrong .= val 0, c.verifiedUntil .= val (Just end), c.verifiedFor .= val (here s v.branch)])
-     pure (Verified' {match = True, fullName = person.fullName, until = formatIn s.zone "15:04" end, left = most, locked = ""})
+     pure (Verified' {match = True, fullName = if maybe False (.fullName) i.asks then person.fullName else "", until = formatIn s.zone "15:04" end, left = most, locked = ""})
     else if wrong >= most then do
       set (\c -> [c.wrong .= val 0, c.lockedUntil .= val (Just hour), c.verifiedUntil .= val Nothing])
       pure (Verified' {match = False, fullName = "", until = "", left = 0, locked = formatIn s.zone "15:04" hour})

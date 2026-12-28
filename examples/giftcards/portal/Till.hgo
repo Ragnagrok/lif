@@ -121,7 +121,7 @@ view env m = screen "Canjear" [goesAct ["canjear", "varios"] "Canjear varios jun
       Just a | not (verified a) ->
         [ form [onSubmit Check, novalidate True]
             (if not a.filled then [notice "warn" [text "La persona todavía no cargó sus datos: tiene que completarlos donde recibió el código."], act Another "Buscar otro código"]
-             else [ typed Wrote f "document" ("Número de documento (" ++ S.intercalate " o " a.documents ++ ")") "Pedíselo y escribilo como figura, con o sin puntos" [attribute "inputmode" "numeric", attribute "autocomplete" "off"]
+             else [ typed Wrote f "document" "Número de documento" (documentsText a.documents a.country ++ ". Con o sin puntos") [attribute "inputmode" "numeric", attribute "autocomplete" "off"]
                   , div [role "alert"] ([p [class_ "wrong"] [text ("No coincide. " ++ (if v.locked /= "" then "Queda bloqueado hasta el " ++ dated v.locked else "Quedan " ++ plural v.left "intento" "intentos"))] | Just v <- [m.checkedAs], not v.match])
                   , div [class_ "row"] [button [type_ "submit", class_ "main", disabled f.sending] [text "Verificar el documento"], act Another "Cancelar"] ]) ]
       _ ->

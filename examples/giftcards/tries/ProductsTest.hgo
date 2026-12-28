@@ -1,0 +1,84 @@
+module ProductsTest (theCurrencyOfAnActiveOneIsFixed, theLandsOfAPublicationAreLookedAt, theNameIsOnlyOfThoseThatAskForIt, whatTheirCodesMayHave, aDoubtIsSaidOnce) where
+
+import Access
+import Api
+import Catalog
+import Counter
+import Data.Json (encode)
+import Data.Maybe (isNothing)
+import Domain
+import Lif.Money
+import Lif.Safe
+import Lif.Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Publications
+import Sales
+import Test.QuickCheck
+
+discount :: Product
+discount = plainProduct "Una de regalo" (Percent 20 "")
+
+theCurrencyOfAnActiveOneIsFixed :: Property
+theCurrencyOfAnActiveOneIsFixed = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- does db (saveProduct s discount)
+  draft <- transaction db (saveProduct s discount {id = i, currency = "USD"})
+  p <- does db (savePub s (SavePub {id = 0, name = "", short = "", long = "", products = [i]}))
+  alone <- transaction db (saveProduct s discount {id = i, currency = "BRL"})
+  pub <- does db (mineIs s p)
+  does db (setProduct s (i, Active))
+  active <- transaction db (saveProduct s discount {id = i, currency = "UYU"})
+  pure (map why [draft, alone, active] === ["", "", "Con el producto activo, la moneda no se cambia"] .&&. pub.currency === "BRL")
+
+theLandsOfAPublicationAreLookedAt :: Property
+theLandsOfAPublicationAreLookedAt = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  a <- does db (saveProduct s discount {countries = ["AR", "UY"]})
+  b <- does db (saveProduct s discount {countries = ["AR", "UY"]})
+  _ <- does db (savePub s (SavePub {id = 0, name = "", short = "", long = "", products = [a, b]}))
+  let to' sure countries = why <$> transaction db (savingProduct "" s (sure, discount {id = a, countries}))
+  fewer <- to' False ["UY"]
+  sure <- to' True ["UY"]
+  more <- to' False ["UY", "AR", "CL"]
+  none <- to' True ["CL"]
+  pure ([fewer, sure, more, none] ===
+    [ "Su publicación se va a mostrar en menos países. Ahora: Argentina, Uruguay. Después: Uruguay", "", ""
+    , "Su publicación se quedaría sin ningún país donde mostrarse: sacalo antes de ella, o armá una aparte" ])
+
+theNameIsOnlyOfThoseThatAskForIt :: Property
+theNameIsOnlyOfThoseThatAskForIt = onDatabase migrations $ \db -> do
+  (s, bs) <- merchant db
+  let asking fullName = (plainProduct "Merienda" (Good (units 500))) {asks = Just (Asks {documents = ["CI"], country = "UY", fullName})}
+      seen product person = do
+        sealed <- seal set.secret (encode person)
+        x <- purchase db product Nothing
+        told <- transaction db (fillPerson "Lucía" sealed (x.sale, person))
+        mine <- always db (boughtBy "Lucía" Nothing)
+        let code = maybe "" (.code) (find (\y -> y.sale == x.sale) mine)
+        v <- transaction db (verify set.secret s (Verify {code, branch = Just (sum (take 1 bs)), document = "123"}))
+        pure (x.code, why told, fmap (.fullName) (either (const Nothing) Just v))
+  without <- product' db s (asking False) (Units 5 Here) Forever
+  _ <- publish db s [without]
+  a <- seen without (Person {document = "1.2-3", fullName = ""})
+  b <- seen without (Person {document = "123", fullName = "Eva Paz"})
+  does db (setPub s (1, PubClosed))
+  with <- product' db s (asking True) (Units 5 Here) Forever
+  _ <- publish db s [with]
+  c <- seen with (Person {document = "123", fullName = ""})
+  d <- seen with (Person {document = "123", fullName = "Eva Paz"})
+  -- the code is not seen until the data is there
+  pure ([a, b, c, d] === [("", "", Just ""), ("", "", Just ""), ("", "Falta el nombre y apellido", Nothing), ("", "", Just "Eva Paz")])
+
+whatTheirCodesMayHave :: Property
+whatTheirCodesMayHave = map unfit ["AB12", "a-1_b", "ab1", "-A12", "https://x", "a.b.c", "ñandú", "con espacio"]
+  === [Nothing, Nothing, Just Short, Just Signs, Just Signs, Just Signs, Just Signs, Just Signs]
+
+aDoubtIsSaidOnce :: Property
+aDoubtIsSaidOnce = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  let new sure name = either (.field) (const "") <$> transaction db (savingProduct "Regalos" s (sure, discount {name}))
+  said <- mapM (new False) [s.store, "regalos", "PROMO15", "2x1", "Masaje de 60 minutos"]
+  sure <- new True "PROMO15"
+  pure (said === ["sure", "sure", "sure", "", ""] .&&. sure === "")

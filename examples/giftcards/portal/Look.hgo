@@ -70,21 +70,23 @@ fromSeveral :: [Int] -> String
 fromSeveral ns = S.intercalate "," (map show ns)
 
 wrote :: String -> String -> Form -> Form
-wrote name text' f = f {values = Map.insert name text' f.values, wrong = f.wrong >>= \w -> if w.field == name || w.field == "" then Nothing else Just w}
+wrote name text' f = f {values = Map.insert name text' (Map.delete "sure" f.values), wrong = f.wrong >>= \w -> if w.field `elem` [name, "", "sure"] then Nothing else Just w}
 
 sent :: Form -> Form
 sent f = f {sending = True, wrong = Nothing}
 
 -- What came of sending it: the form with what is wrong, or the answer.
+-- What the server only doubts of is told, and is done if it is sent again as it is.
 answered :: Loading (Either Wrong a) -> Form -> Either Form a
 answered l f = case l of
+  Got (Left w) | w.field == "sure" -> Left f {values = Map.insert "sure" "1" f.values, wrong = Just w, sending = False}
   Got (Right a) -> Right a
   Got (Left w) -> Left f {wrong = Just w, sending = False}
   Lost why -> Left f {wrong = Just (wrong why), sending = False}
   Waiting -> Left f
 
 toWrong :: Form -> [Cmd msg]
-toWrong f = [focus w.field | Just w <- [f.wrong], w.field /= ""]
+toWrong f = [focus w.field | Just w <- [f.wrong], w.field `notElem` ["", "sure"]]
 
 money' :: String -> Maybe Money
 money' t = parseAmount (S.replace "," "." (S.replace "." "" (S.strip t)))
@@ -156,6 +158,7 @@ ticks w f name' title' hint os = fieldset [class_ "field ticks", id_ name', tabi
 ending :: Form -> String -> [Html msg] -> Html msg
 ending f what others = div [class_ "ending"]
   ([p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == ""]
+    ++ [div [class_ "notice warn", role "alert"] [p [] [text (w.why ++ ".")], p [] [text ("Si está bien así, volvé a tocar «" ++ what ++ "».")]] | Just w <- [f.wrong], w.field == "sure"]
     ++ [div [class_ "row"] (button [type_ "submit", class_ "main", disabled f.sending] [text (if f.sending then "Un momento…" else what)] : others)])
 
 -- Others ----------------------------------------------------------------
@@ -272,6 +275,10 @@ termsOf t = div [class_ "terms"] (go (filter (/= "") (map S.strip (S.splitOn "\n
         | S.isPrefixOf "- " l -> let (these, others) = L.span (S.isPrefixOf "- ") ls in ul [] [li [] [text (S.drop 2 x)] | x <- these] : go others
         | S.isPrefixOf "**" l -> h3 [] [text (S.replace "**" "" l)] : go rest
         | otherwise -> p [] [text l] : go rest
+
+-- What a product asks of who uses its codes: "Cédula o pasaporte, de Uruguay".
+documentsText :: [String] -> String -> String
+documentsText documents land = capital (S.intercalate " o " [t | (d, t) <- [("CI", "cédula"), ("DNI", "DNI"), ("PASSPORT", "pasaporte")], d `elem` documents]) ++ ", de " ++ maybe land (.name) (country land)
 
 roleName' :: Role -> String
 roleName' = \case

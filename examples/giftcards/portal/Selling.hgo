@@ -79,7 +79,7 @@ update env msg m = case msg of
   Again -> let (m', cs) = start env (at (pathOf m.which)) in (m', cs, Quiet)
   Save -> case toProduct env m of
     Left w -> let f' = f {wrong = Just w} in (m {form = f'}, toWrong f', Quiet)
-    Right p -> (m {form = sent f}, [ask env.server portal.saveProduct p Saved], Quiet)
+    Right p -> (m {form = sent f}, [ask env.server portal.saveProduct (on' f "sure", p) Saved], Quiet)
   Saved r -> case answered r f of
     Right n -> (m, [goTo (at ["catalogo", show n])], Say "Guardado")
     Left f' -> (m {form = f'}, toWrong f', Quiet)
@@ -104,7 +104,7 @@ update env msg m = case msg of
   Read' (Got cs) -> (m {sheet = cs, form = f {wrong = Nothing}}, [], Quiet)
   Read' (Lost why) -> (m {form = f {wrong = Just (Wrong {field = "codes", why})}}, [], Quiet)
   Read' _ -> (m, [], Quiet)
-  Open o -> (m {open = o, preview = Nothing, problem = "", form = formOf [("when", "same"), ("days", "365")]}, [], Quiet)
+  Open o -> (m {open = o, preview = Nothing, problem = "", form = formOf (("days", "365") : rulesOf o)}, [], Quiet)
   Change really -> case (m.open, toChange m) of
     (Just (lot, _), Right change) -> (m {form = sent f}, [ask env.server portal.changeLot (ChangeLot {lot, change, note = f # "note", really}) (Changed really)], Quiet)
     (_, Left w) -> (m {form = f {wrong = Just w}}, [], Quiet)
@@ -119,6 +119,11 @@ update env msg m = case msg of
     Right _ -> (m, [goTo (at ["exportaciones"])], Say "Estamos armando la planilla")
     Left f' -> (m {problem = maybe "" (.why) f'.wrong}, [], Quiet)
   where
+    -- what replaces a lot begins with the rules that it has
+    rulesOf o = case (o, m.this) of
+      (Just (lot, "replace"), Got (Just x)) | Just l <- find (\l -> l.id == lot) x.lots -> ("sellUntil", l.sellUntil) : (case l.when of { Forever -> [("when", "never")]; Days d -> [("when", "days"), ("days", show d)]; Day d -> [("when", "day"), ("day", d)] })
+      (Just (_, "expire"), _) -> []
+      _ -> [("when", "same")]
     f = m.form
     n' = case m.which of { One k -> k; Edit k -> k; Load k -> k; _ -> 0 }
 
@@ -165,6 +170,7 @@ whenOf' :: Form -> Either Wrong When
 whenOf' f = case f # "when" of
   "days" -> maybe (Left (Wrong {field = "days", why = "Escribí cuántos días"})) (Right . Days) (read (S.strip (f # "days")))
   "day" -> if f # "day" == "" then Left (Wrong {field = "day", why = "Elegí la fecha"}) else Right (Day (f # "day"))
+  "" -> Left (Wrong {field = "when", why = "Elegí cómo vencen"})
   _ -> Right Forever
 
 toLot :: Int -> Model -> Either Wrong NewLot
@@ -228,7 +234,7 @@ onePage env m x = screen p'.name
            [ facts ([("Estado", statusMark p'.status), ("Se usa en", text (if p'.everywhere then "Cualquier país" else S.intercalate ", " [maybe c (.name) (country c) | c <- p'.countries]))]
                ++ [("Sucursales", text (if null p'.branches then "Todas" else S.intercalate ", " [b.name | b <- env.seat.branches, b.id `elem` p'.branches]))]
                ++ [("Saldo", text (case u of { Many -> "Se usa de a poco"; Once -> "Se usa de una sola vez" })) | Card _ u <- [p'.offer]]
-               ++ [("Pide", text ("Documento (" ++ S.intercalate ", " a.documents ++ ")" ++ (if a.fullName then " y nombre completo" else ""))) | Just a <- [p'.asks]]
+               ++ [("Pide", text (documentsText a.documents a.country ++ (if a.fullName then ", y nombre y apellido" else ""))) | Just a <- [p'.asks]]
                ++ [("Publicación", maybe (text "Todavía en ninguna: así no se vende") (\n -> goes ["publicaciones", show n.id] n.name) p'.publication)]
                ++ [("Descripción", text p'.description) | p'.description /= ""]) ] ]
    , div [role "alert"] [notice "bad" [text m.problem] | m.problem /= ""] ]
@@ -269,7 +275,7 @@ onePage env m x = screen p'.name
         ++ [ div [class_ "row coupons"] [span [] [text "Crea cupones en tu tienda:"], select [aria "label" "Crea cupones en tu tienda", value l.coupons, onInput (Coupons l.id)] [option [value v] [text t] | (v, t) <- [("", "Según tu tienda"), ("yes", "Sí"), ("no", "No")]]]
            | env.seat.shop, may env SetCoupons, l.place == TheirSystem, l.status == Selling ]
         ++ [changing l what | Just (n, what) <- [m.open], n == l.id])
-    moves l = [("extend", "Extender")] ++ [("expire", "Ponerle vencimiento") | l.expires == Never, l.status == Selling] ++ [("shorten", "Acortar la venta") | l.status == Selling]
+    moves l = [("extend", "Extender")] ++ [("expire", "Ponerle vencimiento") | l.when == Forever, l.status == Selling] ++ [("shorten", "Acortar la venta") | l.status == Selling]
       ++ [("replace", "Reemplazar lo no vendido") | l.sold > 0, l.kind /= ByAll, l.status == Selling] ++ [("annul", "Anular") | l.sold == 0]
     changing l what = form [class_ "change", onSubmit (Change (isJust m.preview)), novalidate True]
       (fields' l what
@@ -278,7 +284,7 @@ onePage env m x = screen p'.name
         ++ [ending f (if isJust m.preview then "Confirmar el cambio" else "Ver qué cambia") [act (Open Nothing) "Cancelar"]])
     f = m.form
     fields' l what = case what of
-      "extend" -> whens (case l.expires of { DaysAfterSale _ -> ["same", "days"]; On _ -> ["same", "day"]; Never -> ["same"] })
+      "extend" -> whens (case l.when of { Days _ -> ["same", "days"]; Day _ -> ["same", "day"]; Forever -> ["same"] })
         ++ [typed Wrote f "sellUntil" "Se vende hasta" "Vacío es como está" [type_ "date"] | l.sellUntil /= ""] ++ [ticked Wrote f "also" "También los que ya se vendieron y no se usaron" | l.kind /= ByAll]
       "expire" -> whens ["days", "day"]
       "shorten" -> [typed Wrote f "sellUntil" "Se vende hasta" "Desde el día siguiente deja de venderse" [type_ "date"]]

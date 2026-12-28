@@ -74,7 +74,7 @@ trial at = do
   r <- calling ana portal.redemptions everything
   r' <- calling ana portal.redemptions everything {page = 1}
   ok "a page has 30, and the next others" (case (r, r') of { (Right a, Right b) -> length a.rows == 30 && a.count > 100 && not (any (`elem` a.rows) b.rows); _ -> False })
-  r <- calling diego portal.saveProduct (Product {id = 0, name = "x", description = "", offer = Good (units 5), currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""})
+  r <- calling diego portal.saveProduct (True, Product {id = 0, name = "x", description = "", offer = Good (units 5), currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, shopProduct = ""})
   ok "Diego keeps the accounts, and makes no products" (either (== 403) (const False) r)
   r <- calling ana staff.clients ()
   ok "Ana does not run the platform" (either (== 403) (const False) r)

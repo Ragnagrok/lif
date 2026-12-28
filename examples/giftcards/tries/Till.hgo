@@ -93,14 +93,16 @@ main = do
   v2 <- purchase spa Nothing (Just (Person {document = "9", fullName = "Leo"})) "f" >>= must "buy"
   misses <- forM [1 .. 6 :: Int] (\_ -> transaction db (verify set.secret s (Verify {code = v2.code, branch = Just b1, document = "0"})))
   gifted <- purchase spa Nothing Nothing "g" >>= must "buy"
-  empty' <- pay gifted.code (Just b1) Nothing "v2"
+  -- the buyer does not see its code yet
+  giftedCode <- fromMaybe "" <$> always db (selectOne (do { c <- from codes; where_ (c.saleId .== some (val (SalesId gifted.sale))); pure (col c.value) }))
+  empty' <- pay giftedCode (Just b1) Nothing "v2"
 
   -- one that is redeemed in their system, and a list with all of them
   t1 <- purchase theirs Nothing Nothing "h" >>= must "buy"
   notHere <- pay t1.code Nothing Nothing "t1"
   d1 <- purchase open' (Just (units 60)) Nothing "i"
   let rest = [x.code | Right x <- buyers]
-      bulk = Bulk {codes = rest ++ [t1.code, "no-hay", gifted.code, "corte-" ++ mark ++ "-2"] ++ take 1 rest, branch = Just b1, key = "bulk"}
+      bulk = Bulk {codes = rest ++ [t1.code, "no-hay", giftedCode, "corte-" ++ mark ++ "-2"] ++ take 1 rest, branch = Just b1, key = "bulk"}
   seen <- transaction db (tryMany s bulk) >>= must "try many"
   done <- forM bulk.codes (\c -> transaction db (confirmOne s bulk c))
   doneAgain <- forM bulk.codes (\c -> transaction db (confirmOne s bulk c))

@@ -81,9 +81,9 @@ view brand m = div [class_ "market"]
     ticket b = div [class_ "ticket blue", keyed (show b.sale)]
       [ div [class_ "stub"] [span [class_ "stub-kind"] [text b.merchant], span [class_ "stub-code"] [text b.code]]
       , div [class_ "body"] ([h2 [] [text b.product], p [class_ "offer"] [text b.offer], p [class_ "hint"] [text (b.whereTo ++ ". " ++ (if b.expires == "No vence" then b.expires else "Vence el " ++ dated b.expires))], mark (if b.status == "Para usar" then "good" else "") b.status]
-          ++ (if not b.needs then [] else if m.filling == Just b.sale then [form [onSubmit SendPerson, novalidate True] (personFields ++ [ending f "Guardar mis datos" [act (Fill Nothing) "Cancelar"]])]
-              else [notice "warn" [p [] [text "Para usarlo faltan los datos de quien lo va a usar."], act (Fill (Just b.sale)) "Completarlos"]])) ]
-    personFields = [t "document" "Número de documento" "Es el que te van a pedir en el local" [attribute "inputmode" "numeric"], t "fullName" "Nombre completo" "" []]
+          ++ (if isNothing b.needs then [] else if m.filling == Just b.sale then [form [onSubmit SendPerson, novalidate True] (personFields b.needs ++ [ending f "Guardar mis datos" [act (Fill Nothing) "Cancelar"]])]
+              else [notice "warn" [p [] [text "Para ver el código faltan los datos de quien lo va a usar."], act (Fill (Just b.sale)) "Completarlos"]])) ]
+    personFields asks = [t "document" "Número de documento" (maybe "" (\a -> documentsText a.documents a.country) asks ++ ". Es el que te van a pedir en el local") []] ++ [t "fullName" "Nombre y apellido" "Como está en el documento" [] | maybe False (.fullName) asks]
     benefit b = section [class_ "benefit", keyed (show b.id)]
       [ div [class_ "benefit-photo"] [picture n "" | n : _ <- [b.photos]]
       , div [class_ "benefit-body"]
@@ -93,8 +93,8 @@ view brand m = div [class_ "market"]
                    ++ [buying b o | fmap (.id) m.open == Just o.id]) | o <- b.offers]
                , details [] [summary [] [text "Condiciones de uso"], termsOf b.terms] ]) ]
     buying b o = div [class_ "buying"] (case m.just of
-      Just x -> [p [role "status"] [text "Listo, es tuyo. El código es ", codeText x.code], div [class_ "row"] [goesMain ["canal", "compras"] "Ver mis compras", act (Open Nothing) "Seguir mirando"]]
+      Just x -> [p [role "status"] (if x.code == "" then [text "Listo, es tuyo. Para ver el código faltan los datos de quien lo va a usar."] else [text "Listo, es tuyo. El código es ", codeText x.code]), div [class_ "row"] [goesMain ["canal", "compras"] "Ver mis compras", act (Open Nothing) "Seguir mirando"]]
       Nothing -> [form [onSubmit Buy', novalidate True]
         ([t "name" "Tu nombre" "Es una tienda de prueba: no se cobra nada" [attribute "autocomplete" "name"]] ++ [t "amount" "De cuánto" o.offer [attribute "inputmode" "decimal"] | ranged o]
-          ++ (if isNothing o.asks then [] else [p [class_ "hint"] [text "Quien lo use va a mostrar su documento en el local. Podés completarlo ahora, o después."]] ++ personFields)
+          ++ (if isNothing o.asks then [] else [p [class_ "hint"] [text "Quien lo use va a mostrar su documento en el local. Podés completarlo ahora, o antes de ver el código."]] ++ personFields o.asks)
           ++ [ending f (case o.worth of { Card (Fixed a') _ -> "Comprar por " ++ price b.currency a'; Good a' -> "Comprar por " ++ price b.currency a'; Card _ _ -> "Comprar"; _ -> "Pedir el código" }) [act (Open Nothing) "Cancelar"]])])

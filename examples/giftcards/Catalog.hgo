@@ -8,7 +8,7 @@ import Api (Asks (..), ChangeLot (..), LotChange (..), Named' (..), NewLot (..),
 import Control.Monad
 import qualified Crypto.Hash as Hash
 
-import Data.Char (isAlphaNum, isAscii)
+import Data.Char (isAlpha, isAlphaNum, isAscii, isDigit, isUpper)
 import Data.Json (FromJson, Json, fromJson, toJson)
 import Data.List (nubBy)
 import Data.Maybe (isJust, isNothing)
@@ -153,6 +153,12 @@ whenOf zone today = \case
     needs "when" "Elegí una fecha a futuro" (d >= today)
     On <$> orWrong "Elegí una fecha" (pure (endOf zone d))
 
+whenIs :: String -> Expiry -> When
+whenIs zone = \case
+  Never -> Forever
+  DaysAfterSale n -> Days n
+  On t -> Day (dayAt zone t)
+
 -- An end for its sale: none, or a day that has not passed and is not after the codes'.
 endOfSale :: String -> String -> Expiry -> String -> Tx Wrong (Maybe Time)
 endOfSale zone today expiry = \case
@@ -163,8 +169,17 @@ endOfSale zone today expiry = \case
     needs "sellUntil" "No puede venderse después de que venzan sus códigos" (case expiry of { On e -> t <= e; _ -> True })
     pure (Just t)
 
-wrongCode :: String -> Bool
-wrongCode c = S.length c < 4 || S.length c > 64 || S.any (\x -> x <= ' ' || x `S.elem` ",;\"") c
+-- Why a code of one's own does not serve.
+data Unfit = Short | Long | Signs | Again | InUse
+  deriving (Eq, Show)
+
+-- Letters with no accent, digits, - and _, and the first is not one of these.
+unfit :: String -> Maybe Unfit
+unfit c
+  | S.length c < 4 = Just Short
+  | S.length c > 64 = Just Long
+  | S.all (\x -> isAscii x && (isAlphaNum x || S.elem x "-_")) c && not (S.any (`S.elem` "-_") (S.take 1 c)) = Nothing
+  | otherwise = Just Signs
 
 createLot :: String -> Seat -> NewLot -> Tx Wrong Int
 createLot seed s n = do
@@ -200,7 +215,7 @@ createLot seed s n = do
     Brought raw -> do
       let mine = nubBy (\a b -> S.toLower a == S.toLower b) (filter (/= "") (map S.strip raw))
       needs "codes" "De 1 a 10.000 códigos por lote" (mine /= [] && length mine <= 10000)
-      forM_ (find wrongCode mine) (\c -> refuse (Wrong {field = "codes", why = "«" ++ S.take 70 c ++ "» no sirve: de 4 a 64 caracteres, sin espacios"}))
+      forM_ (find (isJust . unfit) mine) (\c -> refuse (Wrong {field = "codes", why = "«" ++ S.take 70 c ++ "» no sirve: de 4 a 64 letras sin tilde, números, guiones y guiones bajos, y empieza con una letra o un número"}))
       taken <- select (do { c <- from codes; where_ (oneOf (lower c.value) (map S.toLower mine)); page 3 0; pure (col c.value) })
       needs "codes" ("Ya están en uso: " ++ S.intercalate ", " taken) (null taken)
       l <- insertGet (dated {kind = tag ByList, units = val (Just (length mine)), made = val True}) (\x -> col x.id)
@@ -390,7 +405,7 @@ productPage s n = productsOf s (Just n) >>= \case
      ls <- batches p
      used <- select (do { c <- from codes; l <- from lots; where_ (c.lotId .== l.id .&& l.productId .== val p .&& c.status .== tag Used); groupBy_ l.id; pure ((,) <$> col l.id <*> col countAll) })
      playing <- inPlay now p
-     let view b = Api.Lot {id = lotNumber b.id, kind = b.kind, place = b.place, shared = fromMaybe "" b.shared, expiry = expiryText s.zone b.expiry, expires = b.expiry, sellUntil = maybe "" (dayAt s.zone) b.sellUntil
+     let view b = Api.Lot {id = lotNumber b.id, kind = b.kind, place = b.place, shared = fromMaybe "" b.shared, expiry = expiryText s.zone b.expiry, when = whenIs s.zone b.expiry, sellUntil = maybe "" (dayAt s.zone) b.sellUntil
            , units = b.units, free = case left b of { Codes' k -> Just k; _ -> Nothing }, budget = case left b of { Money' m -> Just m; _ -> Nothing }, sold = b.sold, used = fromMaybe 0 (lookup b.id used), status = statusAt now b, note = b.note
            , created = dayAt s.zone b.created, downloaded = maybeWhen s.zone b.downloaded, coupons = b.coupons, replaces = lotNumber <$> b.replaces, replacedBy = lotNumber <$> find' [x.id | x <- ls, x.replaces == Just b.id], made = b.made}
          find' = \case { x : _ -> Just x; [] -> Nothing }
@@ -401,9 +416,14 @@ lotNumber :: LotsId -> Int
 lotNumber (LotsId n) = n
 
 saveProduct :: Seat -> Product -> Tx Wrong Int
-saveProduct s p = do
+saveProduct s p = savingProduct "" s (True, p)
+
+-- What it has that is probably a mistake is said once, and saved if one is sure.
+savingProduct :: String -> Seat -> (Bool, Product) -> Tx Wrong Int
+savingProduct brand s (sure, p) = do
   needs "name" "Falta el nombre" (S.strip p.name /= "")
-  needs "name" "Que diga qué ofrecés, no el nombre de tu comercio" (S.toLower (S.strip p.name) /= S.toLower s.store)
+  let doubt why = needs "sure" why sure
+      called = S.toLower (S.strip p.name)
   forM_ (wrongOffer p.offer) (\why -> refuse (Wrong {field = "offer", why}))
   needs "currency" "Elegí la moneda" (p.currency `elem` currencies)
   needs "countries" "Elegí en qué países se usa, o que es internacional" (p.everywhere || p.countries /= [] && all (isJust . country) p.countries)
@@ -419,7 +439,12 @@ saveProduct s p = do
     needs "asks" "Elegí qué documento acepta" (a.documents /= [] && all (`elem` ["CI", "DNI", "PASSPORT"]) a.documents && isJust (country a.country))
   let row = writeOffer p.offer (Products {id = fresh, merchantId = val s.merchant, name = val (S.strip p.name), description = val (S.strip p.description), kind = val "", currency = val p.currency, value = val Nothing, valueMax = val Nothing
         , percent = val Nothing, gift = val Nothing, condition = val "", uses = val Nothing, everywhere = val p.everywhere, status = tag Draft, asks = val (toJson <$> p.asks), shopProduct = val p.shopProduct, shopPrice = val Nothing, createdAt = val now})
+      odd = if called == S.toLower s.store then Just "El nombre es igual al de tu comercio, que ya se ve al lado. Que diga qué ofrecés"
+        else if called == S.toLower brand then Just ("El nombre es igual al de " ++ brand ++ ". Que diga qué ofrecés")
+        else if likeCode (S.strip p.name) then Just "El nombre parece un código interno. Que diga qué ofrecés"
+        else Nothing
   if p.id == 0 then do
+     forM_ odd doubt
      needs "offer" ("Activá antes " ++ kindName (kindOf p.offer) ++ " en tu perfil") (kindOf p.offer `elem` kinds)
      new@(ProductsId n) <- insertGet row (\x -> col x.id)
      links new
@@ -431,8 +456,9 @@ saveProduct s p = do
       playing <- inPlay now this
       old <- productsOf s (Just p.id) >>= \case { x : _ -> pure x; [] -> refuse (wrong "Ese producto no está") }
       needs "" "Un producto vencido no se cambia" (status /= Ended)
+      forM_ odd (\why -> when (S.strip p.name /= old.name) (doubt why))
       needs "currency" "La moneda queda fija desde el primer lote" (p.currency == old.currency || null ls)
-      needs "currency" "Sacalo antes de su publicación" (p.currency == old.currency || isNothing old.publication)
+      needs "currency" "Con el producto activo, la moneda no se cambia" (p.currency == old.currency || status == Draft)
       needs "offer" "El tipo de valor no cambia mientras tenga códigos en juego" (shape p.offer == shape was || null playing && kindOf p.offer == kindOf was)
       when (status /= Draft) $ do
         needs "name" "Con el producto activo, el nombre lo cambiamos nosotros: escribinos" (S.strip p.name == old.name)
@@ -443,6 +469,21 @@ saveProduct s p = do
         _ -> pure ()
       needs "asks" "Tiene códigos que se canjean en tu sistema: ahí nadie verifica a la persona" (isNothing p.asks || all (\b -> b.place == Here) playing)
       others <- select (do { a <- from publicationProducts; b <- from publicationProducts; x <- from products; where_ (a.productId .== val this .&& b.publicationId .== a.publicationId .&& b.productId ./= val this .&& x.id .== b.productId); pure (col x.asks) })
+      forM_ old.publication $ \pub -> do
+        let mates b = do { a <- from publicationProducts; x <- from products; where_ (a.publicationId .== val (PublicationsId pub.id) .&& x.id .== a.productId .&& x.id ./= val this); pure (b x) }
+        rest <- select (mates (\x -> (,) <$> col x.id <*> col x.everywhere))
+        lands <- forM rest (\(x, anywhere) -> if anywhere then pure Nothing else Just <$> select (do { c <- from productCountries; where_ (c.productId .== val x); ascending c.country; pure (col c.country) }))
+        let shown here = together (here : lands)
+            before = shown (if old.everywhere then Nothing else Just old.countries)
+            after = shown (if p.everywhere then Nothing else Just p.countries)
+            fewer = case (before, after) of { (_, Nothing) -> False; (Nothing, _) -> True; (Just b, Just a) -> any (`notElem` a) b }
+        needs "countries" "Su publicación se quedaría sin ningún país donde mostrarse: sacalo antes de ella, o armá una aparte" (after /= Just [])
+        when fewer (doubt ("Su publicación se va a mostrar en menos países. Ahora: " ++ landsText before ++ ". Después: " ++ landsText after))
+        when (p.currency /= old.currency) $ do
+          needs "currency" "Su publicación tiene otros productos en la moneda de antes: sacalo antes de ella" (null rest)
+          there <- selectOne (do { b <- from publications; where_ (b.merchantId .== val s.merchant .&& b.kind .== tag (kindOf p.offer) .&& b.currency .== val p.currency .&& b.status ./= tag PubClosed); pure (col b.id) })
+          needs "currency" ("Ya tenés una publicación de " ++ S.toLower (kindName (kindOf p.offer)) ++ " en " ++ p.currency ++ ": sacá antes el producto de la suya") (isNothing there)
+          () <$ update publications (\b -> [b.currency .= val p.currency]) (\b -> b.id .== val (PublicationsId pub.id))
       needs "asks" "Los productos de una publicación piden todos lo mismo" (all (== (toJson <$> p.asks)) others || p.asks == old.asks)
       _ <- update products (\x -> offerChanges p.offer x ++ [x.name .= val (S.strip p.name), x.description .= val (S.strip p.description), x.currency .= val p.currency, x.everywhere .= val p.everywhere, x.asks .= val (toJson <$> p.asks), x.shopProduct .= val p.shopProduct]) (\x -> x.id .== val this)
       _ <- delete productCountries (\x -> x.productId .== val this)
@@ -454,6 +495,10 @@ saveProduct s p = do
     links to' = do
       insertAll [ProductCountries {productId = val to', country = val c} | not p.everywhere, c <- p.countries]
       insertAll [ProductBranches {productId = val to', branchId = val (BranchesId b)} | b <- p.branches]
+
+-- As PROMO15 is, but not as 2x1 or Masaje.
+likeCode :: String -> Bool
+likeCode t = S.length t >= 4 && S.any isDigit t && S.any isAlpha t && S.all (\c -> isDigit c || isUpper c || S.elem c "-_") t
 
 -- What of an offer makes it another one, what it is worth without how it is
 -- used, and what a system of others was given.

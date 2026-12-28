@@ -3,6 +3,7 @@
 module Domain where
 
 import Data.Json
+import Data.List (intersect)
 import qualified Data.String as S
 import Data.Time (Time)
 import Lif.Money
@@ -179,6 +180,16 @@ countries =
 
 country :: String -> Maybe Country
 country c = find (\x -> x.code == c) countries
+
+-- The countries that several places have in common, where Nothing is any country.
+together :: [Maybe [String]] -> Maybe [String]
+together ls = case [l | Just l <- ls] of
+  [] -> Nothing
+  l : rest -> Just (foldl intersect l rest)
+
+-- How they are said.
+landsText :: Maybe [String] -> String
+landsText = maybe "Todos los países" (S.intercalate ", " . map (\c -> maybe c (.name) (country c)))
 
 currencies :: [String]
 currencies = ["ARS", "USD", "EUR", "BOB", "BRL", "CLP", "COP", "CRC", "GTQ", "MXN", "PEN", "PYG", "UYU"]

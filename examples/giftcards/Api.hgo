@@ -101,7 +101,7 @@ data Asks = Asks {documents :: [String], country :: String, fullName :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Lot = Lot
-  { id :: Int, kind :: LotKind, place :: Place, shared, expiry, sellUntil :: String, expires :: Expiry, units :: Maybe Int, free :: Maybe Int, budget :: Maybe Money, sold, used :: Int
+  { id :: Int, kind :: LotKind, place :: Place, shared, expiry, sellUntil :: String, when :: When, units :: Maybe Int, free :: Maybe Int, budget :: Maybe Money, sold, used :: Int
   , status :: LotStatus, note, created, downloaded, coupons :: String, replaces, replacedBy :: Maybe Int, made :: Bool }
   deriving (Eq, Show, ToJson, FromJson)
 
@@ -152,7 +152,7 @@ data Found = Found
   { code, product, offer, expires, currency :: String, kind :: Kind, amount, balance :: Maybe Money, use :: Maybe Use, asks :: Maybe Asking }
   deriving (Eq, Show, ToJson, FromJson)
 
-data Asking = Asking {documents :: [String], country :: String, filled, verified :: Bool, left :: Int, locked :: String}
+data Asking = Asking {documents :: [String], country :: String, fullName, filled, verified :: Bool, left :: Int, locked :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 -- Why a code cannot be redeemed.
@@ -270,7 +270,7 @@ data Portal f = Portal
   , history :: f Int (Listed Event)
   , products :: f () [Product]
   , product :: f Int (Maybe ProductPage)
-  , saveProduct :: f Product (Either Wrong Int)
+  , saveProduct :: f (Bool, Product) (Either Wrong Int) -- and whether one is sure, after a doubt
   , setProduct :: f (Int, ProductStatus) Done
   , deleteProduct :: f Int Done
   , createLot :: f NewLot (Either Wrong Int)
@@ -351,7 +351,7 @@ data Buy = Buy {product :: Int, amount :: Maybe Money, reference :: String, pers
 data Person = Person {document, fullName :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Bought = Bought {product, merchant, code, offer, expires, whereTo, status :: String, needs :: Bool, sale :: Int}
+data Bought = Bought {product, merchant, code, offer, expires, whereTo, status :: String, needs :: Maybe Asks, sale :: Int} -- needs is what is asked of who has it, and not told yet
   deriving (Eq, Show, ToJson, FromJson)
 
 data Channel f = Channel
