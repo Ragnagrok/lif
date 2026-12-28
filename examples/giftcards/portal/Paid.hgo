@@ -108,7 +108,7 @@ list m l =
             ++ [chosen Wrote f "currency" (tell "Moneda") "" (("", tell "Todas") : [(c, c) | c <- l.currencies]) | length l.currencies > 1]
             ++ [act Clear (tell "Limpiar filtros") | f /= blank])
       , if null l.rows then empty' (tell "Ninguna liquidación es así.") [act Clear (tell "Limpiar filtros")] else
-          grid ["N°", tell "Tipo", tell "Período", tell "Moneda", tell "Bruto", tell "Comisión", tell "Neto", tell "Estado"]
+          grid [tell "N.º", tell "Tipo", tell "Período", tell "Moneda", tell "Bruto", tell "Comisión", tell "Neto", tell "Estado"]
             [(show x.id, [ goes ["liquidaciones", show x.id] (stl x.number), text (kindName x.kind), two (text (told x.period)) (text (case x.every of { Month -> tell "Mensual"; Fortnight -> tell "Quincenal"; Week -> tell "Semanal" })), text x.currency, amount' x.gross, amount' x.commission, strong [] [amount' x.net]
                          , two (stateMark x) (under x) ]) | x <- l.rows]
       , pager 50 m.page' l.count To ])

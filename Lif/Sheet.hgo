@@ -1,6 +1,6 @@
 -- Sheets of a spreadsheet: what a person sends, as Excel or any other writes it, and
 -- what a program gives them, which Excel opens.
-module Lif.Sheet (Cell (..), Unreadable (..), rowsOf, book, csv, letterOf) where
+module Lif.Sheet (Cell (..), Unreadable (..), rowsOf, book, csv, csvIn, letterOf) where
 
 import Data.ByteString (ByteString)
 import qualified Data.Csv as Csv
@@ -40,13 +40,18 @@ book title rows = goWrite title (fromList (map (fromList . map cell) rows))
 
 foreign import go "github.com/Ragnagrok/lif/sheet.Write" goWrite :: String -> Vector (Vector String) -> ByteString
 
--- The same as a text that Excel opens as it is where numbers have a comma. What would be
--- a formula there is a text: a cell of someone else's could do something.
+-- The same as a text that Excel opens as it is where numbers have a comma, and there what is
+-- between two cells is a semicolon; csvIn "en" is with a point and commas, as in English. What
+-- would be a formula there is a text: a cell of someone else's could do something.
 csv :: [[Cell]] -> String
-csv rows = "\xFEFF" ++ Csv.encodeWith Csv.Semicolon (map (map cell) rows)
+csv = csvIn "es"
+
+csvIn :: String -> [[Cell]] -> String
+csvIn lang rows = "\xFEFF" ++ Csv.encodeWith (if english then Csv.Comma else Csv.Semicolon) (map (map cell) rows)
   where
+    english = S.isPrefixOf "en" lang
     cell = \case
-      Number n -> S.replace "." "," n
+      Number n -> if english then n else S.replace "." "," n
       Day d -> d
       Text t -> if S.any (`S.elem` "=+-@\t\r") (S.take 1 t) then "'" ++ t else t
 

@@ -164,12 +164,12 @@ view env m = screen (tell "Canjear varios") [goesAct ["canjear"] (tell "Validar 
       | otherwise = section []
           ([h2 [] [text (t ++ ": " ++ count (length ls))]] ++ [p [class_ "hint"] [text about] | about /= ""]
             ++ [p [] [strong [] [text (telling "Total: {sum}" [("sum", As (sums totals))])]] | adds, let { totals = [(c, total [x | (_, l) <- ls, l.currency == c, Just x <- [l.amount]]) | c <- nub [l.currency | (_, l) <- ls, isJust l.amount]] }, totals /= []]
-            ++ [grid (["N.º", tell "Código"] ++ (if known then [tell "Producto", tell "Monto"] else []) ++ [(tell "Canje") | done])
+            ++ [grid ([tell "N.º", tell "Código"] ++ (if known then [tell "Producto", tell "Monto"] else []) ++ [(tell "Canje") | done])
                  [(show i, [text (show i), codeText l.code] ++ (if known then [text l.product, text (worthOf l)] else []) ++ [a [href ("/canjes/" ++ show id'), target "_blank"] [text (rdm n)] | Just (id', n) <- [numberOf l]]) | (i, l) <- ls]])
       where
         known = any ((/= "") . (.product) . snd) ls
         done = any (isJust . numberOf . snd) ls
-    sheet = "data:text/csv;charset=utf-8," ++ percentEncode ("\xFEFF" ++ Csv.encodeWith Csv.Semicolon
+    sheet = "data:text/csv;charset=utf-8," ++ percentEncode ("\xFEFF" ++ Csv.encodeWith (if spoken == "en" then Csv.Comma else Csv.Semicolon)
       ([tell "Código", tell "Resultado", tell "Producto", tell "Monto", tell "Moneda", tell "Canje"] : [[l.code, said l.result, l.product, maybe (told l.offer) written l.amount, l.currency, maybe "" (rdm . snd) (numberOf l)] | (_, l) <- lines' m]))
 
 -- A card is worth what is left of it, and a discount is what it says.

@@ -120,7 +120,7 @@ make db n = do
       let whole = map (Text . inLang lang) header : rows
           (type', content) = case format of
              Excel -> ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64EncodeBytes (book (inLang lang (titleOf kind)) whole))
-             Csv -> ("text/csv; charset=utf-8", base64Encode (csv whole))
+             Csv -> ("text/csv; charset=utf-8", base64Encode (csvIn (nameOf lang) whole))
       file <- insertGet (Files {id = fresh, name = val name', type_ = val type', content = val content}) (\f -> col f.id)
       now <- moment
       _ <- update exports (\x -> [x.fileId .= val (Just file), x.rows .= val (length rows), x.status .= tag Ready, x.readyAt .= val (Just now)]) this

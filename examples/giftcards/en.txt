@@ -1816,6 +1816,8 @@ Son de lotes que se canjean en tu sistema. No cambia nada de lo que cobrás.
 = They are of batches that are redeemed in your system. It changes nothing of what you are paid.
 Total: {sum}
 = Total: {sum}
+N.º
+= No.
 Canje
 = Redemption
 Resultado

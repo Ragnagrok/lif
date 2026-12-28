@@ -1816,6 +1816,8 @@ Son de lotes que se canjean en tu sistema. No cambia nada de lo que cobrás.
 = São de lotes resgatados no seu sistema. Não muda nada do que você recebe.
 Total: {sum}
 = Total: {sum}
+N.º
+= N.º
 Canje
 = Resgate
 Resultado
