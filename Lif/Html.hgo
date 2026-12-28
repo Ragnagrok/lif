@@ -1,9 +1,10 @@
 -- Pages that a server writes. What comes from outside is a text or the value of an
 -- attribute, and both are escaped: there is no way to put in one that is HTML already.
-module Lif.Html (Html, el, text, many, none, document) where
+module Lif.Html (Html, el, text, many, none, document, secured) where
 
 import Data.Encoding (escapeHtml)
 import qualified Data.String as S
+import Network.HTTP.Server (Response, withHeader)
 
 data Html = Text String | El String [(String, String)] [Html] | Many [Html]
 
@@ -26,6 +27,12 @@ document :: String -> String -> String -> String -> [Html] -> [Html] -> String
 document nonce title style script more body = S.concat
   (["<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>", escapeHtml title, "</title><style nonce=\"", escapeHtml nonce, "\">", style, "</style>"]
     ++ pieces (Many more) (["</head><body>"] ++ pieces (Many body) ["<script nonce=\"", escapeHtml nonce, "\">", script, "</script></body></html>"]))
+
+-- Nothing runs or is shown in it but its own, and no other page can have it inside, where a person may
+-- press what they do not see.
+secured :: String -> Response -> Response
+secured nonce = withHeader "Content-Security-Policy" ("default-src 'none'; style-src 'nonce-" ++ nonce ++ "'; script-src 'nonce-" ++ nonce ++ "'; img-src data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+  . withHeader "Cache-Control" "no-store" . withHeader "Referrer-Policy" "same-origin" . withHeader "X-Content-Type-Options" "nosniff"
 
 pieces :: Html -> [String] -> [String]
 pieces h rest = case h of

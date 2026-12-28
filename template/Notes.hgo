@@ -1,7 +1,7 @@
 -- What the application does, in transactions: nothing here knows of HTTP.
 module Notes where
 
-import Data.Json (FromJson, ToJson)
+import Data.Json (ToJson)
 import Data.Time (Time)
 import qualified Data.String as S
 import Lif.Queue
@@ -12,16 +12,16 @@ data Note = Note {id :: Int, body :: String, created_at :: Time}
   deriving (Eq, Show, ToJson)
 
 data New = New {body :: String}
-  deriving (Eq, Show, FromJson)
+  deriving (Eq, Show)
 
-data Problem = Empty | NotFound
+data Refusal = Empty | NotFound
   deriving (Eq, Show)
 
 -- Said to the log, after the transaction that writes the note.
 written :: Queue Int
 written = queue "note-written"
 
-write :: New -> Tx Problem Note
+write :: New -> Tx Refusal Note
 write new = do
   refuseWhen (S.null (S.strip new.body)) Empty
   now <- moment
@@ -29,7 +29,7 @@ write new = do
   enqueue written n
   pure (Note {id = n, body = new.body, created_at = now})
 
-note :: Int -> Tx Problem Note
+note :: Int -> Tx Refusal Note
 note n = selectOr NotFound $ do
   x <- from notes
   where_ (x.id .== val (NotesId n))

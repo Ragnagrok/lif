@@ -1,8 +1,9 @@
-module ApiTest (answersAsAgreed, saysWhatIsWrong, listsTheNewest) where
+module ApiTest (answersAsAgreed, saysWhatIsWrong, listsTheNewest, saysWhatItIs) where
 
 import Api
 import Control.Monad
 import qualified Data.String as S
+import Lif.Endpoint (mistakes)
 import Lif.Sql
 import Lif.Test
 import Migrations
@@ -70,3 +71,6 @@ listsTheNewest :: Property
 listsTheNewest = asking (hamlet : [buy (show n) two | n <- [1 .. 53 :: Int]] ++ [get "/orders?event=1", get "/orders?event=1&before=4"]) $ \answers ->
   map (ids . snd) (drop 54 answers) === [reverse [4 .. 53], [3, 2, 1]]
   where ids body = [n | part <- drop 1 (S.splitOn "{\"id\":" body), Just n <- [read (S.takeWhile (/= ',') part) :: Maybe Int]]
+
+saysWhatItIs :: Property
+saysWhatItIs = onDatabase migrations (\db -> pure (mistakes (requests db 600) === []))

@@ -18,6 +18,7 @@ is as it is, and what each trial showed.
 | --- | --- |
 | `Lif.Migration`, `Lif.Schema`, `Lif.Commands` | migrations, which say what the tables are, and `Schema.hgo`, written from them |
 | `Lif.Sql` | queries and transactions with types; a transaction has no IO, so it is serializable and runs again by itself |
+| `Lif.Endpoint` | a request of an API said once: from that it is read, with all that is wrong at once, answered, and described in a page and in OpenAPI |
 | `Lif.Queue`, `Lif.Mail` | work for later, written in the transaction that asks for it |
 | `Lif.Flow` | what takes long, written from beginning to end: it goes on after a crash from where it was |
 | `Lif.Watch`, `Lif.Alarm` | a page of the server, behind your own check, that shows the work in the background, says what is wrong first, and commands it; and who is told when there is too much |

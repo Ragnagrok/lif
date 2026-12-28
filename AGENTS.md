@@ -94,6 +94,42 @@ sell item quantity = do
 - **What has no word here** is `sql [T "select ... where id = ", P (put n)] :: Tx e [[String]]`, whose values are read with `get`.
 - **`attempt tx`** gives an `Either` and goes on; **`refusing f tx`** changes what it refuses with.
 
+## An API
+
+A request is said once, with `Lif.Endpoint`: what it takes, one of what it gives, and what it does. From that it is read, answered and described.
+
+```haskell
+api :: DB -> [Route]
+api db = serving shop (requests db) ++ reference shop (requests db)       -- reference: GET /api/docs, a page, and GET /api/openapi.json
+  where shop = (apiOf "Shop" (whoAsks db) refused) {at = "/api", bearer = True, about = "What is said above all."}
+
+whoAsks :: DB -> Request -> IO (Either Lif.Endpoint.Problem Person)       -- if anyone may: \_ -> pure (Right ())
+
+refused :: Problem -> Lif.Endpoint.Problem                                -- each refusal of a Tx
+refused = \case
+  NoSuchItem -> problem 404 "no_such_item" "There is no such item."       -- the status, a code for a program, a text for a person
+  SoldOut -> problem 409 "sold_out" "There are not so many left."
+
+requests :: DB -> [Endpoint Person Problem]
+requests db =
+  [ (endpoint "POST /orders" "Place an order"
+      (New <$> inBody "item" (int 1 maxBound) "Its number"
+           <*> inBody "quantity" (int 1 100) "How many"
+           <*> ifGiven (inBody "note" (text 200) "For who packs it"))     -- a Maybe
+      (Order {id = 7, name = "bread", quantity = 2})                      -- the example, of the same type as what is given
+      (\who new -> transaction db (place who new))) {status = 201, tag = "Orders", about = "More, if it is needed."}
+  , endpoint "GET /orders/{id}" "See an order" (inPath "id" (int 1 maxBound) "Its number") example (\who n -> transaction db (order who n))
+  ]
+```
+
+- **Where:** `inPath`, `inQuery`, `inHeader`, `inBody`. **What:** `text most`, `anyText most` (also an empty one), `int least most`, `bool`, `money`, `day`, `instant`, `email`,
+  `oneOf [("open", Open)]`, `listOf most value`, `group (Line <$> inBody ...)` for an object inside, `json most`; and of one's own, `fmap ItemsId (int 1 maxBound)`, and
+  `where' (Because "It has a space.") ok (text 20)`. `like "SKU-1" (text 20)` changes the example.
+- **What is wrong** is answered with 422 and all of it at once, by field; with 404 if it is the address; and a handler that fails, with 500, its reason only to the log. It is `{"status", "code", "title", "errors"}`, as RFC 9457 has it;
+  `written = Just (\request problem -> ...)` in the `Api` gives it another shape or, since each `Wrong` is a value, another language.
+- **`mistakes (requests db) === []`** is a test to have: it finds an `{id}` that nobody takes, a request that is there twice and an example that would be refused.
+- `status = 204` answers nothing. A page, a file or a stream is a `route` of Hago's, beside these.
+
 ## Once
 
 `once other key request action` is `action` for the first request with that key, and what that one gave for those that come later, also when they come at the same time.

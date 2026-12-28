@@ -172,6 +172,7 @@ though, up to twice: with a Postgres that does not wait for the disk, Laravel Go
 | --- | --- |
 | `Lif.Migration`, `Lif.Schema`, `Lif.Commands` | migrations, and the types that come from them |
 | `Lif.Sql` | queries and transactions |
+| `Lif.Endpoint` | the requests of an API, that read, answer and describe themselves |
 | `Lif.Queue`, `Lif.Mail` | work for later |
 | `Lif.Flow` | processes that take long |
 | `Lif.Schedule` | what is done at its hour |

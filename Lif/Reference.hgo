@@ -1,0 +1,131 @@
+-- What the requests of an API are, for who will write a program that asks: OpenAPI 3.1, which other programs read, and
+-- a page. Lif.Endpoint says it all of them.
+module Lif.Reference (Described (..), Asked (..), Input (..), Place (..), fieldsSchema, openApiOf, referencePage) where
+
+import Data.Json
+import Data.List (nub)
+import qualified Data.String as S
+import Lif.Html
+
+foreign import go embed "reference.css" style :: String
+foreign import go embed "reference.js" script :: String
+
+data Place = InPath | InQuery | InHeader | InBody
+  deriving (Eq, Show)
+
+-- good is whether its example is taken.
+data Input = Input {place :: Place, name, about :: String, must :: Bool, kind :: String, schema :: [(String, Json)], example :: Json, inside :: [Input], good :: Bool}
+
+data Asked = Asked {method, path, title, about, tag :: String, status :: Int, inputs :: [Input], sample :: Json}
+
+-- standard is whether what is wrong is answered as RFC 9457 has it.
+data Described = Described {title, version, about, at :: String, bearer, standard :: Bool, asked :: [Asked]}
+
+-- OpenAPI ------------------------------------------------------------------
+
+openApiOf :: Described -> Json
+openApiOf d = object (
+  [ "openapi" .= ("3.1.0" :: String), "info" .= object (["title" .= d.title, "version" .= d.version] ++ described d.about)
+  , "paths" .= object [p .= object [S.toLower a.method .= operation d.standard a | a <- d.asked, a.path == p] | p <- nub (map (.path) d.asked)]
+  , "components" .= object (["schemas" .= object ["Problem" .= problemSchema] | d.standard]
+      ++ ["securitySchemes" .= object ["key" .= object ["type" .= ("http" :: String), "scheme" .= ("bearer" :: String)]] | d.bearer]) ]
+  ++ ["security" .= [object ["key" .= ([] :: [String])]] | d.bearer])
+
+described :: String -> [(String, Json)]
+described t = ["description" .= t | t /= ""]
+
+operation :: Bool -> Asked -> Json
+operation standard a = object (
+  ["summary" .= a.title] ++ described a.about ++ ["tags" .= [a.tag] | a.tag /= ""] ++
+  ["parameters" .= [object (["name" .= i.name, "in" .= place, "required" .= i.must, "schema" .= object i.schema, "example" .= i.example] ++ described i.about) | i <- a.inputs, Just place <- [placeName i.place]]] ++
+  ["requestBody" .= object ["required" .= any (.must) body, "content" .= object ["application/json" .= object ["schema" .= object (fieldsSchema body), "example" .= object [i.name .= i.example | i <- body]]]] | not (null body)] ++
+  [ "responses" .= object
+      [ show a.status .= object (("description" .= ("It was done." :: String)) : ["content" .= object ["application/json" .= object ["schema" .= schemaOf a.sample, "example" .= a.sample]] | a.status /= 204])
+      , "default" .= object (("description" .= ("It was not, and why." :: String)) : ["content" .= object ["application/problem+json" .= object ["schema" .= object ["$ref" .= ("#/components/schemas/Problem" :: String)]]] | standard]) ] ])
+  where
+    body = [i | i <- a.inputs, i.place == InBody]
+    placeName :: Place -> Maybe String
+    placeName = \case { InPath -> Just "path"; InQuery -> Just "query"; InHeader -> Just "header"; InBody -> Nothing }
+
+fieldsSchema :: [Input] -> [(String, Json)]
+fieldsSchema is = ["type" .= ("object" :: String), "properties" .= object [i.name .= object (i.schema ++ described i.about) | i <- is], "required" .= [i.name | i <- is, i.must]]
+
+-- That of a value, by looking at it.
+schemaOf :: Json -> Json
+schemaOf = \case
+  JNull -> object []
+  JBool _ -> object ["type" .= ("boolean" :: String)]
+  JNumber n -> object ["type" .= (if S.any (`S.elem` ".eE") (encode n) then "number" else "integer" :: String)]
+  JString _ -> object ["type" .= ("string" :: String)]
+  JArray xs -> object (("type" .= ("array" :: String)) : ["items" .= schemaOf x | Just x <- [head xs]])
+  JObject fields -> object ["type" .= ("object" :: String), "properties" .= object [name .= schemaOf x | (name, x) <- fields]]
+
+problemSchema :: Json
+problemSchema = object ["type" .= ("object" :: String), "properties" .= object
+  [ "status" .= object ["type" .= ("integer" :: String)], "code" .= object ["type" .= ("string" :: String)], "title" .= object ["type" .= ("string" :: String)]
+  , "errors" .= object ["type" .= ("object" :: String), "additionalProperties" .= object ["type" .= ("string" :: String)]] ]]
+
+-- The page -------------------------------------------------------------------
+
+-- With its nonce, and where the server is, for the examples.
+referencePage :: String -> String -> Described -> String
+referencePage nonce base d = document nonce d.title style script []
+  [ el "nav" [("aria-label", "Requests")]
+      [el "details" [("open", "")] (el "summary" [] [text d.title] : concat [[el "h2" [] [text t] | t /= ""] ++ [el "ul" [] [el "li" [] [el "a" [("href", "#" ++ anchor a)] [text a.title]] | a <- as]] | (t, as) <- tags])]
+  , el "main" [] (
+      el "header" [] (el "h1" [] [text d.title] : paragraphs d.about ++
+        [ el "dl" [] (fact "Address" [code (base ++ d.at)] ++ (if d.bearer then fact "Key" [text "In each request, as ", code "Authorization: Bearer", text " and your key."] else [])
+            ++ (if not d.standard then [] else fact "When something is wrong" [text "The status is 400 or more, and the body says why: ", code "code", text " for a program, which does not change, ", code "title", text " for a person, and ", code "errors", text " by field if it is something that was sent."])
+            ++ fact "For your tools" [el "a" [("href", d.at ++ "/openapi.json")] [text "openapi.json"], text ", in OpenAPI 3.1."]) ])
+      : concat [[el "h2" [] [text t] | t /= ""] ++ map (request base d.bearer) as | (t, as) <- tags]) ]
+  where
+    tags = [(t, [a | a <- d.asked, a.tag == t]) | t <- nub (map (.tag) d.asked)]
+    fact name what = [el "dt" [] [text name], el "dd" [] what]
+
+code :: String -> Html
+code t = el "code" [] [text t]
+
+paragraphs :: String -> [Html]
+paragraphs t = [el "p" [] [text p] | p <- S.splitOn "\n\n" t, p /= ""]
+
+anchor :: Asked -> String
+anchor a = S.toLower a.method ++ S.map (\c -> if S.elem c "/{}" then '-' else c) (S.replace "}" "" a.path)
+
+request :: String -> Bool -> Asked -> Html
+request base bearer a = el "article" [("id", anchor a)]
+  [ el "div" [("class", "says")] (
+      [ el "h3" [] [el "a" [("href", "#" ++ anchor a)] [text a.title]]
+      , el "p" [("class", "path")] [el "b" [("class", S.toLower a.method)] [text a.method], text " ", many (pathPieces a.path)] ]
+      ++ paragraphs a.about ++ concat [table caption is | (place, caption) <- places, is <- [[i | i <- a.inputs, i.place == place]], not (null is)])
+  , el "div" [("class", "shows")] [block "Request" (curl base bearer a), if a.status == 204 then el "p" [] [text "It answers 204, with nothing more."] else block ("Answer " ++ show a.status) (encodePretty a.sample)] ]
+  where
+    places = [(InPath, "In the address"), (InQuery, "After ? in the address"), (InHeader, "In a header"), (InBody, "In the body, as JSON")]
+
+-- What is to be changed for something else is told apart.
+pathPieces :: String -> [Html]
+pathPieces p = case S.breakOn "{" p of
+  (before, "") -> [code before]
+  (before, rest) -> let (name, after) = S.breakOn "}" rest in [code before, el "var" [] [text (name ++ "}")]] ++ (if S.drop 1 after == "" then [] else pathPieces (S.drop 1 after))
+
+table :: String -> [Input] -> [Html]
+table caption is = [el "table" [] [el "caption" [] [text caption], el "tbody" [] (concatMap (row "") is)]]
+  where
+    row before i = el "tr" [] [el "th" [("scope", "row")] [code (before ++ i.name), if i.must then none else el "span" [] [text " optional"]], el "td" [] ([el "span" [] [text i.kind]] ++ [el "p" [] [text i.about] | i.about /= ""])]
+      : concatMap (row (before ++ i.name ++ ".")) i.inside
+
+block :: String -> String -> Html
+block what t = el "figure" [] [el "figcaption" [] [text what, el "button" [("type", "button")] [text "Copy"]], el "pre" [("tabindex", "0")] [text t]]
+
+-- How it is asked, to copy: with what it wants, or all if it wants nothing of the body.
+curl :: String -> Bool -> Asked -> String
+curl base bearer a = S.intercalate " \\\n  " (
+  ["curl " ++ (if a.method == "GET" then "" else "-X " ++ a.method ++ " ") ++ quoted (base ++ foldl (\p i -> S.replace ("{" ++ i.name ++ "}") (plain i.example) p) a.path (at InPath) ++ query)]
+  ++ ["-H \"Authorization: Bearer $KEY\"" | bearer] ++ ["-H " ++ quoted (i.name ++ ": " ++ plain i.example) | i <- wanted InHeader]
+  ++ (if null (at InBody) then [] else ["-H 'Content-Type: application/json'", "-d " ++ quoted (encode (object [i.name .= i.example | i <- body]))]))
+  where
+    at place = [i | i <- a.inputs, i.place == place]
+    wanted place = filter (.must) (at place)
+    body = if null (wanted InBody) then at InBody else wanted InBody
+    query = case [i.name ++ "=" ++ plain i.example | i <- wanted InQuery] of { [] -> ""; qs -> "?" ++ S.intercalate "&" qs }
+    plain = \case { JString t -> t; j -> encode j }
+    quoted t = if S.any (`S.elem` " ?&'\"{}[]$*#;<>|()") t then "'" ++ S.replace "'" "'\\''" t ++ "'" else t

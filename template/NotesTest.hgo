@@ -1,8 +1,12 @@
-module NotesTest (isKept, isNotEmpty) where
+module NotesTest (isKept, isNotEmpty, isAsked, isWellSaid) where
 
+import Api
+import Lif.Endpoint (mistakes)
 import Lif.Sql
 import Lif.Test
 import Migrations
+import Network.HTTP (request, withBody)
+import Network.HTTP.Server (answer)
 import Notes
 import Test.QuickCheck
 
@@ -14,3 +18,13 @@ isKept = onDatabase migrations $ \db -> do
 
 isNotEmpty :: Property
 isNotEmpty = onDatabase migrations (\db -> (=== Left Empty) <$> transaction db (write (New {body = " "})))
+
+-- Over HTTP, with no server.
+isAsked :: Property
+isAsked = onDatabase migrations $ \db -> do
+  made <- answer (api db) (withBody "application/json" "{\"body\": \"bread\"}" (request "POST" "/notes"))
+  wrong <- answer (api db) (withBody "application/json" "{}" (request "POST" "/notes"))
+  pure (map (.status) [made, wrong] === [201, 422])
+
+isWellSaid :: Property
+isWellSaid = onDatabase migrations (\db -> pure (mistakes (requests db) === []))

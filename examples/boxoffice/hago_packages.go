@@ -7,6 +7,7 @@
 package main
 
 import (
+	_ "github.com/Ragnagrok/lif/clock"
 	_ "github.com/Ragnagrok/lif/pg"
 	_ "github.com/Ragnagrok/lif/safe"
 )

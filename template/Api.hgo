@@ -1,30 +1,32 @@
 -- The application over HTTP: what is asked, and how each problem is answered.
-module Api (api, failed) where
+-- What is said here is what GET /docs shows, and /openapi.json.
+module Api (api, requests, failed) where
 
-import Data.Json (FromJson, ToJson, decode, object, (.=))
-import Lif.Sql hiding ((.=))
-import Network.HTTP.Server
+import Data.Time (fromUnix)
+import Lif.Endpoint
+import Lif.Sql
+import Network.HTTP.Server (Response, Route)
 import Notes
 
 api :: DB -> [Route]
-api db =
-  [ route "POST /notes" (\r -> reading r (\new -> either problem (withStatus 201 . json) <$> transaction db (write new)))
-  , route "GET /notes/{id}" (\r -> case read (pathValue "id" r) of
-      Just n -> answered (note n)
-      Nothing -> pure (problem NotFound))
-  , route "/" (\_ -> pure (problem NotFound))
+api db = serving notes' (requests db) ++ reference notes' (requests db)
+  where notes' = apiOf "Notes" (\_ -> pure (Right ())) refused
+
+requests :: DB -> [Endpoint () Refusal]
+requests db =
+  [ (endpoint "POST /notes" "Write a note" (New <$> inBody "body" (text 1000) "What it says") bread (\() -> transaction db . write)) {status = 201}
+  , endpoint "GET /notes/{id}" "Read a note" (inPath "id" (int 1 maxBound) "Its number") bread (\() -> transaction db . note)
   ]
-  where
-    answered t = either problem json <$> transaction db t
 
-reading :: FromJson a => Request -> (a -> IO Response) -> IO Response
-reading r go = either (\why -> pure (failed 400 why)) go (decode r.body)
+-- An example, for who reads what the API is.
+bread :: Note
+bread = Note {id = 1, body = "Buy bread", created_at = fromUnix 1800000000}
 
-problem :: Problem -> Response
-problem = \case
-  Empty -> failed 422 "A note says something"
-  NotFound -> failed 404 "There is no such thing here"
+refused :: Refusal -> Problem
+refused = \case
+  Empty -> problem 422 "empty" "A note says something."
+  NotFound -> problem 404 "not_found" "There is no such note."
 
--- Also what the server answers by itself, as a 500 when a handler fails: see Server.hgo.
+-- What the server answers by itself: see Server.hgo.
 failed :: Int -> String -> Response
-failed status why = withStatus status (json (object ["error" .= why]))
+failed status why = answered (problem status "http" why)

@@ -1,79 +1,77 @@
--- The box office over HTTP: what is asked, and how each problem is answered.
-module Api (api) where
+-- The box office over HTTP: what is asked, and how each problem is answered. GET /docs shows it.
+module Api (api, requests) where
 
 import BoxOffice
-import Control.Exception (try)
-import Data.Char (isDigit, toLower)
+import Data.Char (toLower)
 import Data.Json
 import qualified Data.String as S
-import Data.Time (iso8601, utc)
+import Data.Time (fromUnix, iso8601, utc)
+import qualified Lif.Endpoint
+import Lif.Endpoint hiding (Problem)
 import Lif.Sql hiding ((.=))
-import Network.HTTP.Server
+import Network.HTTP.Server hiding (json, text)
+import qualified Network.HTTP.Server as Http
 import Status
-import System.Log (logError)
 
 -- With how many seconds seats are held for.
 api :: DB -> Int -> [Route]
-api db seconds =
-  [ on "POST /events" (\r -> reading r (\new -> created eventJson <$> run db (newEvent new)))
-  , on "GET /events/{id}" (numbered (\n -> found eventJson <$> run db (event n)))
-  , on "GET /events/{id}/report" (numbered (\n -> found reportJson <$> run db (report n)))
-  , on "POST /orders" $ \r -> case header "Idempotency-Key" r of
-      Nothing -> pure (failed 400 "missing_key")
-      Just "" -> pure (failed 400 "missing_key")
-      Just key | isKey key -> reading r (\new -> created orderJson <$> run db (place seconds key new))
-               | otherwise -> pure (problem Invalid)
-  , on "GET /orders" $ \r -> case (queryParam "event" r >>= number, number <$> queryParam "before" r) of
-      (Just n, Nothing) -> found ordersJson <$> run db (ordersOf n Nothing)
-      (Just n, Just (Just before)) -> found ordersJson <$> run db (ordersOf n (Just before))
-      _ -> pure (problem Invalid)
-  , on "GET /orders/{id}" (numbered (\n -> found orderJson <$> run db (order n)))
-  , on "POST /orders/{id}/pay" (numbered (\n -> found orderJson <$> run db (pay n)))
-  , on "POST /orders/{id}/cancel" (numbered (\n -> found orderJson <$> run db (cancel n)))
-  , on "/" (\_ -> pure (problem NotFound))
-  ]
+api db seconds = serving office (requests db seconds) ++ reference office (requests db seconds) ++ [route "/" (\_ -> pure (written (refused NotFound)))]
+  where
+    office = (apiOf "The box office" (\_ -> pure (Right ())) refused)
+      {written = Just (\_ -> written), about = "Tickets of events, which are held while they are paid.\n\nWhat is not done is answered with a status of 400 or more, and {\"error\": \"sold_out\"}, or whatever it is."}
 
--- A route whose failures are answered as JSON too.
-on :: String -> (Request -> IO Response) -> Route
-on pattern handler = route pattern $ \r -> try (handler r) >>= \case
-  Right a -> pure a
-  Left why -> do
-    logError "a request failed" ["route" .= pattern, "why" .= why]
-    pure (failed 500 "internal")
+requests :: DB -> Int -> [Endpoint () Problem]
+requests db seconds =
+  [ (asked "POST /events" "Open an event" event' eventJson hamlet newEvent) {status = 201}
+  , asked "GET /events/{id}" "See an event" (numbered "Of the event") eventJson hamlet event
+  , asked "GET /events/{id}/report" "What an event sold" (numbered "Of the event") reportJson (Report {orders = [(Held, 1), (Paid, 2)], revenue = 10000}) report
+  , (asked "POST /orders" "Place an order" ((,) <$> key <*> order') orderJson two (uncurry (place seconds)))
+      {status = 201, about = "It holds the seats for " ++ show seconds ++ " seconds. Asked again with the same key, it answers the order that there is."}
+  , asked "GET /orders" "The orders of an event" ((,) <$> inQuery "event" (int 0 maxBound) "Which" <*> ifGiven (inQuery "before" (int 0 maxBound) "Those older than this order"))
+      ordersJson [two] (uncurry ordersOf)
+  , asked "GET /orders/{id}" "See an order" (numbered "Of the order") orderJson two order
+  , asked "POST /orders/{id}/pay" "Pay an order" (numbered "Of the order") orderJson (two {status = Paying}) pay
+  , asked "POST /orders/{id}/cancel" "Cancel an order" (numbered "Of the order") orderJson (two {status = Cancelled}) cancel
+  ]
+  where
+    hamlet = Event {id = 1, name = "Hamlet", price = 2500, capacity = 300, held = 2, sold = 0}
+    two = Order {id = 1, event = 1, email = "ana@example.com", quantity = 2, total = 5000, status = Held, expiresAt = fromUnix 1800000000}
+    asked :: String -> String -> Takes a -> (b -> Json) -> b -> (a -> Tx Problem b) -> Endpoint () Problem
+    asked pattern title takes write sample tx = endpoint pattern title takes (write sample) (\_ a -> fmap write <$> run db (tx a))
 
 -- What is asked ---------------------------------------------------------
 
-reading :: FromJson a => Request -> (a -> IO Response) -> IO Response
-reading r go = case decode r.body of
-  Left _ -> pure (failed 400 "bad_json")
-  Right document -> either (\_ -> pure (problem Invalid)) go (fromJson document)
+numbered :: String -> Takes Int
+numbered = inPath "id" (int 0 maxBound)
 
-numbered :: (Int -> IO Response) -> Request -> IO Response
-numbered go r = maybe (pure (problem NotFound)) go (number (pathValue "id" r))
+event' :: Takes NewEvent
+event' = NewEvent <$> inBody "name" (like "Hamlet" (text 100)) "What is seen" <*> inBody "price" (like (2500 :: Int) (int 1 10000000)) "Of a seat, in cents" <*> inBody "capacity" (like (300 :: Int) (int 1 100000)) "How many seats"
 
-number :: String -> Maybe Int
-number s = if S.all isDigit s then read s else Nothing
+order' :: Takes NewOrder
+order' = NewOrder <$> inBody "event" (int minBound maxBound) "Which" <*> inBody "email" email "Who buys" <*> inBody "quantity" (int 1 10) "How many seats"
 
 -- '\xFFFD' is what is read where there were bytes that are no character.
-isKey :: String -> Bool
-isKey key = S.length key <= 100 && isText key && not (S.elem '\xFFFD' key)
+key :: Takes String
+key = inHeader "Idempotency-Key" (where' HasBadCharacter (not . S.elem '\xFFFD') (text 100)) "One of yours for each order"
 
 -- What is answered ------------------------------------------------------
 
-found, created :: (a -> Json) -> Either Problem a -> Response
-found write = either problem (json . write)
-created write = either problem (withStatus 201 . json . write)
+refused :: Problem -> Lif.Endpoint.Problem
+refused = \case
+  NotFound -> problem 404 "not_found" "There is no such thing."
+  SoldOut -> problem 409 "sold_out" "There are not so many seats."
+  WrongState -> problem 409 "wrong_state" "The order is not in a state for that."
+  Invalid -> problem 422 "invalid" "Something is out of its limits."
+  KeyReused -> problem 422 "key_reused" "The key was used for another order."
 
-problem :: Problem -> Response
-problem = \case
-  NotFound -> failed 404 "not_found"
-  SoldOut -> failed 409 "sold_out"
-  WrongState -> failed 409 "wrong_state"
-  Invalid -> failed 422 "invalid"
-  KeyReused -> failed 422 "key_reused"
-
-failed :: Int -> String -> Response
-failed status code = withStatus status (json (object ["error" .= code]))
+-- As it was agreed with who asks, which is not how Lif would.
+written :: Lif.Endpoint.Problem -> Response
+written p = withStatus status (Http.json (object ["error" .= code]))
+  where
+    (status, code) = case p.fields of
+       (_, NotJson _) : _ -> (400, "bad_json")
+       fields | lookup "Idempotency-Key" fields == Just IsMissing -> (400, "missing_key")
+       _ -> (p.status, p.code)
 
 eventJson :: Event -> Json
 eventJson e = object

@@ -217,6 +217,19 @@ no test had: `greatest(10, null)` is 10, so workers with nothing to do looked a 
 
 Not there: the steps of a flow that ended, which go with it; `enqueue` does not say the number of the job.
 
+## A request is said once (2026-12-28)
+
+The API of the example had each request written twice, once to do it and once to tell it, until it was made a value that does both. `Lif.Endpoint` is that value, for any application.
+
+- **What it takes is an applicative,** as what a query reads is: `Takes a` has the inputs, to be told, and the function that reads them. It is not a monad, since then what is read later could depend on what was read
+  before, and nobody could say what the request takes without asking it. It is also why all that is wrong is said at once.
+- **The schema is not derived from a type.** `email :: String` says nothing of its limits nor of what it is for, and an annotation on each field would be a language inside the language. The type of the program stays as the program wants it.
+- **The answer is told by an example,** which has the type of what is given: it cannot have another shape. What an example cannot tell is what a `null` may be, and that a list with nothing in it has something.
+- **What is wrong is a value,** `Wrong`, and not a text: an application with three languages, or with a shape for its errors that was agreed before, writes them itself. The box office does.
+- **In an address all is a text,** and a number there is one; in a body `"1"` is not `1`. The first version took it, and the test of what was agreed for the box office found it.
+- **What the types do not see** is in `mistakes`, for a test: an `{id}` that nobody takes is one.
+- **The page is of the server,** as those of `Lif.Watch`, with nothing from elsewhere. It has no form to try a request, but the `curl` to copy: whoever wants more gives `openapi.json` to the tool that they use.
+
 ## The example: a platform of gift cards
 
 Stores sell gift cards, vouchers and discounts through channels, and redeem them at the counter.

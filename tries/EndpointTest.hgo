@@ -1,0 +1,112 @@
+-- What a request of an API says of itself is what it does: hago test -i . tries/EndpointTest.hgo
+module EndpointTest
+  ( readsWhatItTakes, saysAllThatIsWrong, whatIsNotGivenIsNothing, anAddressThatCannotBeIsNotFound, onlyWhoMayAsks, refusesInItsWords
+  , aFailureSaysNothingOfItself, speaksAnotherLanguage, aNumberIsNoText, answersNothing, describesWhatItTakes, everyExampleIsTaken, thePageEscapes, findsMistakes
+  ) where
+
+import Data.Json hiding (field)
+import qualified Data.String as S
+import Lif.Endpoint
+import qualified Network.HTTP
+import Network.HTTP (withBody)
+import Network.HTTP.Server (Response, answer, header, withHeader)
+import qualified Network.HTTP.Server as Http
+import Test.QuickCheck
+
+data Line = Line {sku :: String, many :: Int}
+  deriving (Eq, Show, ToJson)
+
+data Order = Order {id :: Int, email :: String, lines' :: [Line], gift :: Maybe Bool, page :: Maybe Int}
+  deriving (Eq, Show, ToJson)
+
+data No = NotThere | Closed
+  deriving (Eq, Show)
+
+shop :: Api String No
+shop = (apiOf "The <shop>" who (\case { NotThere -> problem 404 "no_order" "There is no such order."; Closed -> problem 409 "closed" "It is closed." })) {at = "/api", bearer = True, about = "Sells.\n\nAnd <b>buys</b>."}
+  where who r = pure (case header "Authorization" r of { Just "Bearer ana" -> Right "ana"; _ -> Left (problem 401 "who" "Who are you?") })
+
+requests :: [Endpoint String No]
+requests =
+  [ (endpoint "PUT /orders/{id}" "Change an order" order (Order 1 "ana@example.com" [Line "a" 2] Nothing Nothing) change) {about = "While it is open.", tag = "Orders"}
+  , (endpoint "DELETE /orders/{id}" "Forget an order" (inPath "id" (int 1 maxBound) "Its number") () (\_ _ -> pure (Right ()))) {status = 204, tag = "Orders"}
+  , endpoint "GET /orders" "The orders" (ifGiven (inQuery "state" (oneOf [("open", True), ("closed", False)]) "Only those")) ["a" :: String] (\_ open -> pure (Right [show open]))
+  ]
+  where
+    order = Order <$> inPath "id" (int 1 maxBound) "Its number" <*> inBody "email" email "Whose it is"
+      <*> inBody "lines" (listOf 2 (group (Line <$> inBody "sku" (text 5) "What" <*> inBody "many" (int 1 9) "How many"))) "What it has"
+      <*> ifGiven (inBody "gift" bool "Whether it is wrapped") <*> ifGiven (inQuery "page" (int 1 9) "Which")
+    change _ o
+      | o.id == 7 = pure (Left Closed)
+      | o.id == 8 = pure (error "the password is 1234")
+      | otherwise = pure (Right o)
+
+asked :: String -> String -> String -> IO Response
+asked method path body = answer (serving shop requests ++ reference shop requests) (withHeader "Authorization" "Bearer ana" (withBody "application/json" body (Network.HTTP.request method path)))
+
+good :: String
+good = "{\"email\":\"bo@example.com\",\"lines\":[{\"sku\":\"x\",\"many\":3}]}"
+
+is :: IO Response -> (Int, String) -> Property
+is go (status, body) = ioProperty (go >>= \r -> pure ((r.status, r.body) === (status, body)))
+
+readsWhatItTakes :: Property
+readsWhatItTakes = asked "PUT" "/api/orders/3?page=2" good `is` (200, encode (Order 3 "bo@example.com" [Line "x" 3] Nothing (Just 2)))
+
+saysAllThatIsWrong :: Property
+saysAllThatIsWrong = asked "PUT" "/api/orders/3?page=x" "{\"email\":\"bo\",\"lines\":[{\"sku\":\"x\",\"many\":3},{\"sku\":\"\"}],\"gift\":1}" `is` (422, "{\"status\":422,\"code\":\"invalid\",\"title\":\"Some of what was sent is not right.\",\"errors\":{\"email\":\"It is not an address of mail.\",\"lines\":\"2: sku: It is empty.\",\"gift\":\"It is not true nor false.\",\"page\":\"It is not a whole number from 1 to 9.\"}}")
+
+whatIsNotGivenIsNothing :: Property
+whatIsNotGivenIsNothing = conjoin [asked "GET" "/api/orders" "" `is` (200, "[\"Nothing\"]"), asked "GET" "/api/orders?state=closed" "" `is` (200, "[\"Just False\"]"), asked "GET" "/api/orders?state=" "" `is` (200, "[\"Nothing\"]")]
+
+anAddressThatCannotBeIsNotFound :: Property
+anAddressThatCannotBeIsNotFound = conjoin [statusOf (asked "PUT" ("/api/orders/" ++ n) good) 404 | n <- ["x", "0", "99999999999999999999"]]
+
+statusOf :: IO Response -> Int -> Property
+statusOf go n = ioProperty ((\r -> r.status === n) <$> go)
+
+onlyWhoMayAsks :: Property
+onlyWhoMayAsks = statusOf (answer (serving shop requests) (Network.HTTP.request "GET" "/api/orders")) 401
+
+refusesInItsWords :: Property
+refusesInItsWords = asked "PUT" "/api/orders/7" good `is` (409, "{\"status\":409,\"code\":\"closed\",\"title\":\"It is closed.\"}")
+
+aFailureSaysNothingOfItself :: Property
+aFailureSaysNothingOfItself = asked "PUT" "/api/orders/8" good `is` (500, "{\"status\":500,\"code\":\"internal\",\"title\":\"Something of ours failed.\"}")
+
+speaksAnotherLanguage :: Property
+speaksAnotherLanguage = answer (serving (shop {written = Just spanish}) requests) (withHeader "Authorization" "Bearer ana" (withBody "application/json" "{}" (Network.HTTP.request "PUT" "/api/orders/1"))) `is` (422, "{\"email\":\"Falta.\",\"lines\":\"Falta.\"}")
+  where
+    spanish _ p = Http.withStatus p.status (Http.json (object [name .= (case why of { IsMissing -> "Falta."; _ -> said why }) | (name, why) <- p.fields]))
+
+-- But in an address, where all is one.
+aNumberIsNoText :: Property
+aNumberIsNoText = conjoin [statusOf (asked "PUT" ("/api/orders/3?page=" ++ page) (S.replace "3" n good)) status | (n, page, status) <- [("3", "2", 200), ("\"3\"", "2", 422), ("3", "2x", 422), ("3.5", "2", 422)]]
+
+answersNothing :: Property
+answersNothing = asked "DELETE" "/api/orders/3" "" `is` (204, "")
+
+describesWhatItTakes :: Property
+describesWhatItTakes = ioProperty $ do
+  r <- asked "GET" "/api/openapi.json" ""
+  let at' keys = decodeWith (foldr (\k d -> fieldWith k d) decoder keys) r.body :: Either String Json
+      body = ["paths", "/api/orders/{id}", "put", "requestBody", "content", "application/json", "schema"]
+  pure (conjoin
+    [ at' (body ++ ["required"]) === Right (toJson (["email", "lines"] :: [String]))
+    , at' (body ++ ["properties", "lines", "items", "properties", "many", "maximum"]) === Right (toJson (9 :: Int))
+    , at' ["components", "securitySchemes", "key", "scheme"] === Right (JString "bearer") ])
+
+everyExampleIsTaken :: Property
+everyExampleIsTaken = mistakes requests === []
+
+-- What the application says of itself is a text, and the page runs nothing but its own.
+thePageEscapes :: Property
+thePageEscapes = ioProperty $ do
+  r <- answer (reference shop requests) (withHeader "Host" "x\"><script>" (Network.HTTP.request "GET" "/api/docs"))
+  pure (conjoin [counterexample t (S.isInfixOf t r.body === there) | (t, there) <- [("The &lt;shop&gt;", True), ("<b>buys", False), ("><script>", False), ("lines.sku", True), ("Bearer $KEY", True)]] .&&. (maybe False (S.isInfixOf "default-src 'none'") (header "Content-Security-Policy" r) === True))
+
+findsMistakes :: Property
+findsMistakes = mistakes [e, e] === ["GET /a/{b}: b is in the path, and is not taken", "GET /a/{b}: c is taken of the path, which has it not", "GET /a/{b}: d is taken of the body, and a GET has none", "GET /a/{b}: the example of d would be refused"] ++ ["GET /a/{b}: b is in the path, and is not taken", "GET /a/{b}: c is taken of the path, which has it not", "GET /a/{b}: d is taken of the body, and a GET has none", "GET /a/{b}: the example of d would be refused", "GET /a/{b}: it is there twice"]
+  where
+    e :: Endpoint () No
+    e = endpoint "GET /a/{b}" "" ((,) <$> inPath "c" (int 1 2) "" <*> inBody "d" (like (5 :: Int) (int 1 2)) "") () (\_ _ -> pure (Right ()))

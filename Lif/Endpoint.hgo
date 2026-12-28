@@ -1,0 +1,352 @@
+-- A request of an API, said once: what it takes, what it gives and what it does.
+--
+--   endpoint "POST /orders" "Place an order"
+--     (NewOrder <$> inBody "event" (int 1 1000000) "Which event"
+--               <*> inBody "email" email "Where the tickets go"
+--               <*> ifGiven (inBody "note" (text 200) "For who is at the door"))
+--     sampleOrder
+--     (\who new -> transaction db (place who new))
+--
+-- From that it is read, with all that is wrong said at once; answered; and described, in OpenAPI. So a field cannot be
+-- in the reference and not in the program, nor what is answered be of another shape than what the reference shows.
+module Lif.Endpoint
+  ( Endpoint (..), endpoint, serving, reference, Api (..), apiOf, Problem (..), problem, answered, Wrong (..), said
+  , Takes, inPath, inQuery, inHeader, inBody, ifGiven
+  , Value (..), text, anyText, int, bool, money, day, instant, email, oneOf, listOf, group, json, where', like
+  , openApi, mistakes
+  ) where
+
+import Control.Exception (try)
+import Data.Json hiding (field)
+import Data.List (nub)
+import Data.Maybe (isJust, isNothing)
+import qualified Data.String as S
+import Data.Time (Time, parse)
+import Lif.Clock (startOf)
+import Lif.Html (secured)
+import Lif.Money (Money, amount, parseAmount, units)
+import Lif.Reference
+import Lif.Safe (letterDigits, token)
+import Network.HTTP.Server hiding (json, text)
+import qualified Network.HTTP.Server as Http
+import System.Log (logError)
+
+-- Values ----------------------------------------------------------------
+
+-- How something is read from JSON, or what is wrong with it; how that is said to a person; its schema; one of them, as an
+-- example; and what it has inside, if it is an object.
+data Value a = Value {reads :: Json -> Either Wrong a, kind :: String, schema :: [(String, Json)], example :: Json, inside :: [Input]}
+
+instance Functor Value where
+  fmap f v = v {reads = fmap f . v.reads}
+
+-- What is wrong with something that was sent. An application that speaks another language says them itself.
+data Wrong
+  = IsMissing
+  | NotText | IsEmpty | IsTooLong Int | HasBadCharacter
+  | NotWhole Int Int -- from one to the other
+  | NotBool | NotAmount | NotDay | NotInstant | NotEmail
+  | NotOneOf [String]
+  | NotList | AreTooMany Int
+  | NotObject | NotJson String
+  | Because String -- in the words of the application
+  | Inside String Wrong -- in a field of an object, or a place of a list
+  deriving (Eq, Show)
+
+said :: Wrong -> String
+said = \case
+  IsMissing -> "It is missing."
+  NotText -> "It is not a text."
+  IsEmpty -> "It is empty."
+  IsTooLong most -> "It has over " ++ show most ++ " characters."
+  HasBadCharacter -> "It has a character that is not of a text."
+  NotWhole least most -> "It is not " ++ wholeKind least most ++ "."
+  NotBool -> "It is not true nor false."
+  NotAmount -> "It is not an amount, as \"1200.50\"."
+  NotDay -> "It is not a day, as 2027-03-21."
+  NotInstant -> "It is not an instant, as 2027-03-21T15:00:00Z."
+  NotEmail -> "It is not an address of mail."
+  NotOneOf names -> "It is not one of these: " ++ S.intercalate ", " names ++ "."
+  NotList -> "It is not a list."
+  AreTooMany most -> "It has over " ++ show most ++ "."
+  NotObject -> "It is not an object."
+  NotJson why -> "It is not JSON: " ++ why ++ "."
+  Because why -> why
+  Inside where'' why -> where'' ++ ": " ++ said why
+
+-- A text that says something, of so many characters at most.
+text :: Int -> Value String
+text most = whole {reads = \x -> whole.reads x >>= \t -> if S.strip t == "" then Left IsEmpty else Right t, schema = ("minLength" .= (1 :: Int)) : whole.schema}
+  where whole = anyText most
+
+-- Also an empty one.
+anyText :: Int -> Value String
+anyText most = Value
+  { kind = "text, up to " ++ show most ++ " characters", schema = ["type" .= ("string" :: String), "maxLength" .= most], example = JString (S.take most "text"), inside = []
+  , reads = \case
+      JString t | S.length t > most -> Left (IsTooLong most)
+                | S.elem '\0' t -> Left HasBadCharacter -- Postgres does not take it
+                | otherwise -> Right t
+      _ -> Left NotText }
+
+-- From one to the other.
+int :: Int -> Int -> Value Int
+int least most = Value
+  { kind = wholeKind least most, example = toJson (max least (min most 1)), inside = []
+  , schema = ("type" .= ("integer" :: String)) : ["minimum" .= least | least > minBound] ++ ["maximum" .= most | most < maxBound]
+  , reads = \x -> case fromJson x of
+      Right n | n >= least, n <= most -> Right n
+      _ -> Left (NotWhole least most) }
+
+wholeKind :: Int -> Int -> String
+wholeKind least most = "a whole number" ++ case (least > minBound, most < maxBound) of
+  (True, True) -> " from " ++ show least ++ " to " ++ show most
+  (True, False) -> " from " ++ show least ++ " on"
+  (False, True) -> " up to " ++ show most
+  _ -> ""
+
+bool :: Value Bool
+bool = Value
+  { kind = "true or false", schema = ["type" .= ("boolean" :: String)], example = JBool True, inside = []
+  , reads = \case
+      JBool b -> Right b
+      _ -> Left NotBool }
+
+-- Exact, as "35000.0000": a number of JSON is not.
+money :: Value Money
+money = Value
+  { kind = "an exact amount, in a text", schema = ["type" .= ("string" :: String), "pattern" .= ("^-?\\d+(\\.\\d{1,4})?$" :: String)], example = toJson (amount (units 1200)), inside = []
+  , reads = \x -> maybe (Left NotAmount) Right (case x of { JString t -> parseAmount t; _ -> Nothing }) }
+
+day :: Value String
+day = Value
+  { kind = "a day, as 2027-03-21", schema = ["type" .= ("string" :: String), "format" .= ("date" :: String)], example = JString "2027-03-21", inside = []
+  , reads = \case
+      JString t | isJust (startOf "UTC" t) -> Right t
+      _ -> Left NotDay }
+
+-- A + in an address that was not escaped is read as a space.
+instant :: Value Time
+instant = Value
+  { kind = "an instant, as 2027-03-21T15:00:00Z", schema = ["type" .= ("string" :: String), "format" .= ("date-time" :: String)], example = JString "2027-03-21T15:00:00Z", inside = []
+  , reads = \case
+      JString t | Right at <- parse "2006-01-02T15:04:05Z07:00" (S.replace " " "+" t) -> Right at
+      _ -> Left NotInstant }
+
+email :: Value String
+email = (like "ana@example.com" (where' NotEmail isEmail (text 254))) {kind = "an address of mail"}
+  where
+    isEmail t = case S.splitOn "@" t of
+      [who, at] -> who /= "" && at /= "" && not (S.any (<= ' ') t)
+      _ -> False
+
+oneOf :: [(String, a)] -> Value a
+oneOf names = Value
+  { kind = S.intercalate " or " (map fst names), schema = ["type" .= ("string" :: String), "enum" .= map fst names], example = maybe JNull (JString . fst) (head names), inside = []
+  , reads = \x -> maybe (Left (NotOneOf (map fst names))) Right (case x of { JString t -> lookup t names; _ -> Nothing }) }
+
+-- So many at most.
+listOf :: Int -> Value a -> Value [a]
+listOf most v = Value
+  { kind = "a list, up to " ++ show most ++ ", each " ++ v.kind, schema = ["type" .= ("array" :: String), "maxItems" .= most, "items" .= object v.schema], example = JArray [v.example], inside = v.inside
+  , reads = \case
+      JArray xs | length xs > most -> Left (AreTooMany most)
+                | otherwise -> sequence [either (Left . Inside (show n)) Right (v.reads x) | (n, x) <- zip [1 :: Int ..] xs]
+      _ -> Left NotList }
+
+-- An object, whose fields are as those of the body.
+group :: Takes a -> Value a
+group t = Value
+  { kind = "an object", schema = fieldsSchema t.inputs, example = object [i.name .= i.example | i <- t.inputs], inside = t.inputs
+  , reads = \case
+      JObject body -> case t.taken (Sent {body, request = Nothing}) of
+        Left ((_, name, why) : _) -> Left (Inside name why)
+        Left [] -> Left NotObject
+        Right a -> Right a
+      _ -> Left NotObject }
+
+-- Whatever it is, of so many characters at most.
+json :: Int -> Value Json
+json most = Value {kind = "anything, up to " ++ show most ++ " characters", schema = [], example = object [], inside = [], reads = \x -> if S.length (encode x) > most then Left (IsTooLong most) else Right x}
+
+-- One of those that are so, and what is wrong with the others.
+where' :: Wrong -> (a -> Bool) -> Value a -> Value a
+where' why ok v = v {reads = \x -> v.reads x >>= \a -> if ok a then Right a else Left why}
+
+-- With another example.
+like :: ToJson b => b -> Value a -> Value a
+like x v = v {example = toJson x}
+
+-- What it takes ------------------------------------------------------------
+
+data Sent = Sent {body :: [(String, Json)], request :: Maybe Request}
+
+-- Some inputs, and what they are when they are read: with <$> and <*> they make a record.
+data Takes a = Takes {inputs :: [Input], taken :: Sent -> Either [(Place, String, Wrong)] a}
+
+instance Functor Takes where
+  fmap f t = t {taken = fmap f . t.taken}
+
+instance Applicative Takes where
+  pure a = Takes {inputs = [], taken = \_ -> Right a}
+  f <*> t = Takes {inputs = f.inputs ++ t.inputs, taken = \s -> case (f.taken s, t.taken s) of
+    (Left a, Left b) -> Left (a ++ b)
+    (Left a, _) -> Left a
+    (_, Left b) -> Left b
+    (Right g, Right a) -> Right (g a)}
+
+-- Its name, how it is, and what it is for.
+inPath, inQuery, inHeader, inBody :: String -> Value a -> String -> Takes a
+inPath = input InPath
+inQuery = input InQuery
+inHeader = input InHeader
+inBody = input InBody
+
+input :: Place -> String -> Value a -> String -> Takes a
+input place name v about = Takes
+  { inputs = [Input {place, name, about, must = True, kind = v.kind, schema = v.schema, example = v.example, inside = v.inside, good = either (const False) (const True) (v.reads v.example)}]
+  , taken = \s -> case sentAs place name s of
+      JNull -> Left [(place, name, IsMissing)]
+      x -> either (\why -> Left [(place, name, why)]) Right (v.reads (if place == InBody then x else bare v x)) }
+
+-- In an address or a header all is a text, a number and a yes too.
+bare :: Value a -> Json -> Json
+bare v x = case (lookup "type" v.schema, x) of
+  (Just (JString kind'), JString t) | kind' `elem` ["integer", "boolean"] -> either (const x) (\j -> j) (decode t)
+  _ -> x
+
+-- Nothing if none of them was sent, or they are null.
+ifGiven :: Takes a -> Takes (Maybe a)
+ifGiven t = Takes
+  { inputs = [i {must = False} | i <- t.inputs]
+  , taken = \s -> if all (\i -> sentAs i.place i.name s == JNull) t.inputs then Right Nothing else Just <$> t.taken s }
+
+sentAs :: Place -> String -> Sent -> Json
+sentAs place name s = case place of
+  InBody -> fromMaybe JNull (lookup name s.body)
+  InPath -> ofRequest (Just . pathValue name)
+  InQuery -> ofRequest (queryParam name)
+  InHeader -> ofRequest (header name)
+  where
+    ofRequest get = case s.request >>= get of
+      Just t | t /= "" -> JString t
+      _ -> JNull
+
+-- What it does ---------------------------------------------------------------
+
+-- who is what the application knows of who asks, and e is why it may refuse. The rest can be changed when it is made:
+-- (endpoint ...) {status = 201, about = "It is held for ten minutes."}. One with the status 204 answers nothing.
+data Endpoint who e = Endpoint
+  { pattern, title, about, tag :: String
+  , status :: Int
+  , inputs :: [Input]
+  , sample :: Json
+  , act :: who -> Request -> IO (Either (Either [(Place, String, Wrong)] e) Json)
+  }
+
+-- What takes it, as for a route; what it is; what it takes; one of what it gives; and what it does.
+endpoint :: ToJson b => String -> String -> Takes a -> b -> (who -> a -> IO (Either e b)) -> Endpoint who e
+endpoint pattern title takes sample go = Endpoint
+  { pattern, title, about = "", tag = "", status = 200, inputs = takes.inputs, sample = toJson sample
+  , act = \who r -> case bodyOf takes.inputs r >>= \body -> takes.taken (Sent {body, request = Just r}) of
+      Left wrong -> pure (Left (Left wrong))
+      Right a -> either (Left . Right) (Right . toJson) <$> go who a }
+
+bodyOf :: [Input] -> Request -> Either [(Place, String, Wrong)] [(String, Json)]
+bodyOf is r
+  | not (any (\i -> i.place == InBody) is) || S.strip r.body == "" = Right []
+  | otherwise = case decode r.body of
+    Right (JObject fields) -> Right fields
+    Right _ -> Left [(InBody, "body", NotObject)]
+    Left why -> Left [(InBody, "body", NotJson why)]
+
+-- Why something was not done, for a program (code, which does not change) and for a person.
+data Problem = Problem {status :: Int, code, message :: String, fields :: [(String, Wrong)]}
+  deriving (Eq, Show)
+
+problem :: Int -> String -> String -> Problem
+problem status code message = Problem {status, code, message, fields = []}
+
+-- As RFC 9457 has it.
+answered :: Problem -> Response
+answered p = withHeader "Content-Type" "application/problem+json" (withStatus p.status (Http.json (object
+  (["status" .= p.status, "code" .= p.code, "title" .= p.message] ++ ["errors" .= object [name .= said why | (name, why) <- p.fields] | not (null p.fields)]))))
+
+-- at is where the requests are, as "/api/v1", and about is what is said of all of them, in paragraphs. If bearer, who asks shows a key, as
+-- Authorization: Bearer. written is how a problem is answered, for an application with a shape or a language of its own, which it says in about.
+data Api who e = Api
+  { title, version, about, at :: String
+  , bearer :: Bool
+  , asks :: Request -> IO (Either Problem who)
+  , refused :: Request -> e -> Problem
+  , written :: Maybe (Request -> Problem -> Response)
+  }
+
+-- Its title, who asks, or why they may not, and how what is refused is said. The rest is changed as in an endpoint:
+-- (apiOf ...) {at = "/api/v1", bearer = True}.
+apiOf :: String -> (Request -> IO (Either Problem who)) -> (e -> Problem) -> Api who e
+apiOf title asks refused = Api {title, version = "1", about = "", at = "", bearer = False, asks, refused = \_ -> refused, written = Nothing}
+
+serving :: Api who e -> [Endpoint who e] -> [Route]
+serving api es = [route (below api.at e.pattern) (answering api e) | e <- es]
+
+answering :: Api who e -> Endpoint who e -> Request -> IO Response
+answering api e r = try go >>= \case
+  Right a -> pure a
+  Left why -> do
+    logError "a request failed" ["route" .= e.pattern, "why" .= why]
+    pure (writes (problem 500 "internal" "Something of ours failed."))
+  where
+    writes = maybe answered ($ r) api.written
+    go = api.asks r >>= \case
+      Left p -> pure (writes p)
+      Right who -> e.act who r >>= pure . \case
+        -- an address that cannot be is of nothing
+        Left (Left wrong) | any (\(place, _, _) -> place == InPath) wrong -> writes (problem 404 "not_found" "There is nothing at this address.")
+                          | otherwise -> writes ((problem 422 "invalid" "Some of what was sent is not right.") {fields = [(name, why) | (_, name, why) <- wrong]})
+        Left (Right why) -> writes (api.refused r why)
+        Right a -> if e.status == 204 then noContent else withStatus e.status (Http.json a)
+
+below :: String -> String -> String
+below at pattern = let (method, path') = S.breakOn " " pattern in method ++ " " ++ at ++ S.drop 1 path'
+
+-- What they are ----------------------------------------------------------------
+
+-- For who will ask: at/docs, a page to read, and at/openapi.json, for other programs. Anyone sees them.
+reference :: Api who e -> [Endpoint who e] -> [Route]
+reference api es =
+  [ route ("GET " ++ api.at ++ "/openapi.json") (\_ -> pure (Http.json described))
+  , route ("GET " ++ api.at ++ "/docs") $ \r -> do
+      nonce <- token letterDigits 20
+      pure (secured nonce (html (referencePage nonce (base r) (whole api es)))) ]
+  where
+    described = openApi api es
+    base r =
+      let host = fromMaybe "localhost" (header "Host" r)
+          here = any (`S.isPrefixOf` host) ["localhost", "127.0.0.1", "[::1]"]
+       in fromMaybe (if here then "http" else "https") (header "X-Forwarded-Proto" r) ++ "://" ++ host
+
+openApi :: Api who e -> [Endpoint who e] -> Json
+openApi api es = openApiOf (whole api es)
+
+whole :: Api who e -> [Endpoint who e] -> Described
+whole api es = Described {title = api.title, version = api.version, about = api.about, at = api.at, bearer = api.bearer, standard = isNothing api.written, asked = map one es}
+  where
+    one e = let (method, path') = S.breakOn " " e.pattern in
+      Asked {method, path = S.replace "{$}" "" (S.replace "..." "" (api.at ++ S.drop 1 path')), title = e.title, about = e.about, tag = e.tag, status = e.status, inputs = e.inputs, sample = e.sample}
+
+-- What the types do not see, for a test, which wants none: what a path has and nobody takes, or the other way; two that are asked in the same way;
+-- a body in a GET; and an example that would be refused.
+mistakes :: [Endpoint who e] -> [String]
+mistakes es = concatMap ofOne es ++ [p ++ ": it is there twice" | p <- nub [e.pattern | e <- es], length [() | e <- es, e.pattern == p] > 1]
+  where
+    ofOne e =
+      let inIt = [S.replace "..." "" (fst (S.breakOn "}" part)) | part <- drop 1 (S.splitOn "{" e.pattern), not (S.isPrefixOf "$}" part)]
+          taken = [i.name | i <- e.inputs, i.place == InPath]
+          names = [(i.place, i.name) | i <- e.inputs]
+       in map ((e.pattern ++ ": ") ++) (
+            [n ++ " is in the path, and is not taken" | n <- inIt, n `notElem` taken] ++ [n ++ " is taken of the path, which has it not" | n <- taken, n `notElem` inIt]
+              ++ [n ++ " is taken twice" | (p, n) <- nub names, length [() | x <- names, x == (p, n)] > 1]
+              ++ [i.name ++ " is taken of the body, and a GET has none" | i <- e.inputs, i.place == InBody, S.isPrefixOf "GET " e.pattern]
+              ++ [i.name ++ " is a list or an object, which only the body can have" | i <- e.inputs, i.place /= InBody, lookup "type" i.schema `elem` map (Just . JString) ["array", "object"]]
+              ++ ["the example of " ++ i.name ++ " would be refused" | i <- e.inputs, not i.good])

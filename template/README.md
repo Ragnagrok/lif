@@ -13,7 +13,7 @@ curl -d '{"body": "bread"}' localhost:8080/notes
 | --- | --- |
 | `Migrations.hgo` | what the tables are. After changing it, `hago run Lif.hgo schema` writes `Schema.hgo` |
 | `Notes.hgo` | what the application does, in transactions |
-| `Api.hgo` | that over HTTP |
+| `Api.hgo` | that over HTTP: what each request takes and gives. `localhost:8080/docs` is a page of it, and `/openapi.json` the same for other programs |
 | `Server.hgo` | the program: the server, and the work that is left for later |
 | `NotesTest.hgo` | the tests, each in a database of its own |
 
