@@ -137,12 +137,18 @@ client set n = do
     team <- Account.team s
     branches <- branchList s
     keys <- keyList s
+    unsold <- select (do
+      l <- from lots
+      p <- from products
+      where_ (l.productId .== p.id .&& p.merchantId .== val m .&& l.sold .== val 0 .&& l.status .== tag Selling .&& isNull l.replaces)
+      ascending l.id
+      pure ((\(ProductsId product) (LotsId lot) t -> Unsold {product, lot, created = dayAt zone t}) <$> col p.id <*> col l.id <*> col l.createdAt))
     products <- productsOf s Nothing
     pubs <- pubsOf s Nothing
     payouts <- payoutsOf (Just m) Nothing
     mails <- lettersOf set (Just n) (Search {text = "", which = "", page = 0})
     deeds <- deedsOf (Just n) (Search {text = "", which = "", page = 0})
-    pure (ClientPage {client = c, currency, zone, statusNote, confirmed, terms, review, keysOn, asksOn, profile = p, missing = map fst (lacks c.country c.kinds p), agreement, banks, team, branches, keys, products, pubs, payouts, mails = mails.rows, deeds = deeds.rows})
+    pure (ClientPage {client = c, currency, zone, statusNote, confirmed, terms, review, keysOn, asksOn, profile = p, missing = map fst (lacks c.country c.kinds p), agreement, banks, team, branches, keys, products, unsold, pubs, payouts, mails = mails.rows, deeds = deeds.rows})
 
 -- One that the platform makes, whose Administrator is invited, and accepts the terms on coming.
 newClient :: Settings -> String -> String -> Who -> NewClient -> Tx Wrong Int
@@ -244,6 +250,10 @@ does set user (n, what) = do
     Rename p name -> rename s p name
     Correct p offer why -> because why >> correct set s p offer (S.strip why)
     ToDraft p -> toDraft s p
+    AnnulLot l why -> do
+      because why
+      _ <- changeLot s (ChangeLot {lot = l, change = Annul, note = S.strip why, really = True})
+      () <$ update lots (\x -> [x.closedBy .= val ("el equipo de " ++ set.brand)]) (\x -> x.id .== val (LotsId l))
     PausePub p -> setPub s (p, PubPaused)
     ResumePub p -> setPub s (p, PubActive)
   where

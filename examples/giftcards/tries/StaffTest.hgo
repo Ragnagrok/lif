@@ -1,5 +1,5 @@
 module StaffTest
-  ( aPersonDecides, aClosedAccountIsShut, aSuspensionIsLifted, aCurpIsNoRfc, aValueIsCorrectedUnsold, aNameIsChangedAlways, itGoesBackToDraft, theFirstAdminAcceptsTheTerms
+  ( aPersonDecides, aClosedAccountIsShut, aSuspensionIsLifted, aCurpIsNoRfc, aValueIsCorrectedUnsold, aNameIsChangedAlways, itGoesBackToDraft, aLotIsAnnulledForThem, theFirstAdminAcceptsTheTerms
   , whoRunsThePlatform, theMorningSaysWhatWaits, whatIsLateComesFirst, whoDidItIsKept ) where
 
 import Access
@@ -146,6 +146,17 @@ itGoesBackToDraft = onDatabase migrations $ \db -> do
   ok <- staffDoes db s (ToDraft card)
   status <- map (.status) <$> always db (productsOf s (Just card))
   pure (conjoin [property (S.isPrefixOf "Está en una publicación" shown'), (paused, ok) === ("", ""), status === [Draft]])
+
+aLotIsAnnulledForThem :: Property
+aLotIsAnnulledForThem = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  card <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 100)) Many)) (Units 5 Here) Forever
+  before <- always db (maybe [] (.lots) <$> productPage s card)
+  silent <- staffDoes db s (AnnulLot (lotIn before) " ")
+  done <- staffDoes db s (AnnulLot (lotIn before) "Nos lo pidieron")
+  after <- always db (maybe [] (.lots) <$> productPage s card)
+  pure (conjoin [silent === "Falta el motivo", done === "", map (\l -> (l.status, l.note, S.isPrefixOf "Lo anuló el equipo de " l.closed)) after === [(Annulled, "Nos lo pidieron", True)]])
+  where lotIn ls = sum (map (.id) ls)
 
 theFirstAdminAcceptsTheTerms :: Property
 theFirstAdminAcceptsTheTerms = onDatabase migrations $ \db -> do

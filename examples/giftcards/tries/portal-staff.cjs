@@ -84,7 +84,7 @@ require('./people.cjs')(({ trial, buy }) => [
   trial('a contact has a mobile and what they are for', async person => {
     const ana = await person('ana@example.com'), n = Date.now();
     await ana.go('/perfil'); await ana.click('Agregar un contacto'); await ana.write('Nombre', 'Eva ' + n); await ana.write('Email', 'eva@example.com'); await ana.write('Celular', '099 555 123'); await ana.click('Agregar'); await ana.wronged();
-    await ana.page.locator('#about').getByText('Reclamos').click(); await ana.picture('contact'); await ana.click('Agregar'); const row = ana.page.locator('tr', { hasText: 'Eva ' + n }); await row.getByText('+598 99555123').waitFor(); await row.getByText('Reclamos').waitFor();
+    await ana.page.locator('#contact-about').getByText('Reclamos').click(); await ana.picture('contact'); await ana.click('Agregar'); const row = ana.page.locator('tr', { hasText: 'Eva ' + n }); await row.getByText('+598 99555123').waitFor(); await row.getByText('Reclamos').waitFor();
   }),
   trial('who is at the counter starts there, with no amounts', async person => {
     const buyer = await person(), carla = await person('carla@example.com', phone), code = await buy(buyer, 'Gift card de $ 1.000');

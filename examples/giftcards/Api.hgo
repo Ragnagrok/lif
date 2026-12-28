@@ -465,7 +465,11 @@ data Client = Client {id :: Int, name, legalName, country, since :: String, stat
 -- All that there is of a merchant.
 data ClientPage = ClientPage
   { client :: Client, currency, zone, statusNote :: String, confirmed, terms, review, keysOn, asksOn :: Bool, profile :: Profile, missing :: [String], agreement :: Maybe Agreement, banks :: [Bank]
-  , team :: [Member], branches :: [Branch], keys :: [Key], products :: [Product], pubs :: [Pub], payouts :: [Payout], mails :: [Mailed], deeds :: [Deed] }
+  , team :: [Member], branches :: [Branch], keys :: [Key], products :: [Product], unsold :: [Unsold], pubs :: [Pub], payouts :: [Payout], mails :: [Mailed], deeds :: [Deed] }
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- A lot that may be annulled, as nothing of it was sold.
+data Unsold = Unsold {product, lot :: Int, created :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
 data NewClient = NewClient {name, country :: String, kinds :: [Kind], admin, email :: String}
@@ -488,6 +492,7 @@ data StaffDoes
   | KeyWrites Int Bool | KeyEnds Int String | KeyGone Int
   | MemberGone Int
   | Rename Int String | Correct Int Offer String | ToDraft Int
+  | AnnulLot Int String
   | PausePub Int | ResumePub Int
   deriving (Eq, Show, ToJson, FromJson)
 

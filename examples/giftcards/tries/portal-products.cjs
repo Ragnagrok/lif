@@ -30,6 +30,12 @@ require('./people.cjs')(({ trial }) => [
     await bruno.see('mis-codigos.csv'); await bruno.click('Revisar la planilla');
     await bruno.see('12.000 códigos listos para cargar'); await bruno.see('3 códigos no se van a cargar'); await bruno.see('Muy corto: 1'); await bruno.see(/Usamos la columna B, «Código»/); await bruno.picture('own-codes-seen');
     await bruno.click('Cargar 12.000 códigos'); await bruno.see(/mis-codigos\.csv: 12\.000 códigos cargados/); await bruno.see('A la venta'); await bruno.picture('own-codes-in');
+    // nothing of it was sold: the platform annuls it if it is asked to
+    const staff = await person('equipo@example.com');
+    await staff.go('/plataforma/comercios'); await staff.write('Nombre, razón social, número fiscal o email', 'aurora'); await staff.click('Buscar'); await staff.page.locator('tbody tr').nth(1).waitFor({ state: 'detached' }); await staff.picture('staff-merchants'); await staff.follow('Café Aurora');
+    await staff.follow('Productos'); const card = staff.page.locator('article', { hasText: 'Propios ' + n });
+    await card.getByRole('button', { name: 'Anular el lote' }).click(); await staff.write('Por qué se anula', 'Era la planilla de otro mes'); await staff.picture('annulling'); await card.locator('form').getByRole('button', { name: 'Anular el lote' }).click(); await card.locator('form').waitFor({ state: 'detached' });
+    await bruno.page.reload(); await bruno.see(/Lo anuló el equipo de Regalos/); await bruno.see('Era la planilla de otro mes');
   }),
   trial('the codes of a lot are downloaded by who knows what that is', async person => {
     const bruno = await person('bruno@example.com');

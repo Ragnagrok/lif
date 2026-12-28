@@ -104,12 +104,15 @@ dossier m n section' = case m.client of
                [article [class_ "lot", keyed (show x.id)]
                  ([ header [] [h3 [] [text x.name], slip (kindOf x.offer), text (offerText x.currency x.offer), productMark x.status]
                   , facts [("Vendidos", text (show x.sold)), ("Usados", text (show x.used)), ("Quedan", text (maybe (maybe "Sin límite" show x.free) (price x.currency) x.budget)), ("Publicación", text (maybe "Ninguna" (.name) x.publication))]
-                  , div [class_ "row"] ([small' (Open (Just (x.id, "rename")) [("name", x.name)]) "Cambiar el nombre" | x.status /= Ended] ++ [small' (Open (Just (x.id, "correct")) (offerFields x.offer)) "Corregir el valor" | x.status /= Ended, x.sold == 0] ++ [quick m (Do (ToDraft x.id)) "Volver a borrador" | x.status `elem` [Active, Paused], x.sold == 0]) ]
+                  , div [class_ "row"] ([small' (Open (Just (x.id, "rename")) [("name", x.name)]) "Cambiar el nombre" | x.status /= Ended] ++ [small' (Open (Just (x.id, "correct")) (offerFields x.offer)) "Corregir el valor" | x.status /= Ended, x.sold == 0] ++ [quick m (Do (ToDraft x.id)) "Volver a borrador" | x.status `elem` [Active, Paused], x.sold == 0]
+                                     ++ [small' (Open (Just (u.lot, "annul")) [("why", "")]) ("Anular el lote " ++ show u.lot) | u <- mine c x]) ]
+                   ++ concat [doing m u.lot "annul" (Do (AnnulLot u.lot (f # "why"))) ("Anular el lote " ++ show u.lot) [p [] [text ("Cargado el " ++ dated u.created ++ ". No vendió nada: sus códigos se borran, y no se puede deshacer.")], area Wrote f "why" "Por qué se anula" "Lo ve el comercio, en el lote" 2] | u <- mine c x]
                    ++ doing m x.id "rename" (Do (Rename x.id (f # "name"))) "Cambiarlo" [t "name" "Nombre nuevo" "Se ve también en lo que ya se vendió" []]
                    ++ doing m x.id "correct" (Do (Correct x.id (offerFrom x.offer) (f # "why"))) "Corregirlo" (offerInputs x.offer ++ [area Wrote f "why" "Por qué se corrige" "Le llega al Administrador, con el valor de antes y el nuevo" 2] ++ [p [class_ "wrong", role "alert"] [text w.why] | Just w <- [f.wrong], w.field == "offer"]))]
              | x <- c.products ]))
       , section [] [h2 [] [text "Publicaciones"], if null c.pubs then empty' "No armó ninguna." [] else grid ["Nombre", "Estado", "En el canal", ""]
           [(show x.id, [text x.name, pubMark x, text x.seen, if x.status == PubActive then quick m (Do (PausePub x.id)) "Pausar" else if x.status == PubPaused then quick m (Do (ResumePub x.id)) "Reanudar" else if x.status == InReview then goes ["plataforma", "publicaciones"] "Revisarla" else nothing]) | x <- c.pubs]] ]
+    mine c x = filter (\u -> u.product == x.id) c.unsold
     productMark = \case { Draft -> mark "" "Borrador"; Active -> mark "good" "Activo"; Paused -> mark "warn" "Pausado"; Ended -> mark "" "Vencido" }
 
     -- the value alone, as what kind of value it is does not change

@@ -105,8 +105,15 @@ pays env = any paid env.seat.kinds
 tax :: Env -> String
 tax env = maybe "Identificación fiscal" (.tax) (country env.seat.country)
 
+-- Of a form in a page that has another with fields of the same names: its own are called
+-- after it, so that a label is of one field alone.
+answeredIn :: String -> Loading (Either Wrong a) -> Form -> Either Form a
+answeredIn form r f = case r of
+  Got (Left w) | w.field `notElem` ["", "sure"] -> answered (Got (Left w {field = form ++ w.field})) f
+  _ -> answered r f
+
 unsaved :: Model -> Bool
-unsaved m = (m.which /= Guided && isJust' m.profile && any (\k -> m.form # k /= m.saved # k) (keysOf m.form)) || Photos.going m.logo || (isJust m.contact && any (\k -> m.person # k /= "" && k `elem` ["name", "email", "phone"]) (keysOf m.person) && m.person.sending == False && m.contact == Just 0)
+unsaved m = (m.which /= Guided && isJust' m.profile && any (\k -> m.form # k /= m.saved # k) (keysOf m.form)) || Photos.going m.logo || (isJust m.contact && any (\k -> m.person # k /= "" && k `elem` ["contact-name", "contact-email", "contact-phone"]) (keysOf m.person) && m.person.sending == False && m.contact == Just 0)
   where isJust' = \case { Got _ -> True; _ -> False }
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
@@ -137,19 +144,19 @@ update env msg m = case msg of
     let (logo, cs, news, changed) = Photos.update env 0 0 x m.logo
      in (m {logo, problem = ""}, map (fmap InLogo) cs ++ [ask env.server portal.profile () Profile' | changed], news)
   InPlaces x | Just o <- m.places -> let (o', cs, news) = Office.update env x o in (m {places = Just o'}, map (fmap InPlaces) cs, news)
-  OpenContact n kvs -> (m {contact = n, dropping = Nothing, problem = "", person = formOf kvs}, [focus "name" | isJust n], Quiet)
+  OpenContact n kvs -> (m {contact = n, dropping = Nothing, problem = "", person = formOf kvs}, [focus "contact-name" | isJust n], Quiet)
   WroteContact k v -> (m {person = wrote k v m.person}, [], Quiet)
   SaveContact | Just n <- m.contact ->
-    (m {person = sent m.person}, [ask env.server portal.saveContact (Contact {id = n, name = m.person # "name", email = m.person # "email", phone = phoneOf m.person "phone", about = S.intercalate ", " [r | (i, r) <- zip [0 :: Int ..] contactRoles, i `elem` several m.person "about"]}) ContactSaved], Quiet)
-  ContactSaved r -> case answered r m.person of
+    (m {person = sent m.person}, [ask env.server portal.saveContact (Contact {id = n, name = m.person # "contact-name", email = m.person # "contact-email", phone = phoneOf m.person "contact-phone", about = S.intercalate ", " [r | (i, r) <- zip [0 :: Int ..] contactRoles, i `elem` several m.person "contact-about"]}) ContactSaved], Quiet)
+  ContactSaved r -> case answeredIn "contact-" r m.person of
     Right () -> (m {contact = Nothing, person = blank}, load env m, Say "Guardado")
     Left f' -> (m {person = f'}, toWrong f', Quiet)
   Dropping n -> (m {dropping = n, problem = ""}, [], Quiet)
   DropContact n -> (m {dropping = Nothing}, [ask env.server portal.deleteContact n (Changed "Contacto borrado")], Quiet)
-  OpenKind k -> (m {kind = k, problem = "", asks = case m.profile of { Got p' -> profileForm env p'; _ -> blank }}, [focus "kind-asks" | isJust k], Quiet)
+  OpenKind k -> (m {kind = k, problem = "", asks = case m.profile of { Got p' -> formOf [("kind-address", p'.address), ("kind-city", p'.city), ("kind-province", p'.province), ("kind-postal", p'.postal), ("kind-vat", maybe "" show p'.vat)]; _ -> blank }}, [focus "kind-asks" | isJust k], Quiet)
   WroteKind k v -> (m {asks = wrote k v m.asks}, [], Quiet)
   Change c -> (m {asks = sent m.asks}, [ask env.server portal.setKind c (Changed (case c of { Sell k _ _ -> snd (kindNames k) ++ ": ya podés crear el primero"; EraseDrafts _ -> "Borradores borrados"; SellNoMore k _ -> "Dejaste de vender " ++ S.toLower (snd (kindNames k)) }))], Quiet)
-  Changed said r -> case answered r m.asks of
+  Changed said r -> case answeredIn "kind-" r m.asks of
     -- with its drafts gone, what is left of that kind is still to be told
     Right () -> let still = said == "Borradores borrados" in (m {kind = if still then m.kind else Nothing, asks = if still then m.asks {sending = False} else blank, problem = ""}, load env m, Anew said)
     Left f' | isJust m.kind -> (m {asks = f'}, toWrong f', Quiet)
@@ -210,7 +217,7 @@ view env m = case m.which of
         Taxes -> stepForm s p' taxes
         Brand -> stepForm s p' ([name'] ++ [category, description, Photos.viewLogo True (may env EditMerchant) p'.name p'.logo m.logo |> fmap InLogo, landsField])
         Reach -> stepForm s p' ([p [] [text "Para hablar con vos, y para que te encuentren."], mail, phone] ++ nets)
-        Places -> maybe [] (\o -> [p [] [text "Tus locales, con su lugar en el mapa. Si vendés sólo por tu web, seguí de largo."], div [] (map (fmap InPlaces) (Office.placesPart env o))]) m.places ++ [passing s p']
+        Places -> maybe [] (\o -> [p [] [text "Tus locales, con su lugar en el mapa. Si vendés sólo por tu web, seguí de largo."], div [class_ "apart"] (map (fmap InPlaces) (Office.placesPart env o))]) m.places ++ [passing s p']
         People -> contacts p' ++ [passing s p']
         Summary -> summary p')))
   where
@@ -288,13 +295,13 @@ view env m = case m.which of
       [p [class_ "hint"] [text "Las personas de tu comercio con quienes hablamos. Sumá al menos una Comercial: la vamos a pedir para mandar publicaciones a revisión."]]
         ++ (case m.contact of
               Just n -> [form [onSubmit SaveContact, novalidate True]
-                [ typed WroteContact m.person "name" "Nombre" "" [], div [class_ "pair"] [typed WroteContact m.person "email" "Email" "" [type_ "email"], phoned WroteContact m.person "phone" "Celular"]
-                , ticks WroteContact m.person "about" "Para qué" "Comercial es por tus publicaciones" (zip [0 ..] contactRoles), ending m.person (if n == 0 then "Agregar" else "Guardar el contacto") [act (OpenContact Nothing []) "Cancelar"] ]]
+                [ typed WroteContact m.person "contact-name" "Nombre" "" [], div [class_ "pair"] [typed WroteContact m.person "contact-email" "Email" "" [type_ "email"], phoned WroteContact m.person "contact-phone" "Celular"]
+                , ticks WroteContact m.person "contact-about" "Para qué" "Comercial es por tus publicaciones" (zip [0 ..] contactRoles), ending m.person (if n == 0 then "Agregar" else "Guardar el contacto") [act (OpenContact Nothing []) "Cancelar"] ]]
               Nothing ->
                 [ grid ["Nombre", "Email", "Celular", "Para qué", ""] [(show c.id, [text c.name, text c.email, text c.phone, text c.about
                     , if not mine then nothing else if m.dropping == Just c.id then div [class_ "row"] [danger (DropContact c.id) "Borrarlo", act (Dropping Nothing) "Cancelar"]
-                        else div [class_ "row"] [small' (OpenContact (Just c.id) ([("name", c.name), ("email", c.email), ("about", fromSeveral [i | (i, r) <- zip [0 ..] contactRoles, r `elem` S.splitOn ", " c.about])] ++ phoneForm "phone" env.seat.country c.phone)) "Editar", small' (Dropping (Just c.id)) "Borrar"]]) | c <- p'.contacts] | not (null p'.contacts) ]
-                  ++ [act (OpenContact (Just 0) (("about", "") : phoneForm "phone" env.seat.country "")) "Agregar un contacto" | mine]
+                        else div [class_ "row"] [small' (OpenContact (Just c.id) ([("contact-name", c.name), ("contact-email", c.email), ("contact-about", fromSeveral [i | (i, r) <- zip [0 ..] contactRoles, r `elem` S.splitOn ", " c.about])] ++ phoneForm "contact-phone" env.seat.country c.phone)) "Editar", small' (Dropping (Just c.id)) "Borrar"]]) | c <- p'.contacts] | not (null p'.contacts) ]
+                  ++ [act (OpenContact (Just 0) (("contact-about", "") : phoneForm "contact-phone" env.seat.country "")) "Agregar un contacto" | mine]
                   ++ [p [class_ "hint"] [text "Los carga el Administrador."] | not mine])
       where mine = may env EditMerchant
 
@@ -316,12 +323,12 @@ view env m = case m.which of
           noVat = paid k && env.seat.country == "AR" && isNothing p'.vat
           others = [w | w <- lacking env p' Taxes, w `notElem` ["Domicilio fiscal", "Condición frente al IVA"]] ++ [w | w <- lacking env p' Brand, w /= "Rubro"] ++ lacking env p' Reach
           names = S.toLower (snd (kindNames k))
-          go = Change (Sell k (read (g # "vat")) (Place' {address = g # "address", city = g # "city", province = g # "province", postal = g # "postal"}))
+          go = Change (Sell k (read (g # "kind-vat")) (Place' {address = g # "kind-address", city = g # "kind-city", province = g # "kind-province", postal = g # "kind-postal"}))
        in asks go ("Activar " ++ names) (if others /= [] then
              [p [] [text "Antes completá en tu perfil:"], ul [] [li [] [text w] | w <- others], div [class_ "row"] [goesMain ["perfil", "pasos"] "Completar perfil", act (OpenKind Nothing) "Cancelar"]]
             else
-             (if noPlace then [typed WroteKind g "address" "Domicilio fiscal" "Calle y número" [], div [class_ "pair"] [typed WroteKind g "city" "Ciudad" "" [], typed WroteKind g "province" "Provincia o departamento" "" []], typed WroteKind g "postal" "Código postal" "Opcional" []] else [])
-               ++ [chosen WroteKind g "vat" "Condición frente al IVA" "La de tu constancia de ARCA (ex AFIP)" (("", "Elegí una") : vats) | noVat]
+             (if noPlace then [typed WroteKind g "kind-address" "Domicilio fiscal" "Calle y número" [], div [class_ "pair"] [typed WroteKind g "kind-city" "Ciudad" "" [], typed WroteKind g "kind-province" "Provincia o departamento" "" []], typed WroteKind g "kind-postal" "Código postal" "Opcional" []] else [])
+               ++ [chosen WroteKind g "kind-vat" "Condición frente al IVA" "La de tu constancia de ARCA (ex AFIP)" (("", "Elegí una") : vats) | noVat]
                ++ (if paid k then [commission k p', p [class_ "hint"] [text "Para cobrar vas a necesitar también tus datos bancarios: los cargás después."]] else [p [] [text "Sale con lo que ya cargaste en tu perfil. Con los descuentos no hay comisión ni liquidaciones."]])
                ++ [ending g (if noPlace || noVat then "Guardar y activar" else "Activar " ++ names) [act (OpenKind Nothing) "Cancelar"]])
     commission k p' = case (m.agreement, lookup p'.category categories) of
