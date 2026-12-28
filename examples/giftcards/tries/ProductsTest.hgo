@@ -55,7 +55,7 @@ theNameIsOnlyOfThoseThatAskForIt = onDatabase migrations $ \db -> do
         sealed <- seal set.secret (encode person)
         x <- purchase db product Nothing
         told <- transaction db (fillPerson "Lucía" sealed (x.sale, person))
-        mine <- always db (boughtBy "Lucía" Nothing)
+        mine <- always db (boughtBy "Lucía" [])
         let code = maybe "" (.code) (find (\y -> y.sale == x.sale) mine)
         v <- transaction db (verify set.secret s (Verify {code, branch = Just (sum (take 1 bs)), document = "123"}))
         pure (x.code, why told, fmap (.fullName) (either (const Nothing) Just v))
