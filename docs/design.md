@@ -89,7 +89,7 @@ is tried again. So a hundred who buy the same thing write to the disk a few time
 The lines are of a process. Those of several servers meet in Postgres, and one that has met others six times takes a turn there.
 
 One that lost its connection when the end was already sent does not know if it was done. It says so, unless it had a key of `once` or had only read: those look, and go on. `tries/Line.hgo` has 150 clients
-at three rows, where some refuse, fail, leave in the middle or ask twice, and Postgres closes their connection now and then: who was told that it was done is there once, and who was told that not is not. It found three mistakes in this, two of them put there on purpose.
+at three rows, where some refuse, fail, leave in the middle or ask twice, and Postgres closes their connection now and then: who was told that it was done is there once, and who was told that not is not. It found two mistakes in this, and the two that were put there on purpose to try it.
 
 ## `once`
 
