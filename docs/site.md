@@ -92,6 +92,21 @@ A job begins some three milliseconds after the transaction that asked for it. A 
 same time or in a minute, among all the servers. And `alarms` tells whom you say, once when it begins and once when it
 ends, that something is late or fails too much.
 
+## A request is said once
+
+```haskell
+endpoint "POST /orders" "Place an order"
+  (NewOrder <$> inBody "event" (int 1 1000000) "Which event"
+            <*> inBody "email" email "Where the tickets go"
+            <*> ifGiven (inBody "note" (text 200) "For who is at the door"))
+  sampleOrder
+  (\who new -> transaction db (place who new))
+```
+
+What it takes, one of what it gives, and what it does. From that the request is read, with all that is wrong
+said at once and by field; answered; and described, in a page to read with the `curl` to copy, and in OpenAPI for other programs.
+A field cannot be in the reference and not in the program. The example is of the type that is given, or it does not compile.
+
 ## The tables are the database's
 
 A migration says what a table is, and Líf writes from it a module with its types. The types of the
