@@ -134,29 +134,29 @@ main = race_ (work db 8 (handlers db)) (serve address (api db))     -- eight at 
 
 ## What takes long
 
-A `Flow` is a process from beginning to end: an order that waits to be paid, is charged, and is told so. If who is at it dies, another goes on from where it was, today or in a month. Use it when what is
-next depends on what was answered, on what somebody does, or on time that goes by; for one thing apart, as a mail, a job is enough.
+A `Flow` is a process from beginning to end: a trial of a service that waits for a card for two weeks, subscribes who gives one, and says goodbye to who does not. If who is at it dies, another goes on from where it
+was, today or in a month. Use it when what is next depends on what was answered, on what somebody does, or on time that goes by; for one thing apart, as a mail, a job is enough.
 
 ```haskell
-orders :: Flows Int                             -- a kind of flow, and what each is given: an id, and it reads the rest
-orders = flows "order"
+trials :: Flows Int                             -- a kind of flow, and what each is given: an id, and it reads the rest
+trials = flows "trial"
 
-paid :: Signal String
-paid = signal "paid"
+card :: Signal String
+card = signal "card"
 
-purchase :: Int -> Flow ()
-purchase n = within 600 (await paid) >>= \case                    -- seconds, from what was before it, or from its start
-  Nothing -> step "expire" (expire n)                              -- a Tx String a, done once
-  Just who -> do
-    answer <- outside "charge" (\key -> charge key n)              -- key -> IO (Either String a), until it is a Right
-    step "charged" (charged n who answer)
+trial :: Int -> Flow ()
+trial n = within (14 * 86400) (await card) >>= \case             -- seconds, from what was before it, or from its start
+  Nothing -> step "close" (closeAccount n)                         -- a Tx String a, done once
+  Just number -> do
+    plan <- outside "subscribe" (\key -> subscribe key number)     -- key -> IO (Either String a), until it is a Right
+    step "subscribed" (keepPlan n plan)
     pause 86400
-    step "remind" (enqueue mails n)
+    step "welcome" (enqueue mails n)
 
-buy n = insertOrder n >> start orders n         -- in a transaction. For what it was started with before, it does nothing, and is False
-pay n who = tell orders n paid who              -- in a transaction. False if there is none, or it has ended
+signUp n = insertAccount n >> start trials n    -- in a transaction. For what it was started with before, it does nothing, and is False
+giveCard n number = tell trials n card number   -- in a transaction. False if there is none, or it has ended
 
-handlers = [flowing orders purchase]            -- for work, with the others
+handlers = [flowing trials trial]               -- for work, with the others
 ```
 
 - **What has a result is not done again.** Who goes on with a flow runs its function from the beginning, and each step that was done gives what it gave. So there is no IO in a flow but in `outside`, and the time,
