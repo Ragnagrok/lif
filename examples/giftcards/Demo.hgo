@@ -62,9 +62,8 @@ main = do
       ok what t = transaction db t >>= must what
       picture name width = B.readFile ("demo/" ++ name ++ ".png") >>= must name >>= \b -> pure (Upload {name = name ++ ".png", type_ = "image/png", content = base64EncodeBytes b, width})
   -- who runs the platform
-  always db $ do
-    u <- insertGet (Users {id = fresh, name = val "Equipo de la plataforma", email = val "equipo@example.com", password = val (Just hash), lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now}) (\u -> col u.id)
-    () <$ pure (u :: UsersId)
+  boss <- always db $ do
+    insertGet (Users {id = fresh, name = val "Romina Paz", email = val "equipo@example.com", password = val (Just hash), lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}) (\u -> col u.id)
   -- the merchant and its people
   user <- ok "sign up" (signUp set hash "000000" "AURORA24" (SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Café Aurora", country = "UY", zone, vat = Nothing, name = "Ana Ferreira", email = "ana@example.com", phone = "099 123 456", password = "demo12345", invite = "", heard = "Instagram", terms = True}))
   who <- always db (whoIs "Portal" user Nothing)
@@ -77,10 +76,11 @@ main = do
   p <- always db (profile s0)
   ok "profile" (saveProfile set s0 p {legalName = "Aurora Cafés SRL", taxId = "217654320019", address = "18 de Julio 1420", city = "Montevideo", category = "Gastronomía", description = "Café de especialidad, tortas del día y meriendas. Tres locales en Montevideo.", email = "hola@example.com", phone = "099 123 456", web = "https://aurora.example.com", instagram = "@cafeaurora"})
   let MerchantsId m = s0.merchant
-  ok "tax" (Staff.does set (m, TaxOk))
-  ok "keys" (Staff.does set (m, SetKeys True))
-  ok "asks" (Staff.does set (m, SetAsks True))
-  ok "agreement" (Staff.does set (m, Agree (Agreement {cardPoints = 1000, voucherPoints = 1200, every = Month, days = 10, confirmed = True, since = ""})))
+      runs = Who {user = boss, name = "Romina Paz", email = "equipo@example.com", lang = "es", staff = True, confirmed = True, seat = Nothing}
+  ok "tax" (Staff.does set boss (m, TaxOk))
+  ok "keys" (Staff.does set boss (m, SetKeys True))
+  ok "asks" (Staff.does set boss (m, SetAsks True))
+  ok "agreement" (Staff.does set boss (m, Agree (Agreement {cardPoints = 1000, voucherPoints = 1200, every = Month, days = 10, confirmed = True, since = ""})))
   s <- seatNow
   let account = NewBank {country = "UY", holder = "Aurora Cafés SRL", bank = "Banco República", details = [("account", "001234567 00001"), ("taxId", "217654320019")], proof = Nothing}
   ok "company" (saveCompany (Company {country = "UY", name = set.brand ++ " Uruguay S.A.", taxName = "RUT", taxId = "210000000018", address = "Calle de ejemplo 123, Montevideo"}))
@@ -88,7 +88,7 @@ main = do
   sealed <- seal secret (sealing account.details)
   ok "bank" (addBank s sealed account)
   bank <- always db (bankList s.merchant)
-  forM_ bank (\b -> ok "bank" (judgeBank set (b.id, "")))
+  forM_ bank (\b -> ok "bank" (judgeBank set boss (b.id, "")))
   let place name address spot = ok name (saveBranch s (Branch {id = 0, name, address, city = "Montevideo", country = "UY", spot, phone = "", notes = "", active = True}))
   centro <- place "Centro" "18 de Julio 1420" "-34.9058,-56.1913"
   pocitos <- place "Pocitos" "Benito Blanco 980" "-34.9120,-56.1500"
@@ -96,7 +96,7 @@ main = do
   forM_ [("Bruno Díaz", "bruno@example.com", Manager, []), ("Carla Núñez", "carla@example.com", Domain.Counter, [centro]), ("Diego Sosa", "diego@example.com", Accounting, [])] $ \(name, email, role, branches) -> do
     t <- token letterDigits 40
     ok name (invite set t s (Member {id = 0, name, email, role, branches, waiting = True, you = False}))
-    ok name (accept hash False (Accept {token = t, password = "demo12345"}))
+    ok name (accept hash False (Accept {token = t, password = "demo12345", terms = False}))
   t <- token letterDigits 40
   ok "Elena" (invite set t s (Member {id = 0, name = "Elena Prieto", email = "elena@example.com", role = Viewer, branches = [], waiting = True, you = False}))
   -- what it sells
@@ -128,8 +128,8 @@ main = do
         ok name (addPhoto s (n, up))
         ok name (saveTerms s (n, terms))
         ok name (setPub s (n, InReview))
-        ok name (judgePub set (n, ""))
-        ok name (seenPub set (n, ""))
+        ok name (judgePub set runs (n, ""))
+        ok name (seenPub set runs (n, ""))
   publish "Gift cards de Café Aurora" "Para regalar un café, o cincuenta." "Se usan de a poco, en cualquiera de los tres locales." "gift" [card, choice] (standard GiftCard)
   publish "Meriendas y brunch" "Una mesa para dos, ya paga." "Café de especialidad y torta del día." "snack" [snack, brunch] (standard Voucher) {booking = "Reservá por teléfono si van un sábado"}
   publish "Descuentos de Café Aurora" "Tortas enteras, y el segundo café de regalo." "" "cake" [coffee, cake, shared] (standard Discount)

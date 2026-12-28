@@ -34,7 +34,7 @@ onlyWhoPaysSeesItWhole = onDatabase migrations $ \db -> do
   (s, _) <- merchant db
   account db s "UY" uruguayan
   bs <- always db (bankList s.merchant)
-  whole <- does db (Staff.wholeBank set (sum (map (.id) bs)))
+  whole <- does db (Staff.wholeBank set runs (sum (map (.id) bs)))
   raw <- always db (select (do { b <- from bankAccounts; pure (col b.details) }))
   seen <- always db (events s 0)
   pure (map (.ending) bs === ["0001"] .&&. whole.details === [("IBAN o número de cuenta", "001234567 00001"), ("RUT del titular", "217654320019")]
@@ -49,8 +49,8 @@ thePlatformLoadsOne = onDatabase migrations $ \db -> do
       one = NewBank {country = "UY", holder = "UNO S.A.", bank = "Banco Dos", details = uruguayan, proof = Nothing}
   sealed <- seal set.secret (sealing one.details)
   does db (addBank s sealed one {bank = "Banco Tres"})
-  bad <- transaction db (Staff.loadBank set sealed n one {details = []})
-  does db (Staff.loadBank set sealed n one)
+  bad <- transaction db (Staff.loadBank set (UsersId 0) sealed n one {details = []})
+  does db (Staff.loadBank set (UsersId 0) sealed n one)
   bs <- always db (bankList s.merchant)
   mails <- lettersOf db "Cargamos tu cuenta"
   pure ([(b.bank, b.status, b.byStaff, b.otherHolder) | b <- bs] === [("Banco Dos", BankVerified, True, False), ("Banco Tres", Withdrawn, False, False), ("Banco Uno", BankReplaced, False, False)]

@@ -80,7 +80,7 @@ closePeriod set today merchant = do
             { id = fresh, merchantId = val merchant, number = val n, kind = tag way, currency = val currency, every = tag every, since = val since, until = val until, gross = val gross, commission = val commission
             , status = tag (if way == PaymentOrder then OnTheWay else Pending), note = val "", payBy = val (if way == PaymentOrder then Just pay else Nothing), invoice = val Nothing, reference = val "", proof = val Nothing
             , paidAt = val Nothing, receivedAt = val Nothing, receivedBy = val "", assumedFrom = val Nothing, issue = val "", issueOpen = val False, reminded = val False, createdAt = val now
-            , accountId = val Nothing, paidCurrency = val Nothing, rate = val Nothing, paidAmount = val Nothing, solvedAt = val Nothing, overdueTold = val False }) (\p -> col p.id)
+            , accountId = val Nothing, paidCurrency = val Nothing, rate = val Nothing, paidAmount = val Nothing, solvedAt = val Nothing }) (\p -> col p.id)
           forM_ these (put' (Just new))
           let net = price currency (minus gross commission)
               sums = [("Período", name), ("Bruto", price currency gross), ("Comisión", price currency commission), ("Neto", net)]
@@ -320,16 +320,6 @@ saveCompany c = do
   forM_ [("name", c.name), ("taxName", c.taxName), ("taxId", c.taxId), ("address", c.address)] (\(field, t) -> needs field "Falta este dato" (S.strip t /= ""))
   _ <- delete companies (\x -> x.country .== val c.country)
   insert (Companies {id = fresh, country = val c.country, name = val (S.strip c.name), taxName = val (S.strip c.taxName), taxId = val (S.strip c.taxId), address = val (S.strip c.address)})
-
--- What should have been paid and was not: told once, to those who pay.
-overdue :: Settings -> Tx e ()
-overdue set = do
-  now <- moment
-  late <- payoutsWhere (\p -> where_ (not_ p.overdueTold .&& oneOf p.status (map show waiting) .&& p.payBy .< some (val now)))
-  unless (null late) $ do
-    _ <- update payouts (\p -> [p.overdueTold .= val True]) (\p -> oneOf p.id [PayoutsId x.id | x <- late])
-    tellStaff (if length late == 1 then "Hay una liquidación vencida" else "Hay " ++ show (length late) ++ " liquidaciones vencidas") ("Pasó la fecha en que había que pagarlas.\n\n" ++ table [(x.merchant ++ ", " ++ formattedPayout x.number, price x.currency x.net ++ ", el " ++ dated x.payBy) | x <- late]
-      ++ "\n\nVer las liquidaciones: " ++ set.address ++ "/plataforma/liquidaciones")
 
 -- What it had goes back to what is not paid, and into the next one.
 rejectPayout :: Settings -> (Int, String) -> Tx Wrong ()

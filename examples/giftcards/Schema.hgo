@@ -41,6 +41,7 @@ data ApiKeys f = ApiKeys
   , writes :: f Bool
   , usedAt :: f (Maybe Time)
   , createdAt :: f Time
+  , endsAt :: f (Maybe Time)
   }
 
 apiKeys :: Named ApiKeys
@@ -48,8 +49,8 @@ apiKeys = theTable
 
 instance Table ApiKeys where
   tableName _ = "api_keys"
-  columnsOf p = ApiKeys { id = named p "id", memberId = named p "member_id", merchantId = named p "merchant_id", name = named p "name", prefix = named p "prefix", hash = named p "hash", writes = named p "writes", usedAt = named p "used_at", createdAt = named p "created_at" }
-  assigned r = [to "id" r.id, to "member_id" r.memberId, to "merchant_id" r.merchantId, to "name" r.name, to "prefix" r.prefix, to "hash" r.hash, to "writes" r.writes, to "used_at" r.usedAt, to "created_at" r.createdAt]
+  columnsOf p = ApiKeys { id = named p "id", memberId = named p "member_id", merchantId = named p "merchant_id", name = named p "name", prefix = named p "prefix", hash = named p "hash", writes = named p "writes", usedAt = named p "used_at", createdAt = named p "created_at", endsAt = named p "ends_at" }
+  assigned r = [to "id" r.id, to "member_id" r.memberId, to "merchant_id" r.merchantId, to "name" r.name, to "prefix" r.prefix, to "hash" r.hash, to "writes" r.writes, to "used_at" r.usedAt, to "created_at" r.createdAt, to "ends_at" r.endsAt]
 
 newtype BankAccountsId = BankAccountsId Int
   deriving (Eq, Ord, Show)
@@ -282,6 +283,7 @@ data History f = History
   , who :: f String
   , what :: f String
   , at :: f Time
+  , userId :: f (Maybe UsersId)
   }
 
 history :: Named History
@@ -289,8 +291,8 @@ history = theTable
 
 instance Table History where
   tableName _ = "history"
-  columnsOf p = History { id = named p "id", merchantId = named p "merchant_id", who = named p "who", what = named p "what", at = named p "at" }
-  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "who" r.who, to "what" r.what, to "at" r.at]
+  columnsOf p = History { id = named p "id", merchantId = named p "merchant_id", who = named p "who", what = named p "what", at = named p "at", userId = named p "user_id" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "who" r.who, to "what" r.what, to "at" r.at, to "user_id" r.userId]
 
 newtype LettersId = LettersId Int
   deriving (Eq, Ord, Show)
@@ -456,6 +458,8 @@ data Merchants f = Merchants
   , keysOn :: f Bool
   , asksOn :: f Bool
   , createdAt :: f Time
+  , termsAt :: f (Maybe Time)
+  , reviewAt :: f (Maybe Time)
   }
 
 merchants :: Named Merchants
@@ -463,8 +467,8 @@ merchants = theTable
 
 instance Table Merchants where
   tableName _ = "merchants"
-  columnsOf p = Merchants { id = named p "id", name = named p "name", country = named p "country", currency = named p "currency", zone = named p "zone", vat = named p "vat", legalName = named p "legal_name", taxId = named p "tax_id", taxStatus = named p "tax_status", taxNote = named p "tax_note", address = named p "address", city = named p "city", category = named p "category", description = named p "description", logo = named p "logo", email = named p "email", phone = named p "phone", web = named p "web", instagram = named p "instagram", facebook = named p "facebook", status = named p "status", statusNote = named p "status_note", confirmed = named p "confirmed", inviteCode = named p "invite_code", invitedBy = named p "invited_by", heard = named p "heard", keysOn = named p "keys_on", asksOn = named p "asks_on", createdAt = named p "created_at" }
-  assigned r = [to "id" r.id, to "name" r.name, to "country" r.country, to "currency" r.currency, to "zone" r.zone, to "vat" r.vat, to "legal_name" r.legalName, to "tax_id" r.taxId, to "tax_status" r.taxStatus, to "tax_note" r.taxNote, to "address" r.address, to "city" r.city, to "category" r.category, to "description" r.description, to "logo" r.logo, to "email" r.email, to "phone" r.phone, to "web" r.web, to "instagram" r.instagram, to "facebook" r.facebook, to "status" r.status, to "status_note" r.statusNote, to "confirmed" r.confirmed, to "invite_code" r.inviteCode, to "invited_by" r.invitedBy, to "heard" r.heard, to "keys_on" r.keysOn, to "asks_on" r.asksOn, to "created_at" r.createdAt]
+  columnsOf p = Merchants { id = named p "id", name = named p "name", country = named p "country", currency = named p "currency", zone = named p "zone", vat = named p "vat", legalName = named p "legal_name", taxId = named p "tax_id", taxStatus = named p "tax_status", taxNote = named p "tax_note", address = named p "address", city = named p "city", category = named p "category", description = named p "description", logo = named p "logo", email = named p "email", phone = named p "phone", web = named p "web", instagram = named p "instagram", facebook = named p "facebook", status = named p "status", statusNote = named p "status_note", confirmed = named p "confirmed", inviteCode = named p "invite_code", invitedBy = named p "invited_by", heard = named p "heard", keysOn = named p "keys_on", asksOn = named p "asks_on", createdAt = named p "created_at", termsAt = named p "terms_at", reviewAt = named p "review_at" }
+  assigned r = [to "id" r.id, to "name" r.name, to "country" r.country, to "currency" r.currency, to "zone" r.zone, to "vat" r.vat, to "legal_name" r.legalName, to "tax_id" r.taxId, to "tax_status" r.taxStatus, to "tax_note" r.taxNote, to "address" r.address, to "city" r.city, to "category" r.category, to "description" r.description, to "logo" r.logo, to "email" r.email, to "phone" r.phone, to "web" r.web, to "instagram" r.instagram, to "facebook" r.facebook, to "status" r.status, to "status_note" r.statusNote, to "confirmed" r.confirmed, to "invite_code" r.inviteCode, to "invited_by" r.invitedBy, to "heard" r.heard, to "keys_on" r.keysOn, to "asks_on" r.asksOn, to "created_at" r.createdAt, to "terms_at" r.termsAt, to "review_at" r.reviewAt]
 
 newtype OrdersId = OrdersId Int
   deriving (Eq, Ord, Show)
@@ -526,7 +530,6 @@ data Payouts f = Payouts
   , rate :: f (Maybe Money)
   , paidAmount :: f (Maybe Money)
   , solvedAt :: f (Maybe Time)
-  , overdueTold :: f Bool
   }
 
 payouts :: Named Payouts
@@ -534,8 +537,8 @@ payouts = theTable
 
 instance Table Payouts where
   tableName _ = "payouts"
-  columnsOf p = Payouts { id = named p "id", merchantId = named p "merchant_id", number = named p "number", kind = named p "kind", currency = named p "currency", every = named p "every", since = named p "since", until = named p "until", gross = named p "gross", commission = named p "commission", status = named p "status", note = named p "note", payBy = named p "pay_by", invoice = named p "invoice", reference = named p "reference", proof = named p "proof", paidAt = named p "paid_at", receivedAt = named p "received_at", receivedBy = named p "received_by", assumedFrom = named p "assumed_from", issue = named p "issue", issueOpen = named p "issue_open", reminded = named p "reminded", createdAt = named p "created_at", accountId = named p "account_id", paidCurrency = named p "paid_currency", rate = named p "rate", paidAmount = named p "paid_amount", solvedAt = named p "solved_at", overdueTold = named p "overdue_told" }
-  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "number" r.number, to "kind" r.kind, to "currency" r.currency, to "every" r.every, to "since" r.since, to "until" r.until, to "gross" r.gross, to "commission" r.commission, to "status" r.status, to "note" r.note, to "pay_by" r.payBy, to "invoice" r.invoice, to "reference" r.reference, to "proof" r.proof, to "paid_at" r.paidAt, to "received_at" r.receivedAt, to "received_by" r.receivedBy, to "assumed_from" r.assumedFrom, to "issue" r.issue, to "issue_open" r.issueOpen, to "reminded" r.reminded, to "created_at" r.createdAt, to "account_id" r.accountId, to "paid_currency" r.paidCurrency, to "rate" r.rate, to "paid_amount" r.paidAmount, to "solved_at" r.solvedAt, to "overdue_told" r.overdueTold]
+  columnsOf p = Payouts { id = named p "id", merchantId = named p "merchant_id", number = named p "number", kind = named p "kind", currency = named p "currency", every = named p "every", since = named p "since", until = named p "until", gross = named p "gross", commission = named p "commission", status = named p "status", note = named p "note", payBy = named p "pay_by", invoice = named p "invoice", reference = named p "reference", proof = named p "proof", paidAt = named p "paid_at", receivedAt = named p "received_at", receivedBy = named p "received_by", assumedFrom = named p "assumed_from", issue = named p "issue", issueOpen = named p "issue_open", reminded = named p "reminded", createdAt = named p "created_at", accountId = named p "account_id", paidCurrency = named p "paid_currency", rate = named p "rate", paidAmount = named p "paid_amount", solvedAt = named p "solved_at" }
+  assigned r = [to "id" r.id, to "merchant_id" r.merchantId, to "number" r.number, to "kind" r.kind, to "currency" r.currency, to "every" r.every, to "since" r.since, to "until" r.until, to "gross" r.gross, to "commission" r.commission, to "status" r.status, to "note" r.note, to "pay_by" r.payBy, to "invoice" r.invoice, to "reference" r.reference, to "proof" r.proof, to "paid_at" r.paidAt, to "received_at" r.receivedAt, to "received_by" r.receivedBy, to "assumed_from" r.assumedFrom, to "issue" r.issue, to "issue_open" r.issueOpen, to "reminded" r.reminded, to "created_at" r.createdAt, to "account_id" r.accountId, to "paid_currency" r.paidCurrency, to "rate" r.rate, to "paid_amount" r.paidAmount, to "solved_at" r.solvedAt]
 
 newtype PhotosId = PhotosId Int
   deriving (Eq, Ord, Show)
@@ -792,6 +795,7 @@ data Users f = Users
   , emailCodeUntil :: f (Maybe Time)
   , emailCodeTries :: f Int
   , createdAt :: f Time
+  , invitation :: f (Maybe String)
   }
 
 users :: Named Users
@@ -799,5 +803,5 @@ users = theTable
 
 instance Table Users where
   tableName _ = "users"
-  columnsOf p = Users { id = named p "id", name = named p "name", email = named p "email", password = named p "password", lang = named p "lang", staff = named p "staff", emailCode = named p "email_code", emailCodeUntil = named p "email_code_until", emailCodeTries = named p "email_code_tries", createdAt = named p "created_at" }
-  assigned r = [to "id" r.id, to "name" r.name, to "email" r.email, to "password" r.password, to "lang" r.lang, to "staff" r.staff, to "email_code" r.emailCode, to "email_code_until" r.emailCodeUntil, to "email_code_tries" r.emailCodeTries, to "created_at" r.createdAt]
+  columnsOf p = Users { id = named p "id", name = named p "name", email = named p "email", password = named p "password", lang = named p "lang", staff = named p "staff", emailCode = named p "email_code", emailCodeUntil = named p "email_code_until", emailCodeTries = named p "email_code_tries", createdAt = named p "created_at", invitation = named p "invitation" }
+  assigned r = [to "id" r.id, to "name" r.name, to "email" r.email, to "password" r.password, to "lang" r.lang, to "staff" r.staff, to "email_code" r.emailCode, to "email_code_until" r.emailCodeUntil, to "email_code_tries" r.emailCodeTries, to "created_at" r.createdAt, to "invitation" r.invitation]

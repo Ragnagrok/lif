@@ -33,7 +33,7 @@ import Network.HTTP.Call (callRoutes)
 import Network.HTTP.Server hiding (Handler, Settings)
 import qualified Network.HTTP.Server as Http
 import Papers
-import Payouts (assume, closePeriod, formattedPayout, overdue, payoutPage, remind, unanswered)
+import Payouts (assume, closePeriod, formattedPayout, payoutPage, remind, unanswered)
 import Rest
 import Schema hiding (files)
 import qualified Schema
@@ -79,8 +79,8 @@ working db set smtp = do
     [ planned "close-periods" (daily 9) (\at -> Staff.everyone >>= mapM_ (\(MerchantsId n) -> enqueue closing (n, at)))
     , planned "assume-received" (daily 3) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue assuming n)) -- 00:00 in Argentina
     , planned "remind-received" (daily 12) (\_ -> unanswered >>= mapM_ (\(PayoutsId n) -> enqueue reminding n))
-    , planned "tell-overdue" (daily 12) (\_ -> overdue set)
-    , planned "forget-people" (daily 6) (\_ -> () <$ forgetPeople)
+    , planned "forget-people" (daily 6) (\_ -> forgetPeople >> Staff.forgetLetters)
+    , planned "staff-morning" (daily 12) (\_ -> Staff.morning set)
     , planned "sweep-coupons" (daily 7) (\_ -> Shop.sweep)
     ]
   where

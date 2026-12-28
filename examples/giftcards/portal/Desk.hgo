@@ -1,0 +1,185 @@
+-- What those who run the platform have in front: which list, what they look for in it, and
+-- the one thing they are doing. How it looks is in Platform, and a merchant's in Dossier.
+module Desk where
+
+import Api
+import Data.Json (FromJson, ToJson)
+import Data.Maybe (isJust)
+import qualified Data.String as S
+import Domain
+import Lif.Money
+import Look
+import Vef
+import Vef.Html hiding (start)
+import Vef.Http (Server)
+import Vef.Url
+
+data Which = Start | Clients | One Int String | Pubs | Pays | Mails | Team | Deeds
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Model = Model
+  { which :: Which, form :: Form, search :: Form, page' :: Int, open :: Maybe (Int, String), busy :: Bool, problem :: String
+  , waits :: Loading Waits, clients :: Loading (Listed Client), client :: Loading (Maybe ClientPage), pubs :: Loading [(String, Pub)], payouts :: Loading (Listed Payout)
+  , mails :: Loading (Listed Mailed), team :: Loading [Colleague], deeds :: Loading (Listed Deed) }
+  deriving (ToJson, FromJson)
+
+data Msg
+  = Wrote String String
+  | Look String String
+  | Seek
+  | To Int
+  | Again
+  | Waits' (Loading Waits)
+  | Clients' (Loading (Listed Client))
+  | Client' (Loading (Maybe ClientPage))
+  | Pubs' (Loading [(String, Pub)])
+  | Pays' (Loading (Listed Payout))
+  | Mails' (Loading (Listed Mailed))
+  | Team' (Loading [Colleague])
+  | Deeds' (Loading (Listed Deed))
+  | Open (Maybe (Int, String)) [(String, String)]
+  | Do StaffDoes
+  | Judge Int
+  | JudgePub Int
+  | See Int
+  | Accept' Int
+  | Solve Int
+  | Pay' Int
+  | Reject Int
+  | Close'
+  | Closed' (Loading [String])
+  | Make
+  | Made (Loading (Either Wrong Int))
+  | Invite'
+  | Join'
+  | Leave' Int
+  | Did (Loading Done)
+
+start :: Server -> Url -> (Model, [Cmd Msg])
+start server url = (m, load server m)
+  where
+    m = Model {which, form = blank, search = formOf [("which", fromMaybe "" (lookup which [(Pays, param "ver" url), (Clients, param "ver" url), (Deeds, "staff")]))], page' = 0, open = Nothing, busy = False, problem = ""
+      , waits = Waiting, clients = Waiting, client = Waiting, pubs = Waiting, payouts = Waiting, mails = Waiting, team = Waiting, deeds = Waiting}
+    which = case drop 1 url.path of
+      "comercios" : n : rest | Just i <- read n -> One i (fromMaybe "" (head rest))
+      "comercios" : _ -> Clients
+      "publicaciones" : _ -> Pubs
+      "liquidaciones" : _ -> Pays
+      "correos" : _ -> Mails
+      "equipo" : _ -> Team
+      "historial" : _ -> Deeds
+      _ -> Start
+
+load :: Server -> Model -> [Cmd Msg]
+load server m = case m.which of
+  Start -> [ask server staff.waits () Waits']
+  Clients -> [ask server staff.clients wanted Clients']
+  One n _ -> [ask server staff.client n Client']
+  Pubs -> [ask server staff.waitingPubs () Pubs']
+  Pays -> [ask server staff.allPayouts wanted Pays']
+  Mails -> [ask server staff.mail wanted Mails']
+  Team -> [ask server staff.colleagues () Team']
+  Deeds -> [ask server staff.deeds wanted Deeds']
+  where wanted = Search {text = m.search # "text", which = m.search # "which", page = m.page'}
+
+update :: Server -> Msg -> Model -> (Model, [Cmd Msg], News)
+update server msg m = case msg of
+  Wrote k v -> (m {form = wrote k v f}, [], Quiet)
+  Look k v -> let m' = m {search = wrote k v m.search, page' = 0} in (m', if k == "which" then load server m' else [], Quiet)
+  Seek -> (m {page' = 0}, load server m {page' = 0}, Quiet)
+  To n -> let m' = m {page' = n} in (m', load server m', Quiet)
+  Again -> (m, load server m, Quiet)
+  Waits' l -> (m {waits = l}, [], Quiet)
+  Clients' l -> (m {clients = l}, [], Quiet)
+  Client' l -> (m {client = l}, [], Quiet)
+  Pubs' l -> (m {pubs = l}, [], Quiet)
+  Pays' l -> (m {payouts = l}, [], Quiet)
+  Mails' l -> (m {mails = l}, [], Quiet)
+  Team' l -> (m {team = l}, [], Quiet)
+  Deeds' l -> (m {deeds = l}, [], Quiet)
+  Open o kvs -> (m {open = o, form = formOf kvs, problem = ""}, [focus k | isJust o, k : _ <- [map fst kvs]], Quiet)
+  Do what -> to staff.does (here, what)
+  Judge n -> to staff.judgeBank (n, f # "why")
+  JudgePub n -> to staff.judgePub (n, f # "why")
+  See n -> to staff.seenPub (n, f # "why")
+  Accept' n -> to staff.acceptInvoice n
+  Solve n -> to staff.solveIssue n
+  Pay' n -> to staff.pay (Paying {id = n, reference = f # "reference", rate = Nothing, proof = Nothing})
+  Reject n -> to staff.rejectPayout (n, f # "why")
+  Close' -> asking (ask server staff.closePeriods (f # "day") Closed')
+  Closed' l -> (m {busy = False, form = f {sending = False}, open = Nothing}, load server m, Say (case l of { Got [] -> "No había nada para cerrar"; Got xs -> "Se armaron " ++ S.intercalate ", " xs; Lost why -> why; Waiting -> "" }))
+  Make -> asking (ask server staff.newClient (NewClient {name = f # "name", country = f # "country", kinds = [k | k <- [minBound .. maxBound], on' f (show k)], admin = f # "admin", email = f # "email"}) Made)
+  Made r -> case answered r f of
+    Right n -> (m {busy = False}, [goTo (at ["plataforma", "comercios", show n])], Say "Creado: le mandamos la invitación")
+    Left f' -> (m {busy = False, form = f'}, toWrong f', Quiet)
+  Invite' -> to staff.inviteAdmin (here, Member {id = 0, name = f # "name", email = f # "email", role = Admin, branches = [], waiting = True, you = False})
+  Join' -> to staff.addColleague (f # "name", f # "email")
+  Leave' n -> to staff.removeColleague n
+  Did r -> case answered r f of
+    Right () -> (m {busy = False, open = Nothing, problem = "", form = blank}, load server m, Say "Hecho")
+    Left f' -> (m {busy = False, form = f', problem = maybe "" (.why) f'.wrong}, toWrong f', Quiet)
+  where
+    f = m.form
+    here = case m.which of { One n _ -> n; _ -> 0 }
+    to c x = asking (ask server c x Did)
+    -- one thing at a time: what is on its way is not asked for again
+    asking cmd = if m.busy then (m, [], Quiet) else (m {busy = True, problem = "", form = sent f}, [cmd], Quiet)
+
+-- What both show ----------------------------------------------------------------
+
+-- What went wrong and is of no form that is open.
+trouble :: Model -> Html Msg
+trouble m = div [role "alert"] [notice "bad" [text m.problem] | m.problem /= "", not (isJust m.open)]
+
+opened :: Model -> Int -> String -> Bool
+opened m n what = m.open == Just (n, what)
+
+-- A form that is open for one thing, with a button that says what it does.
+doing :: Model -> Int -> String -> Msg -> String -> [Html Msg] -> [Html Msg]
+doing m n what done button' fields = [form [onSubmit done, novalidate True, class_ "change"] (fields ++ [ending m.form button' [act (Open Nothing []) "Cancelar"]]) | opened m n what]
+
+because :: Model -> Int -> String -> String -> String -> Msg -> String -> [Html Msg]
+because m n what label' hint done button' = doing m n what done button' [area Wrote m.form "why" label' hint 2]
+
+-- A button of something that is done at once.
+does' :: Model -> Msg -> String -> Html Msg
+does' m msg t = button [type_ "button", class_ "main", disabled m.busy, onClick msg] [text t]
+
+quick :: Model -> Msg -> String -> Html Msg
+quick m msg t = button [type_ "button", class_ "plain", disabled m.busy, onClick msg] [text t]
+
+pubMark :: Pub -> Html Msg
+pubMark x = case x.status of
+  PubDraft -> mark "" "Borrador"
+  InReview -> mark "warn" "Para revisar"
+  PubActive -> mark "good" "Activa"
+  PubPaused -> mark "" "Pausada"
+  PubClosed -> mark "" "De baja"
+
+payout :: Model -> Payout -> Html Msg
+payout m x = article [class_ "lot", keyed (show x.id)]
+  ([ header [] [h3 [] [text (x.merchant ++ ", STL-" ++ S.drop 4 (rdm x.number))], span [class_ "hint"] [text (x.period ++ ", " ++ (if x.kind == PaymentOrder then "orden de pago" else "con factura"))], mark (if x.status == Paid then "good" else if x.late then "bad" else "") said]
+   , facts ([("Neto", text (price x.currency x.net)), ("Se paga antes del", text (if x.payBy == "" then "Cuando llegue la factura" else dated x.payBy))] ++ [("Pagada", text (dated x.paidAt ++ ", " ++ x.reference)) | x.status == Paid] ++ [("Recibida", text x.received) | x.received /= ""] ++ [("Motivo", text x.note) | x.note /= ""]) ]
+    ++ [notice "warn" [strong [] [text "Avisó que algo no cuadra: "], text x.issue, div [class_ "row"] [quick m (Solve x.id) "Ya está resuelto"]] | x.issueOpen]
+    ++ [p [] [a [href ("/archivos/" ++ show n)] [text "Ver la factura"]] | Just n <- [x.invoice]]
+    ++ [div [class_ "row"] ([does' m (Accept' x.id) "Aprobar la factura" | x.status == Invoiced] ++ [main' (Open (Just (x.id, "pay")) [("reference", "")]) "Marcar como pagada" | x.status `elem` [Accepted, OnTheWay], not (opened m x.id "pay")] ++ [small' (Open (Just (x.id, "no")) [("why", "")]) "Anularla" | x.status `notElem` [Paid, Rejected]]) | x.status `notElem` [Paid, Rejected]]
+    ++ doing m x.id "pay" (Pay' x.id) "Confirmar el pago" [typed Wrote m.form "reference" "Referencia de la transferencia" "" []]
+    ++ because m x.id "no" "Motivo" "Lo lee el comercio. Lo que tenía entra en su próxima liquidación" (Reject x.id) "Anularla")
+  where said = case x.status of { Pending -> "Espera la factura"; Invoiced -> "Factura para aprobar"; Paid -> "Pagada"; Rejected -> "Anulada"; _ -> if x.late then "Vencida" else "Para pagar" }
+
+mails :: [Mailed] -> [Html Msg]
+mails ms = [details [class_ "letter", keyed (show i)] [summary [] [strong [] [text x.subject], span [class_ "hint"] [text (x.address ++ ", " ++ dated x.at)]], pre [class_ "terms"] [text x.body]] | (i, x) <- zip [0 :: Int ..] ms]
+
+-- A list that is looked for in, and by pages.
+searching :: Model -> String -> [(String, String)] -> Html Msg
+searching m label' os = form [onSubmit Seek, class_ "filters search", attribute "role" "search"]
+  ([typed Look m.search "text" label' "" [type_ "search"]] ++ [chosen Look m.search "which" "Ver" "" os | not (null os)] ++ [button [type_ "submit"] [text "Buscar"]])
+
+percent' :: Int -> String
+percent' n = show (quot n 100) ++ (case mod n 100 of { 0 -> ""; r -> "," ++ S.dropWhileEnd (== '0') (S.takeEnd 2 ("0" ++ show r)) })
+
+-- "12,5" is 1250 hundredths, and what is no percentage is -1, which nobody takes.
+points :: String -> Int
+points t = case S.splitOn "." . amount . times 100 <$> money' t of
+  Just [n, "0000"] -> fromMaybe (-1) (read n)
+  _ -> -1

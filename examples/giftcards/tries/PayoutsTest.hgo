@@ -1,4 +1,4 @@
-module PayoutsTest (itIsPaidInTheCurrencyOfTheAccount, whatIsLateIsToldOnce, anOpenComplaintCanBeConfirmed, theyAreFiltered, whoIsBilled, withNoAgreementThereIsNoCommission, whatWasSoldIsCalculatedAgain) where
+module PayoutsTest (itIsPaidInTheCurrencyOfTheAccount, anOpenComplaintCanBeConfirmed, theyAreFiltered, whoIsBilled, withNoAgreementThereIsNoCommission, whatWasSoldIsCalculatedAgain) where
 
 import Access
 import Account
@@ -51,18 +51,6 @@ itIsPaidInTheCurrencyOfTheAccount = onDatabase migrations $ \db -> do
   mails <- lettersOf db "Te pagamos"
   pure (why missing === "Falta el tipo de cambio: cuántos UYU son un USD" .&&. fmap (.amount) now'.inAnother === parseAmount "87.17" .&&. fmap (.account) page' === Just "Banco Uno terminada en 5678, en USD"
     .&&. property (now'.proof /= Nothing) .&&. counterexample (show mails) (map (S.isInfixOf "recepcion=confirmar") mails === [True]))
-
-whatIsLateIsToldOnce :: Property
-whatIsLateIsToldOnce = onDatabase migrations $ \db -> do
-  s <- sold db [(card 1000, 1)]
-  always db (moment >>= \now -> insert (Users {id = fresh, name = val "Equipo", email = val "equipo@example.com", password = val Nothing, lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now}))
-  p <- settled db s >>= one
-  always db (overdue set)
-  before <- lettersOf db "vencida"
-  always db (moment >>= \now -> change p.id (\x -> [x.payBy .= val (Just (addSeconds (-60) now))]))
-  always db (overdue set) >> always db (overdue set)
-  after <- lettersOf db "vencida"
-  pure (length before === 0 .&&. length after === 1)
 
 anOpenComplaintCanBeConfirmed :: Property
 anOpenComplaintCanBeConfirmed = onDatabase migrations $ \db -> do

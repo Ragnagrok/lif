@@ -37,6 +37,7 @@ seated may go = Only (\w -> maybe False (\s -> can s.role may) w.seat) (\w a -> 
 portalOf :: DB -> Settings -> Portal (Answer Who)
 portalOf db set = Portal
   { me = Signed (\w () -> always db (me w))
+  , invitation = Anyone (\t -> always db (invitation set t))
   , confirmMail = Signed (\w c -> join <$> transaction db (confirmMail set w c))
   , sendMailCode = Signed mailCode
   , setLang = Signed (\w l -> when (l `elem` ["es", "en", "pt"]) (always db (() <$ update users (\u -> [u.lang .= val l]) (\u -> u.id .== val w.user))))
@@ -146,35 +147,48 @@ agreedOnly a = if a.confirmed then a else a {cardPoints = 0, voucherPoints = 0}
 
 staffOf :: DB -> Settings -> Staff (Answer Who)
 staffOf db set = Staff
-  { clients = reading (\() -> Staff.clients)
-  , does = writing (Staff.does set)
-  , judgeBank = writing (Staff.judgeBank set)
+  { waits = reading (\() -> Staff.waits)
+  , clients = reading Staff.clients
+  , client = reading (Staff.client set)
+  , newClient = Only (.staff) (\w c -> do
+      code <- token letterDigits 8
+      t <- token letterDigits 40
+      transaction db (Staff.newClient set code t w c))
+  , inviteAdmin = inviting (Staff.inviteAdmin set)
+  , does = writing (\w -> Staff.does set w.user)
+  , judgeBank = writing (\w -> Staff.judgeBank set w.user)
   , wholeBank = opening (Staff.wholeBank set)
-  , loadBank = Only (.staff) (\_ (n, b) -> seal set.secret (sealing b.details) >>= \sealed -> transaction db (Staff.loadBank set sealed n b))
-  , waitingPubs = Only (.staff) (\_ () -> either (const []) id <$> transaction db Staff.waitingPubs)
+  , loadBank = Only (.staff) (\w (n, b) -> seal set.secret (sealing b.details) >>= \sealed -> transaction db (Staff.loadBank set w.user sealed n b))
+  , waitingPubs = Only (.staff) (\w () -> either (const []) id <$> transaction db (Staff.waitingPubs set w))
   , judgePub = writing (Staff.judgePub set)
   , seenPub = writing (Staff.seenPub set)
-  , allPayouts = reading (\() -> payoutsOf Nothing Nothing)
-  , acceptInvoice = writing (acceptInvoice set)
+  , allPayouts = reading Staff.allPayouts
+  , acceptInvoice = writing (\w n -> Staff.onPayout set w "Aprobó la factura de" n (acceptInvoice set n))
   , payTo = opening (Staff.payTo set)
-  , pay = writing (pay set)
-  , attachProof = writing (attachProof set)
-  , rejectPayout = writing (rejectPayout set)
-  , solveIssue = writing (solveIssue set)
+  , pay = writing (\w x -> Staff.onPayout set w "Pagó" x.id (pay set x))
+  , attachProof = writing (\w (n, u) -> Staff.onPayout set w "Subió el comprobante de" n (attachProof set (n, u)))
+  , rejectPayout = writing (\w (n, why) -> Staff.onPayout set w "Anuló" n (rejectPayout set (n, why)))
+  , solveIssue = writing (\w n -> Staff.onPayout set w "Resolvió el aviso de" n (solveIssue set n))
   , companies = reading (\() -> companiesOf Nothing)
-  , saveCompany = writing saveCompany
+  , saveCompany = writing (\_ -> saveCompany)
   , closePeriods = Only (.staff) (\_ day -> do
       all' <- always db Staff.everyone
       concat <$> forM all' (\m -> map formattedPayout <$> always db (closePeriod set day m)))
-  , mail = reading (\() -> Staff.mailsSent set)
+  , mail = reading (Staff.lettersOf set Nothing)
+  , deeds = reading (Staff.deedsOf Nothing)
+  , colleagues = Only (.staff) (\w () -> always db (Staff.colleagues w))
+  , addColleague = inviting (Staff.addColleague set)
+  , removeColleague = writing Staff.removeColleague
   }
   where
     reading :: (a -> Tx () b) -> Answer Who a b
     reading go = Only (.staff) (\_ a -> always db (go a))
-    writing :: (a -> Tx Wrong ()) -> Answer Who a Done
+    writing :: (Who -> a -> Tx Wrong ()) -> Answer Who a Done
     writing = opening
-    opening :: (a -> Tx Wrong b) -> Answer Who a (Either Wrong b)
-    opening go = Only (.staff) (\_ a -> transaction db (go a))
+    opening :: (Who -> a -> Tx Wrong b) -> Answer Who a (Either Wrong b)
+    opening go = Only (.staff) (\w a -> transaction db (go w a))
+    inviting :: (String -> Who -> a -> Tx Wrong ()) -> Answer Who a Done
+    inviting go = Only (.staff) (\w a -> token letterDigits 40 >>= \t -> transaction db (go t w a))
 
 -- Who buys is only a name here: a real channel has its own accounts.
 channelOf :: DB -> Settings -> Channel (Answer String)

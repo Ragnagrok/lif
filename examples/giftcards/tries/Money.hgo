@@ -121,7 +121,7 @@ silence db s = do
     now <- moment
     (PayoutsId i) <- insertGet (Payouts {id = fresh, merchantId = val s.merchant, number = val 9000, kind = tag PaymentOrder, currency = val "USD", every = tag Month, since = val "2026-01-01", until = val "2026-01-31", gross = val zero, commission = val zero, status = tag Paid, note = val "", payBy = val Nothing, invoice = val Nothing, reference = val "", proof = val Nothing
       , paidAt = val (Just now), receivedAt = val Nothing, receivedBy = val "", assumedFrom = val (Just now), issue = val "", issueOpen = val False, reminded = val False, createdAt = val now
-      , accountId = val Nothing, paidCurrency = val Nothing, rate = val Nothing, paidAmount = val Nothing, solvedAt = val Nothing, overdueTold = val False}) (\p -> col p.id)
+      , accountId = val Nothing, paidCurrency = val Nothing, rate = val Nothing, paidAmount = val Nothing, solvedAt = val Nothing}) (\p -> col p.id)
     pure i
   let today = always db (dayAt buenosAires <$> moment)
       after days = do

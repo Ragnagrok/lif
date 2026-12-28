@@ -31,11 +31,17 @@ data SignUp = SignUp
 data LogIn = LogIn {email, password :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Accept = Accept {token, password :: String}
+data Accept = Accept {token, password :: String, terms :: Bool}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- What an invitation is to, for who opens it: whether they have a password already, and
+-- whether they are the first who accepts the terms for that merchant.
+data Invitation = Invitation {store, role, name :: String, known, terms :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Me = Me
-  { name, email, lang :: String, staff, confirmed :: Bool, merchant :: Maybe Here', others :: [(Int, String)] }
+  { name, email, lang, closed :: String -- a merchant they were in whose account is closed
+  , staff, confirmed :: Bool, merchant :: Maybe Here', others :: [(Int, String)] }
   deriving (Eq, Show, ToJson, FromJson)
 
 -- The merchant one is in, and as what.
@@ -77,7 +83,8 @@ data Branch = Branch {id :: Int, name, address, city, country, spot, phone, note
 data Member = Member {id :: Int, name, email :: String, role :: Role, branches :: [Int], waiting, you :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
-data Key = Key {id :: Int, name, prefix, used, created :: String, writes, works :: Bool}
+-- ends is its last day, or "". One does not work if whoever made it is there no more.
+data Key = Key {id :: Int, name, prefix, used, created, ends :: String, expired, writes, works :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data Bank = Bank
@@ -272,6 +279,7 @@ data Coupon = Coupon {id :: Int, value, status, why, at :: String}
 
 data Portal f = Portal
   { me :: f () Me
+  , invitation :: f String (Maybe Invitation)
   , confirmMail :: f String Done
   , sendMailCode :: f String Done -- to another address, if it is not ""
   , setLang :: f String ()
@@ -344,17 +352,51 @@ data Portal f = Portal
   deriving (Calls)
 
 -- Those who run the platform.
-data Client = Client
-  { id :: Int, name, legalName, taxId, country :: String, status :: MerchantStatus, statusNote :: String, taxStatus :: TaxStatus, kinds :: [Kind], keysOn, asksOn, confirmed :: Bool
-  , agreement :: Maybe Agreement, missing :: [String], banks :: [Bank] }
+data Search = Search {text, which :: String, page :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- What waits for them.
+data Waits = Waits {accounts, taxes, banks, pubs, invoices, toPay, late, issues :: Int}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Client = Client {id :: Int, name, legalName, country, since :: String, status :: MerchantStatus, kinds :: [Kind], waits :: [String]}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- All that there is of a merchant.
+data ClientPage = ClientPage
+  { client :: Client, currency, zone, statusNote :: String, confirmed, terms, review, keysOn, asksOn :: Bool, profile :: Profile, missing :: [String], agreement :: Maybe Agreement, banks :: [Bank]
+  , team :: [Member], branches :: [Branch], keys :: [Key], products :: [Product], pubs :: [Pub], payouts :: [Payout], mails :: [Mailed], deeds :: [Deed] }
+  deriving (Eq, Show, ToJson, FromJson)
+
+data NewClient = NewClient {name, country :: String, kinds :: [Kind], admin, email :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Mailed = Mailed {merchant, address, subject, body, at :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- What was done: signed is what the merchant reads, and who the person it was.
+data Deed = Deed {client :: Maybe Int, merchant, signed, who, what, at :: String}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Colleague = Colleague {id :: Int, name, email :: String, waiting, you :: Bool}
   deriving (Eq, Show, ToJson, FromJson)
 
 data StaffDoes
-  = Approve | Suspend String | TaxOk | TaxWrong String | SetKeys Bool | SetAsks Bool | Agree Agreement
+  = Approve | AskChanges String | Suspend String | Close String | Reopen
+  | TaxOk | TaxWrong String | TaxAgain
+  | SetKeys Bool | SetAsks Bool | SetZone String | Agree Agreement
+  | KeyWrites Int Bool | KeyEnds Int String | KeyGone Int
+  | MemberGone Int
+  | Rename Int String | Correct Int Offer String | ToDraft Int
+  | PausePub Int | ResumePub Int
   deriving (Eq, Show, ToJson, FromJson)
 
 data Staff f = Staff
-  { clients :: f () [Client]
+  { waits :: f () Waits
+  , clients :: f Search (Listed Client)
+  , client :: f Int (Maybe ClientPage)
+  , newClient :: f NewClient (Either Wrong Int)
+  , inviteAdmin :: f (Int, Member) Done
   , does :: f (Int, StaffDoes) Done
   , judgeBank :: f (Int, String) Done -- "" is that it is right
   , wholeBank :: f Int (Either Wrong WholeBank)
@@ -362,7 +404,7 @@ data Staff f = Staff
   , waitingPubs :: f () [(String, Pub)]
   , judgePub :: f (Int, String) Done
   , seenPub :: f (Int, String) Done -- "" is that the channel shows it, or why it does not
-  , allPayouts :: f () [Payout]
+  , allPayouts :: f Search (Listed Payout)
   , acceptInvoice :: f Int Done
   , payTo :: f Int (Either Wrong WholeBank) -- where a payout is paid
   , pay :: f Paying Done
@@ -372,7 +414,11 @@ data Staff f = Staff
   , companies :: f () [Company]
   , saveCompany :: f Company Done
   , closePeriods :: f String [String] -- as if it were that day
-  , mail :: f () [(String, String, String, String)]
+  , mail :: f Search (Listed Mailed)
+  , deeds :: f Search (Listed Deed)
+  , colleagues :: f () [Colleague]
+  , addColleague :: f (String, String) Done -- a name and an email
+  , removeColleague :: f Int Done
   }
   deriving (Calls)
 

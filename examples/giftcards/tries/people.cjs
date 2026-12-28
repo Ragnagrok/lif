@@ -57,15 +57,17 @@ module.exports = async trials => {
     for (const p of people) await p.context.close();
   };
 
-  // what one buys, of a product by its name: its code
+  // what one buys, of a product by its name: its code, if it is seen
   const buy = async (someone, product, fill = async () => {}) => {
     await someone.go('/canal');
     await someone.page.locator('.offers > li', { hasText: product }).getByRole('button').first().click();
+    await someone.page.locator('.buying input:focus').waitFor(); // opening it takes the focus there
     await someone.write('Tu nombre', 'Pruebas');
     await fill();
     await someone.page.locator('.buying button[type=submit]').click();
     await someone.see('Listo, es tuyo.');
-    return someone.page.locator('.buying .code').innerText();
+    const code = someone.page.locator('.buying .code');
+    return await code.count() ? code.innerText() : '';
   };
 
   await Promise.all(trials({ trial, buy }));

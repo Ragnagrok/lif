@@ -384,6 +384,14 @@ migrations =
         string "tax_id"
         string "address"
         unique ["country"]
+  , migration "2026_12_29_desk_staff" $ do
+      add "history" (nullable (foreignId "user_id" "users")) -- who it was, when it is signed by the brand
+      add "merchants" (nullable (timestamp "terms_at")) -- when its terms were accepted
+      statement "update merchants set terms_at = created_at"
+      add "merchants" (nullable (timestamp "review_at")) -- since when it waits for a person of the platform to look at it
+      add "users" (nullable (string "invitation")) -- to the platform's own staff
+      add "api_keys" (nullable (timestamp "ends_at"))
+      statement "alter table payouts drop column overdue_told" -- what is late is told each morning
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

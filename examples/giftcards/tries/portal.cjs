@@ -18,18 +18,18 @@ require('./people.cjs')(({ trial, buy }) => [
     // the server does it, and the network loses what it says, once
     const lose = async (who, call) => { let lost = false; await who.page.route('**/calls/' + call, async route => { if (lost) return route.continue(); lost = true; await route.fetch(); await route.abort(); }); };
     await lose(buyer, 'buy'); await buyer.go('/canal'); const li = buyer.page.locator('.offers > li', { hasText: 'Gift card a elección' }); await li.getByRole('button').first().click();
-    await buyer.write('Tu nombre', 'Red cortada'); await buyer.write('De cuánto', '2.000'); await buyer.page.locator('.buying button[type=submit]').click(); await buyer.page.locator('.buying .wrong').waitFor(); await buyer.page.locator('.buying button[type=submit]').click(); await buyer.see('Listo, es tuyo.');
+    await buyer.page.locator('.buying input:focus').waitFor(); await buyer.write('Tu nombre', 'Red cortada ' + Date.now()); await buyer.write('De cuánto', '2.000'); await buyer.page.locator('.buying button[type=submit]').click(); await buyer.page.locator('.buying .wrong').waitFor(); await buyer.page.locator('.buying button[type=submit]').click(); await buyer.see('Listo, es tuyo.');
     const code = await buyer.page.locator('.buying .code').innerText(); await buyer.follow('Ver mis compras'); await buyer.see(code); if (await buyer.page.locator('.ticket').count() !== 1) throw new Error('it was bought twice');
     await lose(bruno, 'confirm'); await bruno.go('/canjear'); await bruno.pick('Estás en', 'Centro'); await bruno.write('Código', code); await bruno.click('Buscar'); await bruno.write('Cuánto usa ahora', '500');
     await bruno.click('Canjear $ 500'); await bruno.page.locator('.notice.bad').waitFor(); await bruno.click('Canjear $ 500'); await bruno.see('Le quedan $ 1.500.');
   }),
   trial('a voucher asks for the document, on a phone', async person => {
     const phone = { width: 390, height: 800 }, buyer = await person(null, phone), carla = await person('carla@example.com', phone);
-    const code = await buy(buyer, 'Merienda para dos');
+    // the code is not seen until there is who it is for
+    if (await buy(buyer, 'Merienda para dos')) throw new Error('the code is seen with no data');
+    await buyer.follow('Ver mis compras'); await buyer.see(/Para ver el código/); await buyer.click('Completarlos'); await buyer.write('Número de documento', '4.123.456-7'); await buyer.write('Nombre y apellido', 'Lucía Prueba'); await buyer.click('Guardar mis datos'); await buyer.see('Datos guardados');
+    const code = await buyer.page.locator('.ticket', { hasText: 'Merienda para dos' }).locator('.stub-code').first().innerText();
     await carla.go('/canjear'); await carla.write('Código', code); await carla.click('Buscar');
-    await carla.see('La persona todavía no cargó sus datos'); await carla.click('Buscar otro código');
-    await buyer.follow('Ver mis compras'); await buyer.click('Completarlos'); await buyer.write('Número de documento', '4.123.456-7'); await buyer.write('Nombre completo', 'Lucía Prueba'); await buyer.click('Guardar mis datos'); await buyer.see('Datos guardados');
-    await carla.write('Código', code); await carla.click('Buscar');
     const document = carla.page.locator('#document'); await document.fill('1.111.111-1'); await carla.click('Verificar el documento'); await carla.see(/No coincide/); await carla.picture('document');
     await document.fill('41234567'); await carla.click('Verificar el documento'); await carla.see(/Documento verificado/);
     await carla.click('Canjear'); await carla.see('Canjeado'); await carla.picture('torn-phone');
@@ -43,7 +43,7 @@ require('./people.cjs')(({ trial, buy }) => [
     await eva.write('Nombre de tu comercio', 'Librería ' + n); await eva.write('Tu nombre', 'Eva Prueba'); await eva.write('Tu email', email); await eva.write('Tu celular', '099 555 123'); await eva.write('Contraseña', 'secreta123');
     await eva.page.getByText('Acepto los Términos y Condiciones').click(); await eva.click('Crear la cuenta'); await eva.see('Confirmá tu email');
     await eva.write('Código', '000000'); await eva.click('Confirmar'); await eva.wronged();
-    let code; for (let i = 0; i < 40 && !code; i++) { const mails = await staff.call('mail'); const [, , body] = mails.find(m => m[0] === email) || []; code = body && (body.match(/\b\d{6}\b/) || [])[0]; if (!code) await eva.page.waitForTimeout(200); }
+    let code; for (let i = 0; i < 40 && !code; i++) { const { rows } = await staff.call('mail', { text: email, which: '', page: 0 }); code = rows[0] && (rows[0].body.match(/\b\d{6}\b/) || [])[0]; if (!code) await eva.page.waitForTimeout(200); }
     await eva.write('Código', code); await eva.click('Confirmar'); await eva.see('Primeros pasos'); await eva.picture('first-steps');
     await eva.go('/catalogo'); await eva.follow('Crear el primero'); await eva.write('Nombre', 'Para leer'); await eva.write('Monto', '1.500'); await eva.click('Crear el producto');
     await eva.page.getByRole('heading', { name: 'Para leer' }).waitFor(); await eva.follow('Cargar códigos'); await eva.write('Cuántos', '25'); await eva.click('Cargar el lote'); await eva.see('25 códigos'); await eva.click('Activar'); await eva.see('Activo');
