@@ -133,10 +133,6 @@ chooseLogo = choosing 8000000 "El archivo es demasiado grande: hasta 8 MB" ["ima
 -- has milliseconds, and two pages opened in the same one would have the same keys.
 foreign import go "crypto/rand.Text" newKey :: IO String
 
--- The branches that who is here may be in.
-branchesOf :: Env -> [Spot]
-branchesOf env = [b | b <- env.seat.branches, null env.seat.mine || b.id `elem` env.seat.mine]
-
 -- Elements of a form ----------------------------------------------------
 
 type Writer msg = String -> String -> msg
