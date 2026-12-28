@@ -11,9 +11,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"mime"
-	"net/smtp"
-	"net/url"
 	"strconv"
 	"strings"
 )
@@ -79,23 +76,4 @@ func Unseal(secret, sealed string) (string, error) {
 		return "", errors.New("it was not sealed with this secret")
 	}
 	return string(text), nil
-}
-
-// SendMail gives a mail to the server of a URL: smtp://user:password@host:587.
-func SendMail(server, from, to, subject, body string) error {
-	if strings.ContainsAny(from+to+subject, "\r\n") {
-		return errors.New("a line's end in a header")
-	}
-	u, err := url.Parse(server)
-	if err != nil {
-		return err
-	}
-	var auth smtp.Auth
-	if u.User != nil {
-		password, _ := u.User.Password()
-		auth = smtp.PlainAuth("", u.User.Username(), password, u.Hostname())
-	}
-	message := "From: " + from + "\r\nTo: " + to + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", subject) +
-		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + base64.StdEncoding.EncodeToString([]byte(body))
-	return smtp.SendMail(u.Host, auth, from, []string{to}, []byte(message))
 }

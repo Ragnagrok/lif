@@ -60,6 +60,7 @@ at() { python3 -c 'import sys, urllib.parse as u; print(u.urlsplit(sys.argv[1]).
 hago fmt --check $(git ls-files '*.hgo')
 test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
 go vet ./...
+go test ./...
 go run ./cmd/lif new "$tmp/app" -replace "$here"
 n=lif_check_$$
 for t in queue crowd away till money demo; do database "${n}_$t"; done

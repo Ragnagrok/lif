@@ -186,7 +186,7 @@ handlers = [flowing trials trial]               -- for work, with the others
   them with no network. What the server answers by itself (404, 405, 413 for a body of more than 10 MB, 500 when a handler fails, whose reason goes to standard error) is text:
   `serveWith (defaultSettings {refuse = \status why -> ...}) address (api db)` makes it JSON, so there is no need to `try` each handler. `Data.Json` reads and writes (`deriving (ToJson, FromJson)`, `decode`, `encode`); a field that is not there is an error, and a `Maybe` one is `Nothing`.
 - `Lif.Safe`: `hashPassword`, `checkPassword`, `token letterDigits 20`, `seal` and `unseal`, `signIn`, `signedIn`, `signOut`, and `limited db key most seconds`.
-- `Lif.Mail`: `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`. `Lif.Clock`: days in a zone. `Lif.Money`: exact amounts.
+- `Lif.Mail`: `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`, or `mailsAs page (Just (url, from))`, whose `page :: Mail -> String` gives the HTML that goes beside the text. `Lif.Clock`: days in a zone. `Lif.Money`: exact amounts.
 - **Tests:** `onDatabase migrations (\db -> ...)` of `Lif.Test` gives each property tables of its own, and they are gone when it ends; `drain db handlers` does the jobs there are. What happens at once is tried with
   `mapConcurrently`.
 

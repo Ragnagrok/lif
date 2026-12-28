@@ -1,6 +1,6 @@
 -- Mails, asked for in a transaction and sent after it. Each one is kept in
 -- lif_mail, which is where they are read while there is no server to send them.
-module Lif.Mail (Mail (..), mail, mails) where
+module Lif.Mail (Mail (..), mail, mails, mailsAs) where
 
 import Data.Json
 import Lif.Queue
@@ -17,10 +17,16 @@ mail m = do
   _ <- sql [T "insert into lif_mail (address, subject, body) values (", P ("=" ++ m.to), T ", ", P ("=" ++ m.subject), T ", ", P ("=" ++ m.body), T ")"]
   enqueue waiting m
 
-foreign import go "github.com/Ragnagrok/lif/safe.SendMail" send :: String -> String -> String -> String -> String -> IO (Either String ())
+foreign import go "github.com/Ragnagrok/lif/safe.SendMail" send :: String -> String -> String -> String -> String -> String -> IO (Either String ())
 
--- Who sends them, by a server as smtp://user:password@host:587, from an address.
+-- Who sends them, by a server as smtp://user:password@host:587, from an address,
+-- which may have a name: Café Aurora <hola@example.com>.
 mails :: Maybe (String, String) -> Handler
-mails server = telling waiting $ \_ m -> case server of
+mails = mailsAs (const "")
+
+-- Each with a page of HTML too, made of what it says as it is sent. Whoever has a
+-- program that shows no pages reads the text.
+mailsAs :: (Mail -> String) -> Maybe (String, String) -> Handler
+mailsAs page server = telling waiting $ \_ m -> case server of
   Nothing -> pure (Right ())
-  Just (url, from) -> send url from m.to m.subject m.body
+  Just (url, from) -> send url from m.to m.subject m.body (page m)
