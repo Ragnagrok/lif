@@ -122,8 +122,7 @@ choosing most tooLarge types = do
       Right url -> Right (Upload {name = File.name f, type_ = mimeType f, content = S.drop 1 (snd (S.breakOn "," url)), width = 0})
 
 -- What tells one purchase or one redemption from every other, so that to send it
--- twice is to do it once. Not from System.Random, which begins by the clock: a browser's
--- has milliseconds, and two pages opened in the same one would have the same keys.
+-- twice is to do it once.
 foreign import go "crypto/rand.Text" newKey :: IO String
 
 -- Elements of a form ----------------------------------------------------
