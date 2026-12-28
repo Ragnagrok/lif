@@ -1,0 +1,38 @@
+-- Every text of the example is in its three languages: it reads the sources, so it is run where they are.
+module CatalogueTest (nothingLacksALanguage) where
+
+import Control.Monad
+import qualified Data.List as L
+import qualified Data.String as S
+import Banks
+import Domain
+import Lif.Spelling
+import System.Directory
+import Test.QuickCheck
+import Words
+
+nothingLacksALanguage :: Property
+nothingLacksALanguage = ioProperty $ do
+  loose <- sources ""
+  strict <- sources "portal/"
+  let wrong = said (Reading {takers = ["say", "saying", "Say", "tell", "telling", "weave"], others = ["class_"], same, strict, loose}) tables [("en", catalogueOf En), ("pt", catalogueOf Pt)]
+  pure (counterexample (unlines wrong) (null loose === False .&&. null wrong))
+
+sources :: String -> IO [(String, String)]
+sources under = do
+  files <- either (const []) id <$> listDirectory (if under == "" then "." else under)
+  forM [under ++ f | f <- files, S.isSuffixOf ".hgo" f, not (S.isSuffixOf "Test.hgo" f)] (\f -> (f,) . either (const "") id <$> readFile f)
+
+-- Names and signs, which are the same for everybody; and how things look and what they are called in the code.
+same :: [String]
+same =
+  ["Español", "Português", "English", "Instagram", "Facebook", "Tax ID", "…", ", «", "/api/v1/me/branches \\\n  -H \"Authorization: Bearer $CLAVE\""]
+    ++ ["pick on", "tick off", "worth long", "lot closed", "tab on", "fill series-", "shell open", "frame square", "stage phone", "ticket flat ", "sheet-name this"]
+    ++ ["Month", "Fortnight", "Week", "Many", "Once", "Voucher", "Here", "Online", "Both", "Escape", "Land", "Was", "Invoiced", "Portal", "Excel", "Csv"]
+
+-- The texts that are in a table, which is where they are said from.
+tables :: [String]
+tables = L.nub (concat
+  [ map (.name) countries, map (.tax) countries, map fst categories, contactRoles
+  , [t | c <- countries, d <- detailsOf c.code, t <- d.oneOf']
+  , ["Creándose", "Creado", "Con error", "Usado", "Borrado"] ])

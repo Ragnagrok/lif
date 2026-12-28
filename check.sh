@@ -65,7 +65,7 @@ go run ./cmd/lif new "$tmp/app" -replace "$here"
 n=lif_check_$$
 for t in queue crowd line own away till money demo; do database "${n}_$t"; done
 # each journey of the portal has a copy of the demonstration for itself, made in its time
-journeys="portal portal-money portal-staff portal-products"
+journeys="portal portal-money portal-staff portal-products portal-languages"
 databases+=("${n}_web")
 for t in $journeys; do databases+=("${n}_${t//-/_}"); done
 

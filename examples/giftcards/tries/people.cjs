@@ -22,8 +22,8 @@ module.exports = async trials => {
   if (pictures) mkdirSync(pictures, { recursive: true });
 
   // someone at a browser: what they can do, by the words of the page
-  const person = async (email, size = { width: 1280, height: 900 }) => {
-    const context = await browser.newContext({ viewport: size, locale: 'es-UY' });
+  const person = async (email, size = { width: 1280, height: 900 }, locale = 'es-UY') => {
+    const context = await browser.newContext({ viewport: size, locale });
     const page = await context.newPage();
     page.setDefaultTimeout(processors < 8 ? 30000 : 9000);
     const wrong = [];

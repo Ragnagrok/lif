@@ -1,0 +1,57 @@
+-- Who gets something reads it in their own language, whoever caused it.
+module LanguagesTest (eachMailIsInTheLanguageOfWhoGetsIt, aSheetIsInTheLanguageOfWhoAskedForIt) where
+
+import Access
+import Account
+import Api
+import Data.Encoding (base64DecodeBytes)
+import qualified Data.String as S
+import Domain
+import Exports
+import Lif.Money
+import Lif.Safe
+import Lif.Sheet (rowsOf)
+import Lif.Sql
+import Lif.Test
+import Merchant
+import Migrations
+import Payouts
+import Schema hiding (Payouts)
+import Test.QuickCheck
+import Words
+
+reads' :: DB -> UsersId -> Lang -> IO ()
+reads' db user lang = always db (() <$ update users (\u -> [u.lang .= val (nameOf lang)]) (\u -> u.id .== val user))
+
+-- The platform pays, and the two who see the money of a merchant are told, one in Portuguese and
+-- the other in English.
+eachMailIsInTheLanguageOfWhoGetsIt :: Property
+eachMailIsInTheLanguageOfWhoGetsIt = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  i <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 1500)) Many)) (Units 5 TheirSystem) Forever
+  _ <- publish db s [i]
+  _ <- purchase db i Nothing
+  mark <- token digits 10
+  does db (invite set mark s (Member {id = 0, name = "Carla", email = "carla@example.com", role = Accounting, branches = [], waiting = True, you = False}))
+  carla <- does db (accept Es "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
+  reads' db s.user Pt
+  reads' db carla En
+  account db s "UY" uruguayan
+  ps <- settled db s
+  mapM_ (\p -> does db (pay set (Paying {id = p.id, reference = "TRF-1", rate = Nothing, proof = Nothing}))) ps
+  mails <- always db (select (do { l <- from letters; ascending l.id; pure ((,) <$> col l.subject <*> col l.body) }))
+  let has subject parts = counterexample (subject ++ " in " ++ show mails) (length [() | (t, body) <- mails, S.isPrefixOf subject t, all (`S.isInfixOf` body) parts] === 1)
+  pure (has "Pagamos" ["Dúvidas? Escreva para"] .&&. has "We paid you" ["Questions? Write to us at"] .&&. property (not (any (S.isPrefixOf "Te pagamos" . fst) mails)))
+
+aSheetIsInTheLanguageOfWhoAskedForIt :: Property
+aSheetIsInTheLanguageOfWhoAskedForIt = survives migrations $ \db go -> do
+  (s, _) <- merchant db
+  i <- product' db s (plainProduct "Tarjeta" (Card (Fixed (units 1500)) Many)) (Units 5 Here) Forever
+  _ <- publish db s [i]
+  _ <- purchase db i Nothing
+  reads' db s.user En
+  _ <- does db (newExport "seed" s (NewExport {kind = "ventas", since = "", until = "", lot = Nothing, format = Csv}))
+  go (handlers db set)
+  sheets <- always db (select (do { f <- from files; where_ (contains f.type_ "csv"); pure (col f.content) }))
+  let headings = [cells | c <- sheets, Right (cells : _) <- [either (const (Right [])) rowsOf (base64DecodeBytes c)]]
+  pure (headings === [["Date", "Channel", "Product", "Type", "Redeemed", "Currency", "Amount", "Commission"]])
