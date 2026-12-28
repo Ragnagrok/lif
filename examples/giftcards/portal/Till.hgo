@@ -89,7 +89,7 @@ amountOf m = case m.found of
 
 view :: Env -> Model -> Html Msg
 view env m = screen "Canjear" [goesAct ["canjear", "varios"] "Canjear varios juntos"]
-  [ form [onSubmit Try', novalidate True, class_ "till"]
+  [ div [class_ "counter"] ([ form [onSubmit Try', novalidate True, class_ "till"]
       ([div [class_ "field big"]
          [ label [for_ "code"] [text "Código"]
          , input [id_ "code", type_ "text", value (f # "code"), onInput (Wrote "code"), attribute "autocomplete" "off", attribute "autocapitalize" "characters", spell, readonly (isJust m.found), class_ "code"] [] ]]
@@ -100,7 +100,7 @@ view env m = screen "Canjear" [goesAct ["canjear", "varios"] "Canjear varios jun
       (_, Just x) -> [ticket False x Nothing]
       _ -> [])
   , div [role "alert"] ([div [class_ "notice bad"] ([p [] [text m.refused]] ++ detail) | m.refused /= ""])
-  ]
+  ] ++ [div [class_ "hollow", aria "hidden" "true"] [p [] [text "Acá aparece el ticket, con lo que vale."]] | isNothing m.found]) ]
   where
     f = m.form
     spell = attribute "spellcheck" "false"

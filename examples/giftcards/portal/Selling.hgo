@@ -195,7 +195,7 @@ view :: Env -> Model -> Html Msg
 view env m = case m.which of
   List -> screen "Catálogo" [goesMain ["catalogo", "nuevo"] "Nuevo producto" | may env EditProducts] (once' m.list Again (\ps ->
     if null ps then [empty' "Un producto es lo que alguien compra: una gift card de $ 1.000, una merienda para dos, un 20% off." [goesMain ["catalogo", "nuevo"] "Crear el primero" | may env EditProducts]] else
-      [section [] [h2 [] [text (snd (kindNames k))], grid ["Producto", "Ofrece", "Quedan", "Vendidos", "Usados", "Estado"] [row p | p <- mine]] | k <- [GiftCard, Voucher, Discount], let mine = [p | p <- ps, kindOf p.offer == k], not (null mine)]))
+      [section [] [h2 [] [text (snd (kindNames k))], rack ["Ofrece", "Producto", "Quedan", "Vendidos", "Usados", "Estado"] [row p | p <- mine]] | k <- [GiftCard, Voucher, Discount], let mine = [p | p <- ps, kindOf p.offer == k], not (null mine)]))
   New -> screen "Nuevo producto" [] [productForm env m False]
   Edit _ -> screen "Editar producto" [] (inPage (\x -> [productForm env m (x.product.status /= Draft)]))
   Load _ -> screen "Cargar códigos" [] (inPage (\x -> [p [class_ "lead"] [text (withOffer x.product.name (offerText x.product.currency x.product.offer))], lotForm env m x]))
@@ -204,7 +204,7 @@ view env m = case m.which of
     _ -> [screen "Producto" [] (inPage (const []))])
   where
     inPage go = once' m.this Again (maybe [empty' "Ese producto no está." [goesAct ["catalogo"] "Ver el catálogo"]] go)
-    row p = (show p.id, [goes ["catalogo", show p.id] p.name, text (offerText p.currency p.offer), text (leftOf p), text (show p.sold), text (show p.used), statusMark p.status])
+    row p = (show p.id, kindClass (kindOf p.offer) ++ (if p.status == Ended then " over" else ""), [worth (offerText p.currency p.offer), goes ["catalogo", show p.id] p.name, text (leftOf p), text (show p.sold), text (show p.used), statusMark p.status])
 
 leftOf :: Product -> String
 leftOf p = case (p.free, p.budget) of
@@ -223,7 +223,7 @@ onePage :: Env -> Model -> ProductPage -> Html Msg
 onePage env m x = screen p'.name
   ([goesAct ["catalogo", show p'.id, "editar"] "Editar" | edits, p'.status /= Ended] ++ [goesMain ["catalogo", show p'.id, "cargar"] "Cargar códigos" | may env LoadCodes, p'.status /= Ended])
   ([ div [class_ ("ticket flat " ++ kindClass (kindOf p'.offer))]
-       [ div [class_ "stub"] [span [class_ "stub-kind"] [text (fst (kindNames (kindOf p'.offer)))], p [class_ "offer"] [text (offerText p'.currency p'.offer)]]
+       [ div [class_ "stub"] [span [class_ "stub-kind"] [text (fst (kindNames (kindOf p'.offer)))], worth (offerText p'.currency p'.offer)]
        , div [class_ "body"]
            [ facts ([("Estado", statusMark p'.status), ("Se usa en", text (if p'.everywhere then "Cualquier país" else S.intercalate ", " [maybe c (.name) (country c) | c <- p'.countries]))]
                ++ [("Sucursales", text (if null p'.branches then "Todas" else S.intercalate ", " [b.name | b <- env.seat.branches, b.id `elem` p'.branches]))]

@@ -201,6 +201,17 @@ grid heads rs = div [class_ "scroll"] [table []
   , tbody [] [tr [keyed k] [td [attribute "data-of" h] [c] | (h, c) <- zip heads cells] | (k, cells) <- rs] ]]
   where scope' = attribute "scope" "col"
 
+-- A table whose rows are tickets: the first cell is the stub, on the colour of
+-- the row.
+rack :: [String] -> [(String, String, [Html msg])] -> Html msg
+rack heads rs = div [class_ "scroll"] [table [class_ "rack"]
+  [ thead [] [tr [] [th [attribute "scope" "col"] [text h] | h <- heads]]
+  , tbody [] [tr [keyed k, class_ c] [td [attribute "data-of" h] [x] | (h, x) <- zip heads cells] | (k, c, cells) <- rs] ]]
+
+-- What a ticket is worth, as it is printed on it. A $ does not leave its number.
+worth :: String -> Html msg
+worth t = span [class_ (if S.length t > 14 then "worth long" else "worth")] [text (S.replace "$ " "$\160" t)]
+
 empty' :: String -> [Html msg] -> Html msg
 empty' t more = div [class_ "empty"] (p [] [text t] : more)
 
@@ -220,12 +231,12 @@ nothing :: Html msg
 nothing = text ""
 
 -- Each kind has its colour, as the copies of a book of receipts have: the card
--- is blue, the voucher pink and the discount yellow.
+-- is blue, the voucher pink and the discount green.
 kindClass :: Kind -> String
 kindClass = \case
   GiftCard -> "blue"
   Voucher -> "pink"
-  Discount -> "yellow"
+  Discount -> "green"
 
 kindNames :: Kind -> (String, String)
 kindNames = \case

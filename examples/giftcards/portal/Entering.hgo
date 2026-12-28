@@ -46,12 +46,12 @@ update msg m = case msg of
 
 view :: String -> Model -> Html Msg
 view brand m = div [class_ "door"]
-  [ aside [class_ "door-side", aria "hidden" "true"] [div [class_ "fan"] [ticket "blue" "$ 1.000" "Gift card", ticket "pink" "Merienda para dos" "Voucher", ticket "yellow" "20% off" "Descuento"]]
+  [ aside [class_ "door-side", aria "hidden" "true"] [div [class_ "fan"] [ticket "blue" "$ 1.000" "Gift card", ticket "pink" "Merienda para dos" "Voucher", ticket "green" "20% off" "Descuento"]]
   , main_ [class_ "door-main"] (p [class_ "brand"] [text brand] : body)
   ]
   where
     f = m.form
-    ticket c what kind = div [class_ ("mini " ++ c)] [span [] [text kind], strong [] [text what]]
+    ticket c what kind = div [class_ ("mini " ++ c)] [span [] [text kind], worth what]
     t = typed Wrote f
     password hint how = t "password" "Contraseña" hint [type_ "password", attribute "autocomplete" how]
     body = case m.which of

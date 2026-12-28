@@ -88,7 +88,7 @@ view brand m = div [class_ "market"]
       [ div [class_ "benefit-photo"] [picture n "" | n : _ <- [b.photos]]
       , div [class_ "benefit-body"]
           ([p [class_ "row"] ([div [class_ "logo tiny"] [picture n ""] | Just n <- [b.logo]] ++ [strong [] [text b.merchant]]), h2 [] [text b.short], p [] [text b.long]]
-            ++ [ ul [class_ "offers"] [li [keyed (show o.id)] ([ div [] ([strong [] [text o.name], span [class_ "price"] [text o.offer]] ++ [span [class_ "hint"] [text o.description] | o.description /= ""] ++ [span [class_ "hint"] [text ("Quedan " ++ show k)] | Just k <- [o.left], k <= 10])
+            ++ [ ul [class_ "offers"] [li [keyed (show o.id), class_ (kindClass (kindOf o.worth))] ([ span [class_ "price"] [worth o.offer], div [class_ "saying"] ([strong [] [text o.name]] ++ [span [class_ "hint"] [text o.description] | o.description /= ""] ++ [span [class_ "hint"] [text ("Quedan " ++ show k)] | Just k <- [o.left], k <= 10])
                    , if fmap (.id) m.open == Just o.id then nothing else act (Open (Just o)) (case kindOf o.worth of { Discount -> "Pedir el código"; _ -> "Comprar" }) ]
                    ++ [buying b o | fmap (.id) m.open == Just o.id]) | o <- b.offers]
                , details [] [summary [] [text "Condiciones de uso"], termsOf b.terms] ]) ]

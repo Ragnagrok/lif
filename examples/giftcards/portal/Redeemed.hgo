@@ -40,9 +40,10 @@ view env m
   | isJust m.one = screen "Canje" [goesAct ["canjes"] "Todos los canjes"] (once' m.this Again (\case
     Nothing -> [empty' "Ese canje no está, o es de otra sucursal." []]
     Just r ->
-      [ p [class_ "stamp still"] [span [] [text "Canjeado"], strong [] [text (rdm r.number)], span [] [text (dated r.at)]]
-      , facts ([("Código", codeText r.code), ("Producto", text r.product), ("Valor", text r.offer)] ++ [("Se usó", text (cash r.currency r.amount)) | isJust r.amount] ++ [("Quedó", text (cash r.currency r.remaining)) | isJust r.remaining]
-          ++ [("Sucursal", text (if r.branch == "" then "Sin sucursal" else r.branch)), ("Lo canjeó", text r.who), ("Por", text (by r.medium)), ("Cuándo", text (dated r.at))]) ]))
+      [ div [class_ "ticket flat used"]
+        [ div [class_ "stub"] [p [class_ "stamp"] [span [] [text "Canjeado"], strong [] [text (rdm r.number)], span [] [text (dated r.at)]]]
+        , div [class_ "body"] [facts ([("Código", codeText r.code), ("Producto", text r.product), ("Valor", text r.offer)] ++ [("Se usó", text (cash r.currency r.amount)) | isJust r.amount] ++ [("Quedó", text (cash r.currency r.remaining)) | isJust r.remaining]
+          ++ [("Sucursal", text (if r.branch == "" then "Sin sucursal" else r.branch)), ("Lo canjeó", text r.who), ("Por", text (by r.medium)), ("Cuándo", text (dated r.at))]) ] ] ]))
   | otherwise = screen "Canjes" [goesMain ["canjear"] "Canjear" | may env Redeem]
       ([ nav [class_ "tabs", aria "label" "Qué ver"]
            [link (at ["canjes"]) [aria "current" "page" | not m.reported] [text "Canjeados acá"], link (at ["canjes"] |> withParam "ver" "usos") [aria "current" "page" | m.reported] [text "Usos informados"]]

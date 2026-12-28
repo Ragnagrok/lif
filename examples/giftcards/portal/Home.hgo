@@ -30,9 +30,9 @@ update env msg m = case msg of
 
 view :: Env -> Model -> Html Msg
 view env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) []
-  ([ form [class_ "quick", onSubmit Look']
+  ([ div [class_ "desk"] [form [class_ "quick", onSubmit Look']
        [ label [for_ "quick"] [text "¿Te traen un código?"]
-       , div [class_ "row"] [input [id_ "quick", type_ "text", class_ "code", value m.code', onInput Wrote, attribute "autocomplete" "off", attribute "spellcheck" "false"] [], button [type_ "submit", class_ "main"] [text "Buscar"]] ]
+       , div [class_ "row"] [input [id_ "quick", type_ "text", class_ "code", value m.code', onInput Wrote, attribute "autocomplete" "off", attribute "spellcheck" "false"] [], button [type_ "submit", class_ "main"] [text "Buscar"]] ], today]
    | may env Redeem ]
    ++ once' m.home Again (\h ->
      [notice "warn" [p [] [text "Tu cuenta está en revisión. Para aprobarla falta: "], ul [] [li [] [goes ["perfil"] what] | (what, _) <- h.missing]] | not (null h.missing)]
@@ -42,11 +42,15 @@ view env m = screen ("Hola, " ++ fst (S.breakOn " " env.person.name)) []
              , if st.done then mark "good" "Hecho" else link (fromAddress st.to) [class_ "button"] [text "Empezar"] ] | st <- h.steps]] ])
        ++ [ dl [class_ "stats"]
               ([stat "Vendido este mes" (sums h.sold) (plural h.sales "venta" "ventas") | may env SeeNumbers]
-                ++ [stat "Canjes del mes" (grouped h.redeemed) ("Hoy, " ++ show h.todayHere)] ++ [stat "Productos a la venta" (show h.activeProducts) "" | may env SeeCatalog]) ]
+                ++ [stat "Canjes del mes" (grouped h.redeemed) (if may env Redeem then "" else "Hoy, " ++ show h.todayHere)] ++ [stat "Productos a la venta" (show h.activeProducts) "" | may env SeeCatalog]) ]
        ++ [notice "" [text (plural h.unlocated "sucursal no tiene" "sucursales no tienen" ++ " su lugar en el mapa. "), goes ["sucursales"] "Marcarlo"] | h.unlocated > 0, may env EditBranches]
        ++ [ section []
               [ h2 [] [text "Últimos canjes"]
               , if null h.latest then empty' "Acá van a aparecer los códigos que canjees." [] else
                   grid ["Número", "Cuándo", "Producto", "Usó", "Sucursal"] [(show r.id, [goes ["canjes", show r.id] (rdm r.number), text (dated r.at), text r.product, text (maybe r.offer (price r.currency) r.amount), text r.branch]) | r <- h.latest] ] ]
        ++ [notice "" [strong [] [text "Invitá a tu equipo. "], text "Quien atiende puede canjear con su propio usuario. ", goes ["equipo"] "Invitar"] | h.alone, may env HandleTeam]))
-  where stat t n about = div [class_ "stat"] [dt [] [text t], dd [] [strong [] [text n], span [class_ "hint"] [text about]]]
+  where
+    today = div [class_ "desk-stub"] (case m.home of
+      Got h -> [span [] [text "Hoy"], span [class_ "worth"] [text (show h.todayHere)], span [] [text (if h.todayHere == 1 then "canje" else "canjes")]]
+      _ -> [])
+    stat t n about = div [class_ "stat"] [dt [] [text t], dd [] [strong [] [text n], span [class_ "hint"] [text about]]]

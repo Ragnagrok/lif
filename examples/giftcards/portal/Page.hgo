@@ -203,7 +203,7 @@ look m = div []
       , main_ [class_ "sheet"]
           ([notice "bad" [strong [] [text "Tu cuenta está suspendida. "], text s.statusNote] | Just s <- [me.merchant], s.status == Suspended] ++ [inner me])
       ]
-    group name' items = [h2 [] [text name'] | name' /= ""] ++ [ul [] [li [] [link (at to) [aria "current" "page" | here to items] [text t]] | (to, t) <- items]]
+    group name' items = [h2 [] [text name'] | name' /= ""] ++ [ul [] [li [] [link (at to) ([class_ "till-link" | to == ["canjear"]] ++ [aria "current" "page" | here to items]) [text t]] | (to, t) <- items]]
     -- the longest of them that the address begins with
     here to items = to == path' || (to /= [] && take (length to) path' == to && not (any (\(other, _) -> other == path' && other /= to) items))
     groups env =
