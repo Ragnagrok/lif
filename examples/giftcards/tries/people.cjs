@@ -38,7 +38,12 @@ module.exports = async trials => {
       go: path => page.goto(at + path),
       click: (name, n = 0) => page.getByRole('button', { name, exact: true }).nth(n).click(),
       follow: (name, n = 0) => page.getByRole('link', { name, exact: true }).nth(n).click(),
-      write: (label, text) => page.getByLabel(label, { exact: true }).fill(text),
+      // the page gives the focus two frames after what was pressed: who writes before that, which
+      // nobody does by hand, has it taken away, and the text goes in another field
+      write: async (label, text) => {
+        await page.evaluate(() => new Promise(go => { let n = 4; const next = () => n-- ? requestAnimationFrame(next) : go(); next(); }));
+        await page.getByLabel(label, { exact: true }).fill(text);
+      },
       pick: (label, option) => page.getByLabel(label, { exact: true }).selectOption({ label: option }),
       choose: text => page.getByText(text, { exact: true }).first().click(),
       // the benefit of the channel that has a product
