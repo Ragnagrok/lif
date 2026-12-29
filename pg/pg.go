@@ -24,6 +24,7 @@ type Base struct {
 	turns   turns
 	ids     ids
 	owns    owns
+	hub     *hub
 	moments atomic.Bool  // whether the time of a transaction is asked for
 	ending  atomic.Int64 // how long a commit takes, in nanoseconds, more or less
 }
@@ -45,7 +46,7 @@ func Open(ctx context.Context, url string) (DB, error) {
 		return nil, err
 	}
 	b := &Base{Pool: pool}
-	b.turns.base = b
+	b.turns.base, b.hub = b, newHub(b)
 	return b, nil
 }
 
@@ -83,7 +84,8 @@ type Talk struct {
 	careful bool
 	own     map[string]*own // the rows it inserted, by table, column and id
 	owned   int
-	plain   bool // it reads them as any other
+	changed []string // what it says that it changed
+	plain   bool     // it reads them as any other
 }
 
 // Answer is what a statement gives, when it is waited for.
@@ -625,6 +627,14 @@ func (t *Talk) onlyReads() bool {
 // Commit sends what is left with the end, waits for all, and says what went wrong with
 // any of them. After an error it has to be told to End, or to Begin again.
 func Commit(t Tx) error {
+	err := t.commit()
+	if err == nil || t.unsure {
+		t.base.hub.ring(t.changed)
+	}
+	return err
+}
+
+func (t *Talk) commit() error {
 	switch {
 	case t.failed != nil:
 	case t.link == nil && len(t.todo) == 0: // it did nothing
@@ -689,6 +699,7 @@ func (t *Talk) lost() {
 // Refuse ends one that refuses. If it wrote it is undone. If it only read, it ends as the
 // others: what it read is only sure if Postgres says so.
 func Refuse(t Tx) error {
+	t.changed = nil
 	if !t.loose && t.link != nil && t.failed == nil && (!t.wrote || len(t.with) > 0) {
 		t.todo = nil
 		t.readAll()

@@ -9,6 +9,7 @@ import qualified Data.String as S
 import Data.Time (Time)
 import Domain
 import Lif.Clock
+import Lif.Live
 import Lif.Mail
 import Lif.Words
 import Lif.Sql
@@ -31,6 +32,10 @@ data Settings = Settings {secret, address, brand, support :: String, sends, test
 -- Those of a trial, to say only what matters of them.
 trialSettings :: Settings
 trialSettings = Settings {secret = "a secret for a trial, of 32 or so", address = "http://localhost", brand = "Regalos", support = "ayuda@example.com", sends = False, test = True}
+
+-- Something of a merchant was sold or used, or is counted in another way. The screens that show it follow it.
+moved :: Topic MerchantsId
+moved = topic "moved"
 
 when_ :: String -> Time -> String
 when_ zone = formatIn zone "2006-01-02 15:04"

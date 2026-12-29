@@ -257,6 +257,27 @@ handlers = [flowing trials trial]               -- for work, with the others
 - **A flow that waits for others:** a step starts them, with `start`, and the last step of each does `tell` to the first, which does an `await` for each.
 - **In tests,** `pass db 600` makes the time go by, and `survives migrations (\db work -> ...)` is `onDatabase` run again and again, with who does `work (handlers db)` killed at each step: the property has to be right in all.
 
+## Live
+
+What a page shows can go on by itself while somebody looks at it. A transaction says **what** changed, and not what it is now; who follows it reads it again.
+
+```haskell
+sold :: Topic Int                               -- a kind of thing that changes, and what says which one
+sold = topic "sold"
+
+buy event = do ...; changed sold event          -- in a transaction: it is told if that ends well, and when it does
+
+route "GET /events/{id}/live" $ \r -> do
+  ...                                           -- who may not is answered as in any request, with a withStatus 403
+  pure (following db [about sold n] (mayRead r >> left n))      -- server-sent events: what this Tx gives, as JSON
+```
+
+- **The browser** opens it with `new EventSource("/events/1/live")`, and each `message` has the whole state: at first, and after each change if it is not the same. So one that was away, or comes back, has nothing old
+  and nothing to ask for. The browser comes back by itself if the connection is lost, but not from a 403: try again after some seconds. In HTTP/1 it has six connections with a server for all its tabs, so close it while `document.hidden`.
+- **The transaction begins with whether who asks may still read it.** When it refuses, the stream ends. It is made again each half minute too, with no change.
+- A process has one connection that listens, on top of those of its pool, while somebody follows something. Many changes in a moment are read together, five times in a second at most by each one who follows: for a crowd that looks at the same thing, read it from a `Lif.Cache`.
+- `follow db [about sold n] tx (\x -> ...)` is the same with no browser. `examples/giftcards` has it whole: `livesOf` in `Answers.hgo`, and `followed` in `portal/Browser.hgo`, which is a `Sub` of Vef.
+
 ## The rest
 
 - **Connections:** `?pool_max_conns=20` in the address of the database says how many each server opens, at most; if not, 32. Postgres comes with room for a hundred in all.

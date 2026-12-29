@@ -19,3 +19,8 @@ func Release(string)           {}
 func Hold(string) ([]string, error) { return nil, errors.New("this needs a browser") }
 
 func Cut(url string, _, _, _, _ float64) (string, error) { return url, nil }
+
+type Following struct{}
+
+func Follow(string, func(string)) *Following { return &Following{} }
+func (*Following) Stop()                     {}

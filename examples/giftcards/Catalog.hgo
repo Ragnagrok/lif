@@ -18,6 +18,7 @@ import qualified Data.String as S
 import Data.Time (Time)
 import Domain
 import Lif.Clock
+import Lif.Live
 import Lif.Money
 import Lif.Queue
 import Lif.Safe (letterDigits)
@@ -391,7 +392,7 @@ unusedOf b
 
 -- New dates for the codes there are. Those of days are counted from each sale.
 redate :: Seat -> Batch -> Expiry -> Bool -> Tx e ()
-redate s b expiry alsoSold = case expiry of
+redate s b expiry alsoSold = changed moved s.merchant >> case expiry of
   DaysAfterSale n -> when alsoSold (() <$ sql
     [ T "update codes c set expires_at = ((date_trunc('day', s.at at time zone ", P (put s.zone), T "::text) + make_interval(days => ", P (put (n + 1)), T "::int)) at time zone ", P (put s.zone)
     , T "::text) - interval '1 second' from sales s where s.id = c.sale_id and c.status = 'Sold' and c.lot_id = ", P (put b.id) ])

@@ -14,6 +14,7 @@ import qualified Data.String as S
 import Data.Time (addSeconds, fromUnix, toUnix)
 import Domain
 import Lif.Clock
+import Lif.Live
 import Lif.Money
 import Lif.Safe
 import Lif.Sql
@@ -435,6 +436,7 @@ saveBranch s b = do
   needs "" (say "Esa sucursal no está") (b.id == 0 || isJust old)
   phone <- if S.strip b.phone == "" || Just b.phone == fmap (.phone) old then pure b.phone else either (\why -> refuse (Wrong {field = "phone", why})) pure (mobile b.country b.phone)
   let t = val . S.strip
+  changed moved s.merchant
   case old of
     Nothing -> do
       BranchesId n <- insertGet (Branches {id = fresh, merchantId = val s.merchant, name = t b.name, address = t b.address, city = t b.city, province = t b.province, postal = t b.postal, country = val b.country, spot = val b.spot, phone = val phone, person = t b.person, notes = val b.notes, active = val True, deletedAt = val Nothing}) (\x -> col x.id)
@@ -453,6 +455,7 @@ deleteBranch s n = do
   let this = BranchesId n
   name <- orWrong (say "Esa sucursal no está") (selectOne (do { x <- from branches; where_ (x.id .== val this .&& x.merchantId .== val s.merchant .&& isNull x.deletedAt); pure (col x.name) }))
   _ <- update branches (\x -> [x.deletedAt .= val (Just now), x.active .= val False]) (\x -> x.id .== val this)
+  changed moved s.merchant
   here <- select (do { p <- from productBranches; where_ (p.branchId .== val this); pure (col p.productId) })
   alsoElsewhere <- select (do { p <- from productBranches; where_ (oneOf p.productId here .&& p.branchId ./= val this); pure (col p.productId) })
   _ <- delete productBranches (\p -> p.branchId .== val this .&& oneOf p.productId alsoElsewhere)

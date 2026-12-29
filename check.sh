@@ -65,12 +65,12 @@ go run ./cmd/lif new "$tmp/app" -replace "$here"
 n=lif_check_$$
 for t in queue crowd line own away till money demo; do database "${n}_$t"; done
 # each journey of the portal has a copy of the demonstration for itself, made in its time
-journeys="portal portal-money portal-staff portal-products portal-languages"
+journeys="portal portal-live portal-money portal-staff portal-products portal-languages"
 databases+=("${n}_web")
 for t in $journeys; do databases+=("${n}_${t//-/_}"); done
 
 # The parts do not depend on each other, and go at once: each says all when it ends
-flows() { hago test -i . tries/FlowTest.hgo tries/QueueTest.hgo tries/WatchTest.hgo && hago test -i . tries/SheetTest.hgo tries/EndpointTest.hgo tries/WordsTest.hgo; }
+flows() { hago test -i . tries/FlowTest.hgo tries/QueueTest.hgo tries/LiveTest.hgo tries/WatchTest.hgo && hago test -i . tries/SheetTest.hgo tries/EndpointTest.hgo tries/WordsTest.hgo; }
 # an application of someone else, and Schema.hgo is the one that the migrations make
 applications() {
   for app in "$tmp/app" examples/boxoffice; do

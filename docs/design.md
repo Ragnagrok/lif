@@ -232,6 +232,35 @@ The API of the example had each request written twice, once to do it and once to
 - **The example is on it since 2026-12-29,** with its 51 requests, three languages, keys that only read, five roles, a limit for each person and a shape for its errors that is not Líf's. It lacked five things, which `Lif.Endpoint` has now: a text of the
   application that is said in the language of who asks, `null` told apart from what was not sent, something more in a problem, a header in all that is answered, and a file. What is its own stays with it: who may ask each one, and the page, which is in Spanish.
 
+## What changes reaches who looks at it (2026-12-29)
+
+`Lif.Live` tells the browsers that something changed, over `LISTEN` and `NOTIFY`, with server-sent events.
+
+- **What is told is a row of `lif_changes`,** written in the transaction that changes it, so it is told if and only if that commits. `NOTIFY` only says that it is time to look, and one of many transactions says it, as in the queue. A notification
+  that carried what changed would have to go in each one, and those are ended one by one.
+- **None is missed for being slow.** Rows are not found by a number that grows, since the transaction with the lower number may end later. Each has its transaction's, `pg_current_xact_id()`, and who listens reads those that it sees now and were not
+  in the snapshot of the last time (`pg_visible_in_snapshot`). A row is taken away when a snapshot of a minute ago had it, which who listens did look at: one that has not looked for half a minute says that all changed.
+- **What goes to the browser is the state, and not the change.** There is no number of the last event to come back with, nor a history to keep for who does. It costs a read for each one who looks, at most five times in a second, which are of
+  the database: with a crowd on one thing it is read from a `Lif.Cache`. In exchange who may read it is asked each time, in the same transaction.
+- **While nobody listens, all is taken as changed.** When the connection is lost and when it is there again every follower reads once more, so nothing depends on what was told in between.
+- **In the same process** it does not go through the database: who changed it rings when its transaction ends.
+- **What a `Topic a` carries** is an `a` for who tells and for who follows. It says which one, in the text of its JSON.
+
+| Transactions in a second, 40 clients that insert a row each, with a disk that is waited for; the middle of five rounds in turns, and the least and the most | |
+| --- | --- |
+| nothing told | 5209 (5164 to 13,215) |
+| `pg_notify` in each | 430 (311 to 860) |
+| `changed`, all of the same thing | 5305 (4531 to 13,147) |
+| `changed`, each of its own | 5212 (4016 to 10,604) |
+
+The machine was in use, hence the distance; in each round, those that notify are the few hundred. From the commit to being heard in another process, half in 0.3 ms and nine of ten in 1.3 ms with nothing else going on, and 1.5 and 4.6 ms with ten clients
+that change other things.
+
+In the example a merchant's sales, their first page and the counter's go on by themselves. It is one topic, `moved`, for all that counts in them: that a card of another product was sold makes these pages read again for nothing, and one topic for each
+thing would be one to forget in the next screen.
+
+Not there: what is sent is all the state, and not what is different; and a WebSocket, since what the browser says goes in its requests.
+
 ## The example: a platform of gift cards
 
 Stores sell gift cards, vouchers and discounts through channels, and redeem them at the counter.

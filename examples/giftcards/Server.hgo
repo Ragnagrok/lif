@@ -133,7 +133,7 @@ reminding = labelled (\n -> "payout " ++ show n) (queue "remind-received")
 serving :: DB -> Settings -> String -> IO ()
 serving db set port = do
   shopRoutes <- fakeShop "UYU" "permiso-de-prueba" set.address
-  let calls = callRoutes (counted db) (portalOf db set) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set)
+  let calls = callRoutes (counted db) (portalOf db set) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set) ++ livesOf db whoIn
       all' = sessions db set ++ [speech db, fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ watch db workAt (fmap (maybe False (.staff)) . whoAsks db) ++ [route "GET /docs/partner" (\_ -> pure (html (reference set (groups db set))))] ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
   listen ("localhost:" ++ port) >>= \case
     Left why -> putStrLn why >> exitWith (ExitFailure 1)
@@ -153,9 +153,12 @@ buyerName = "comprador"
 spoken = "idioma"
 
 whoAsks :: DB -> Request -> IO (Maybe Who)
-whoAsks db r = case cookie session r of
+whoAsks db r = if cookie session r == Nothing then pure Nothing else always db (whoIn r)
+
+whoIn :: Request -> Tx e (Maybe Who)
+whoIn r = case cookie session r of
   Nothing -> pure Nothing
-  Just t -> always db (signedIn t >>= maybe (pure Nothing) (\n -> whoIs "Portal" (UsersId n) (cookie inMerchant r >>= read)))
+  Just t -> signedIn t >>= maybe (pure Nothing) (\n -> whoIs "Portal" (UsersId n) (cookie inMerchant r >>= read))
 
 -- What somebody does in the portal counts for the limit of their keys. It is not
 -- what a page is refused for.

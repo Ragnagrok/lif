@@ -1,8 +1,8 @@
 -- The first page: what is missing to sell, or how the month goes.
-module Home (Model, Msg, start, update, view) where
+module Home (Model, Msg, start, update, subscriptions, view) where
 
 import Api
-import Browser (copy)
+import Browser (copy, followed)
 import qualified Confirm
 import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust)
@@ -17,29 +17,34 @@ import Vef
 import Vef.Html hiding (start)
 import Vef.Url
 
-data Model = Model {home :: Loading Home, code' :: String, confirm :: Form}
+data Model = Model {branch :: Maybe Int, home :: Loading Home, code' :: String, confirm :: Form, told' :: Bool} -- told' is that the server is telling it, which is newer than any answer
   deriving (ToJson, FromJson)
 
-data Msg = Got' (Loading Home) | Again | Wrote String | Look' | InConfirm Confirm.Msg | Alone | Hidden (Loading Done) | Copy String | Copied (Either String ())
+data Msg = Got' (Loading Home) | Told Home | Again | Wrote String | Look' | InConfirm Confirm.Msg | Alone | Hidden (Loading Done) | Copy String | Copied (Either String ())
 
 start :: Env -> (Model, [Cmd Msg])
-start env = (m, load env ++ [InConfirm <$> c | not env.person.confirmed, c <- Confirm.start])
-  where m = Model {home = Waiting, code' = "", confirm = blank}
+start env = (m, load env m ++ [InConfirm <$> c | not env.person.confirmed, c <- Confirm.start])
+  where m = Model {branch = case branchesOf env of { [b] -> Just b.id; _ -> Nothing }, home = Waiting, code' = "", confirm = blank, told' = False}
 
-load :: Env -> [Cmd Msg]
-load env = [ask env.server portal.home (case branchesOf env of { [b] -> Just b.id; _ -> Nothing }) Got']
+load :: Env -> Model -> [Cmd Msg]
+load env m = [ask env.server portal.home m.branch Got']
+
+-- What is sold and redeemed while one looks.
+subscriptions :: Model -> [Sub Msg]
+subscriptions m = [followed portal.home m.branch Told]
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = case msg of
-  Got' h -> (m {home = h}, [], Quiet)
-  Again -> (m, load env, Quiet)
+  Got' h -> (if m.told' then m else m {home = h}, [], Quiet)
+  Told h -> (m {home = Got h, told' = True}, [], Quiet)
+  Again -> (m {told' = False}, load env m, Quiet)
   Wrote c -> (m {code' = c}, [], Quiet)
   InConfirm x ->
     let (confirm, cs, news, isIt) = Confirm.update env.server x m.confirm
         m' = m {confirm}
-     in if isIt then (m', load env, Anew (tell "Tu mail está confirmado")) else (m', map (fmap InConfirm) cs, news)
+     in if isIt then (m' {told' = False}, load env m, Anew (tell "Tu mail está confirmado")) else (m', map (fmap InConfirm) cs, news)
   Alone -> (m, [ask env.server portal.alone () Hidden], Quiet)
-  Hidden _ -> (m, load env, Quiet)
+  Hidden _ -> (m {told' = False}, load env m, Quiet)
   Copy t -> (m, [perform (Copied <$> copy t)], Quiet)
   Copied r -> (m, [], either (\_ -> Toast (tell "No pudimos copiarlo: seleccionalo y copialo a mano")) (\_ -> Toast (tell "Copiado")) r)
   Look' -> (m, [goTo (at ["canjear"] |> withParam "codigo" (S.strip m.code'))], Quiet)

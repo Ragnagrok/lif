@@ -1,0 +1,89 @@
+-- What changes in the database reaches who is looking at it, in whichever process they are.
+--
+--   sold :: Topic Int                    -- something of an event was sold: which one
+--   sold = topic "sold"
+--
+--   buy event = do ...; changed sold event                          -- in the transaction that changes it
+--
+--   route "GET /events/{id}/live" (\r -> ... pure (following db [about sold n] (left n)))
+--
+-- What is told is which thing changed, and not what it is now: who follows it reads that again, in a
+-- transaction of their own. So it does not matter that many changes are told as one, nor what was told while
+-- somebody was away: who comes, or comes back, is given what there is.
+module Lif.Live (Topic, topic, changed, About, about, following, follow, Ear, earOf, goLeave, goListen, goRung) where
+
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Context (Context, currentContext)
+import Control.Exception (bracket)
+import Control.Monad
+import Data.Json (ToJson, encode)
+import Data.Vector (Vector)
+import qualified Data.Vector as V
+import Lif.Sql
+import Lif.Talk (Conn, Tx (..))
+import Network.HTTP.Server (Response, events, withHeader)
+
+-- A kind of thing that changes, and what says which one.
+newtype Topic a = Topic String
+
+topic :: String -> Topic a
+topic = Topic
+
+-- One of them, for who follows several.
+newtype About = About String
+
+about :: ToJson a => Topic a -> a -> About
+about (Topic name) x = About (name ++ " " ++ encode x)
+
+-- It changed: those who follow it are told if this transaction ends well, and when it does. Twice in one is once.
+changed :: ToJson a => Topic a -> a -> Tx e ()
+changed t x = Tx $ \conn -> goChanged conn what >>= \case
+  False -> let Tx nothing = pure () in nothing conn
+  True -> do
+    let Tx said = () <$ sql [T "insert into lif_changes (what, origin) values (", P ("=" ++ what), T ", ", P (put (goWhose conn)), T (") returning " ++ bell)]
+    said conn
+  where About what = about t x
+
+-- Tells who listens that there is something to look for. As in Lif.Queue, of those that are being done at the same
+-- time one does it, since Postgres ends those that notify one by one; the others are found by looking.
+bell :: String
+bell = "case when pg_try_advisory_xact_lock(7166, hashtext(current_schema() || ' lif live')) then pg_notify(left('lif live ' || current_schema(), 63), '') end"
+
+-- Server-sent events, which a browser reads with EventSource: what the transaction gives, as JSON, now and each
+-- time that one of these things changed, if it is not the same. It ends if the transaction refuses, and the browser
+-- asks again as in any request: so what it reads begins with whether who asked may still read it.
+following :: ToJson a => DB -> [About] -> Tx e a -> Response
+following db what tx = withHeader "X-Accel-Buffering" "no" (events (follow db what (encode <$> tx)))
+
+-- The same, for what is no browser: it ends when it is refused.
+--
+-- What changes many times in a moment is read some times in a second, and the last of them after the last
+-- change. With no change it is read again each half minute, and given though it is the same: who may not see it any
+-- more is not left with it, what depends on the hour is right, and what is between the two does not take the
+-- connection for a dead one.
+follow :: Eq a => DB -> [About] -> Tx e a -> (a -> IO ()) -> IO ()
+follow db what tx give = bracket (earOf db what) goLeave (\ear -> go ear True Nothing)
+  where
+    go ear always' last = do
+      goListen ear
+      transaction db tx >>= \case
+        Left _ -> pure ()
+        Right now -> do
+          when (always' || Just now /= last) (give now)
+          threadDelay 200000
+          context <- currentContext
+          rung <- goWait context ear 30000 >>= either error pure
+          go ear (not rung) (Just now)
+
+-- What hears that they changed, for Lif.Cache: it listens, and then says if it rung since.
+earOf :: DB -> [About] -> IO Ear
+earOf db what = goEar db (V.fromList [k | About k <- what])
+
+foreign import go type "*github.com/Ragnagrok/lif/pg.Ear" Ear
+foreign import go "github.com/Ragnagrok/lif/pg.NewEar" goEar :: DB -> Vector String -> IO Ear
+foreign import go "github.com/Ragnagrok/lif/pg.Leave" goLeave :: Ear -> IO ()
+foreign import go "github.com/Ragnagrok/lif/pg.Listen" goListen :: Ear -> IO ()
+foreign import go "github.com/Ragnagrok/lif/pg.Rung" goRung :: Ear -> IO Bool
+foreign import go "github.com/Ragnagrok/lif/pg.Wait" goWait :: Context -> Ear -> Int -> IO (Either String Bool)
+foreign import go "github.com/Ragnagrok/lif/pg.Changed" goChanged :: Conn -> String -> IO Bool
+foreign import go "github.com/Ragnagrok/lif/pg.Whose" goWhose :: Conn -> Int

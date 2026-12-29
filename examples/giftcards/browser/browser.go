@@ -94,6 +94,84 @@ func Whereabouts() (string, error) {
 	return e.at, e.err
 }
 
+// Following is a stream of events of the server, open while the page is seen: a browser has six
+// connections with a server for all its tabs, and one that nobody looks at would keep one of them.
+// The server says first how things are, so nothing is missed by coming back.
+type Following struct {
+	address               string
+	source, again         js.Value // what is open, and the timer of the next try
+	said                  chan string
+	message, failed, seen js.Func
+	stopped               chan struct{}
+}
+
+// Follow gives to hear the data of each event, one at a time.
+func Follow(address string, hear func(string)) *Following {
+	f := &Following{address: address, said: make(chan string, 100), stopped: make(chan struct{})}
+	f.message = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		select {
+		case f.said <- args[0].Get("data").String():
+		default: // the page is a hundred behind, and is told again in a while
+		}
+		return nil
+	})
+	// a connection that is lost the browser opens again, but not one that the server refused
+	f.failed = js.FuncOf(func(js.Value, []js.Value) any {
+		if f.source.Truthy() && f.source.Get("readyState").Int() == 2 {
+			f.close()
+			f.again = window.Call("setTimeout", f.seen, 10000)
+		}
+		return nil
+	})
+	f.seen = js.FuncOf(func(js.Value, []js.Value) any { f.look(); return nil })
+	window.Get("document").Call("addEventListener", "visibilitychange", f.seen)
+	f.look()
+	go func() {
+		for {
+			select {
+			case text := <-f.said:
+				select {
+				case <-f.stopped:
+					return
+				default:
+					hear(text)
+				}
+			case <-f.stopped:
+				return
+			}
+		}
+	}()
+	return f
+}
+
+func (f *Following) look() {
+	f.close()
+	if window.Get("document").Get("hidden").Bool() {
+		return
+	}
+	f.source = window.Get("EventSource").New(f.address)
+	f.source.Set("onmessage", f.message)
+	f.source.Set("onerror", f.failed)
+}
+
+func (f *Following) close() {
+	window.Call("clearTimeout", f.again)
+	if f.source.Truthy() {
+		f.source.Call("close")
+		f.source = js.Undefined()
+	}
+}
+
+// Stop ends it. Nothing is heard after.
+func (f *Following) Stop() {
+	f.close()
+	window.Get("document").Call("removeEventListener", "visibilitychange", f.seen)
+	close(f.stopped)
+	f.message.Release()
+	f.failed.Release()
+	f.seen.Release()
+}
+
 func await(promise js.Value) (js.Value, error) {
 	type end struct {
 		value js.Value

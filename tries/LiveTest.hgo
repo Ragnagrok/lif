@@ -1,0 +1,168 @@
+-- What changes reaches who follows it: hago test -i . tries/LiveTest.hgo
+module LiveTest (isToldWhenItEnds, isNotToldWhenRefused, isToldToOthers, theLastIsNeverMissed, aLostConnectionLosesNothing, whoMayNotIsToldNoMore, isServed, oneConnectionForAll, onlyWhatIsFollowed) where
+
+import Control.Concurrent
+import Control.Concurrent.Async (mapConcurrently_, withAsync)
+import Control.Exception (bracket)
+import Control.Monad
+import Data.IORef
+import Data.List (sort)
+import qualified Data.String as S
+import Data.Time (diffSeconds, getCurrentTime)
+import Lif.Live
+import Lif.Migration
+import Lif.Sql
+import Lif.Test
+import qualified Network.HTTP as Client
+import Network.HTTP.Server
+import System.Environment (lookupEnv)
+import Test.QuickCheck
+
+migrations :: [Migration]
+migrations =
+  [ migration "seats" $ do
+      statement "create table seats (event bigint primary key, sold bigint not null, open boolean not null default true)"
+      statement "create table buyers (n bigint primary key)"
+      statement "insert into seats (event, sold) values (1, 0), (2, 0)" ]
+
+sold :: Topic Int
+sold = topic "sold"
+
+sell :: Int -> Tx e ()
+sell event = do
+  _ <- sql [T "update seats set sold = sold + 1 where event = ", P (put event)]
+  changed sold event
+
+soldOf :: Int -> Tx String Int
+soldOf event = sql [T "select sold, open from seats where event = ", P (put event)] >>= \case
+  [[n, "=t"]] | Just k <- get n -> pure k
+  _ -> refuse "it is closed"
+
+-- The same database for another process, which has connections and ears of its own.
+beside :: DB -> (DB -> IO a) -> IO a
+beside db go = do
+  url <- fromMaybe "" <$> lookupEnv "DATABASE_URL"
+  name <- always db (sql [T "select current_schema()"]) >>= \r -> pure (S.drop 1 (S.concat (concat r)))
+  bracket (connect (url ++ (if S.elem '?' url then "&" else "?") ++ "search_path=" ++ name)) close go
+
+until' :: IO Bool -> IO Bool
+until' is = go (400 :: Int)
+  where go n = is >>= \case
+          True -> pure True
+          False | n == 0 -> pure False
+                | otherwise -> threadDelay 10000 >> go (n - 1)
+
+-- What one who follows an event is given, the last first, while the rest is done.
+watching :: DB -> Int -> (IORef [Int] -> IO a) -> IO a
+watching db event go = do
+  seen <- newIORef []
+  withAsync (follow db [about sold event] (soldOf event) (\n -> modifyIORef' seen (n :))) $ \_ -> do
+    _ <- until' ((/= []) <$> readIORef seen)
+    go seen
+
+lastly :: IORef [Int] -> Int -> IO Bool
+lastly seen n = until' ((== [n]) . take 1 <$> readIORef seen)
+
+isToldWhenItEnds :: Property
+isToldWhenItEnds = onDatabase migrations $ \db -> watching db 1 $ \seen -> do
+  always db (sell 1)
+  one <- lastly seen 1
+  always db (sell 1 >> sell 1 >> sell 1)
+  many <- lastly seen 4
+  all' <- readIORef seen
+  -- twice in a transaction is once
+  rows <- always db (sql [T "select count(*) from lif_changes"])
+  pure ((one, many, all', rows) === (True, True, [4, 1, 0], [["=2"]]))
+
+isNotToldWhenRefused :: Property
+isNotToldWhenRefused = onDatabase migrations $ \db -> beside db $ \other -> do
+  let ear = \d -> bracket (earOf d [about sold 1]) goLeave
+  ear db $ \here -> ear other $ \there -> do
+    threadDelay 300000
+    goListen here >> goListen there
+    r <- transaction db (sell 1 >> refuse "no") :: IO (Either String ())
+    threadDelay 1300000
+    before <- mapM goRung [here, there]
+    always db (sell 1)
+    after <- goRung here
+    also <- until' (goRung there)
+    pure ((r, before, after, also) === (Left "no", [False, False], True, True))
+
+-- In another process, some milliseconds after the end: by the middle one, since the machine may be busy.
+isToldToOthers :: Property
+isToldToOthers = onDatabase migrations $ \db -> beside db $ \other -> watching other 1 $ \seen -> do
+  threadDelay 1500000
+  times <- forM [1 .. 7] $ \n -> do
+    threadDelay 300000
+    always db (sell 1)
+    began <- getCurrentTime
+    ok <- until' ((== [n]) . take 1 <$> readIORef seen)
+    end <- getCurrentTime
+    pure (if ok then diffSeconds end began else 9)
+  pure (counterexample (show times) (maybe False (< 0.1) (sort times !! 3)))
+
+-- Many change it at once, in two processes, and some of them take long to end: who follows it in either is left with the
+-- last.
+theLastIsNeverMissed :: Property
+theLastIsNeverMissed = onDatabase migrations $ \db -> beside db $ \other -> watching db 1 $ \here -> watching other 1 $ \there -> do
+  let slow = \n d -> loosely d (changed sold 1 >> sql [T "select pg_sleep(", P (put (div n 4)), T "::float8 / 10)"] >> sell 1) >>= either (\() -> error "no") pure
+  mapConcurrently_ (\n -> replicateM_ 10 (always (if even n then db else other) (sell 1)) >> when (mod n 4 == 0) (slow n (if mod n 8 == 0 then db else other))) [1 .. 24 :: Int]
+  (,) <$> lastly here 246 <*> lastly there 246 >>= \r -> pure (r === (True, True))
+
+aLostConnectionLosesNothing :: Property
+aLostConnectionLosesNothing = onDatabase migrations $ \db -> beside db $ \other -> watching other 1 $ \seen -> do
+  threadDelay 300000
+  ends <- forM [1 .. 3] $ \n -> do
+    -- it tries again after a moment, and there is one again
+    _ <- until' (not . null <$> always db (sql [T "select from pg_stat_activity where application_name = 'lif live ' || current_schema()"]))
+    cut <- always db (sql [T "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'lif live ' || current_schema()"])
+    always db (sell 1)
+    ok <- lastly seen n
+    pure (ok && not (null cut))
+  pure (ends === [True, True, True])
+
+whoMayNotIsToldNoMore :: Property
+whoMayNotIsToldNoMore = onDatabase migrations $ \db -> do
+  ended <- newEmptyMVar
+  seen <- newIORef []
+  _ <- forkIO (follow db [about sold 1] (soldOf 1) (\n -> modifyIORef' seen (n :)) >> putMVar ended ())
+  _ <- until' ((/= []) <$> readIORef seen)
+  always db (sql [T "update seats set open = false where event = 1"] >> sell 1)
+  takeMVar ended
+  (=== [0]) <$> readIORef seen
+
+isServed :: Property
+isServed = onDatabase migrations $ \db -> listen "127.0.0.1:0" >>= \case
+  Left why -> error why
+  Right l -> withAsync (serveOn defaultSettings l [route "GET /{event}" (\r -> pure (maybe notFound (\n -> following db [about sold n] (soldOf n)) (read (pathValue "event" r))))]) $ \_ -> do
+    _ <- forkIO $ do
+      threadDelay 500000
+      always db (sell 2)
+      threadDelay 500000
+      always db (sql [T "update seats set open = false where event = 2"] >> changed sold 2)
+    r <- Client.get ("http://" ++ address l ++ "/2")
+    pure (((\a -> (a.status, header "Content-Type" a, a.body)) <$> r) === Right (200, Just "text/event-stream", "data: 0\n\ndata: 1\n\n"))
+
+oneConnectionForAll :: Property
+oneConnectionForAll = onDatabase migrations $ \db -> do
+  given <- newIORef (0 :: Int)
+  let one = follow db [about sold 1, about sold 2] ((,) <$> soldOf 1 <*> soldOf 2) (\_ -> modifyIORef' given (+ 1))
+      many n go = if n == 0 then go else withAsync one (\_ -> many (n - 1 :: Int) go)
+  many 50 $ do
+    first <- until' ((>= 50) <$> readIORef given)
+    threadDelay 500000
+    listeners <- always db (sql [T "select count(*) from pg_stat_activity where application_name = 'lif live ' || current_schema()"])
+    always db (sell 2)
+    then' <- until' ((>= 100) <$> readIORef given)
+    pure ((first, then', listeners) === (True, True, [["=1"]]))
+
+onlyWhatIsFollowed :: Property
+onlyWhatIsFollowed = onDatabase migrations $ \db -> beside db $ \other -> watching other 1 $ \seen -> do
+  threadDelay 300000
+  -- nobody said that it changed, so it is not read
+  always db (sql [T "update seats set sold = 7 where event = 1"] >> sell 2)
+  threadDelay 1500000
+  before <- readIORef seen
+  always db (changed sold 1)
+  after <- lastly seen 7
+  pure ((before, after) === ([0], True))

@@ -1,7 +1,8 @@
--- What was sold.
-module Books (Model, Msg, start, update, view) where
+-- What was sold, and what is being sold while one looks.
+module Books (Model, Msg, start, update, subscriptions, view) where
 
 import Api
+import Browser (followed)
 import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust)
 import qualified Data.String as S
@@ -14,7 +15,7 @@ import Vef
 import Vef.Html hiding (start)
 
 data Model = Model
-  { form :: Form, page' :: Int, sales :: Loading (Listed Sale) }
+  { form :: Form, page' :: Int, asked' :: AskedSales, sales :: Loading (Listed Sale), told' :: Bool } -- told' is that what came last is what the server told, and is newer than any answer
   deriving (ToJson, FromJson)
 
 data Msg
@@ -24,24 +25,34 @@ data Msg
   | Again
   | To Int
   | Sales' (Loading (Listed Sale))
+  | Told (Listed Sale)
 
 start :: Env -> (Model, [Cmd Msg])
-start env = let m = Model {form = blank, page' = 0, sales = Waiting} in (m, load env m)
+start env = load env (Model {form = blank, page' = 0, asked' = askedBy blank 0, sales = Waiting, told' = False})
 
-load :: Env -> Model -> [Cmd Msg]
-load env m = [ask env.server portal.sales (AskedSales {since = f # "since", until = f # "until", text = f # "text", kind = read (f # "kindOf"), state = read (f # "state"), noAgreement = f # "state" == "none", page = m.page'}) Sales']
-  where f = m.form
+load :: Env -> Model -> (Model, [Cmd Msg])
+load env m = (m {asked', told' = False}, [ask env.server portal.sales asked' Sales'])
+  where asked' = askedBy m.form m.page'
+
+askedBy :: Form -> Int -> AskedSales
+askedBy f page = AskedSales {since = f # "since", until = f # "until", text = f # "text", kind = read (f # "kindOf"), state = read (f # "state"), noAgreement = f # "state" == "none", page}
+
+-- The first page goes on by itself. Another one stays as it was asked for, for whoever is reading it.
+subscriptions :: Model -> [Sub Msg]
+subscriptions m = [followed portal.sales m.asked' Told | m.asked'.page == 0]
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = case msg of
-  Wrote k v -> let m' = m {form = wrote k v f, page' = 0} in (m', if k /= "text" then load env m' else [], Quiet)
-  Look' -> let m' = m {page' = 0} in (m', load env m', Quiet)
-  Clear -> let m' = m {page' = 0, form = blank} in (m', load env m', Quiet)
-  Again -> (m, load env m, Quiet)
-  To n -> let m' = m {page' = n} in (m', load env m', Quiet)
-  Sales' l -> (m {sales = l}, [], Quiet)
+  Wrote k v -> let m' = m {form = wrote k v f, page' = 0} in if k /= "text" then loaded' m' else (m', [], Quiet)
+  Look' -> loaded' m {page' = 0}
+  Clear -> loaded' m {page' = 0, form = blank}
+  Again -> loaded' m
+  To n -> loaded' m {page' = n}
+  Sales' l -> (if m.told' then m else m {sales = l}, [], Quiet)
+  Told l -> (m {sales = Got l, told' = True}, [], Quiet)
   where
     f = m.form
+    loaded' m' = let (now, cs) = load env m' in (now, cs, Quiet)
 
 view :: Env -> Model -> Html Msg
 view env m = screen (tell "Ventas") [] (form [class_ "filters", onSubmit Look']

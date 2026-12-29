@@ -14,6 +14,7 @@ import qualified Data.String as S
 
 import Domain
 import Lif.Clock
+import Lif.Live
 import Lif.Money
 import Lif.Queue
 import Lif.Sql
@@ -100,6 +101,7 @@ sell set order code sealed person line = do
   _ <- update lots (\x -> [x.sold .= x.sold .+ val 1, x.spent .= x.spent .+ val price']) (\x -> x.id .== val l.id)
   when (l.place == TheirSystem) (enqueue soldOutside n)
   warn set merchant p price' l
+  changed moved merchant
   pure sale
 
 room :: Money -> Left' -> Bool

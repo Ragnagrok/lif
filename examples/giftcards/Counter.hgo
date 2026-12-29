@@ -21,6 +21,7 @@ import qualified Data.String as S
 import Data.Time (Time, addSeconds, diffSeconds)
 import Domain
 import Lif.Clock
+import Lif.Live
 import Lif.Money
 
 import Lif.Safe (unseal)
@@ -187,6 +188,7 @@ confirm metadata s c = if c.key == "" then act else once Repeated (let UsersId u
       new <- insertGet (Redemptions
         { id = fresh, merchantId = val s.merchant, number = val n, codeId = val i.id, branchId = val (BranchesId <$> c.branch), userId = val s.user, medium = val s.medium
         , amount = val taken, remaining = val rest, metadata = val (promised i.currency i.offer metadata), at = val now, payoutId = val Nothing }) (\r -> col r.id)
+      changed moved s.merchant
       redemptionsWhere s anyOf {one = Just new} >>= \case
         r : _ -> pure r
         [] -> broken "a redemption that was just made is not there"
@@ -343,6 +345,7 @@ report :: CodesId -> MerchantsId -> Maybe Int -> Say -> Time -> Tx e ()
 report code merchant branch origin now = do
   _ <- update codes (\c -> [c.status .= tag Used, c.usedAt .= val (Just now)]) (\c -> c.id .== val code)
   insert (Reports {id = fresh, merchantId = val merchant, codeId = val code, branchId = val (BranchesId <$> branch), origin = val (keep origin), at = val now})
+  changed moved merchant
 
 -- Who has branches sees what was reported from them.
 reportsOf :: Seat -> Asked -> Tx e (Listed Report)

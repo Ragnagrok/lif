@@ -348,13 +348,15 @@ writeDown db tally = do
         atomicModifyIORef' tally (\t' -> (t' {counts = Map.unionWith both t.counts t'.counts}, ()))
         error why
 
--- A week of what was done, and no more than a hundred thousand.
+foreign import go "github.com/Ragnagrok/lif/pg.Sweep" goSweep :: DB -> IO ()
+
+-- A week of what was done, and no more than a hundred thousand; and a minute of what changed (Lif.Live).
 sweep :: DB -> IO ()
-sweep db = bookkeeping db $ do
+sweep db = goSweep db >> bookkeeping db (do
   mine <- sql [T "select pg_try_advisory_xact_lock(7166, 0)"]
   when (mine == [["=t"]]) $ do
     _ <- sql [T "delete from lif_done where ended_at < greatest(now() - interval '7 days', (select ended_at from lif_done order by ended_at desc offset 100000 limit 1))"]
-    () <$ sql [T "delete from lif_counts where minute < now() - interval '7 days'"]
+    () <$ sql [T "delete from lif_counts where minute < now() - interval '7 days'"])
 
 -- For ever ----------------------------------------------------------------
 

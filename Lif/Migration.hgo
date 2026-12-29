@@ -154,4 +154,6 @@ ownTables =
   , "create table if not exists lif_mail (id bigint generated always as identity primary key, address text not null, subject text not null, body text not null, at timestamptz not null default now())"
   , "alter table lif_mail add column if not exists job bigint, add column if not exists sent_at timestamptz"
   , "create index if not exists lif_mail_job on lif_mail (job)"
+  , "create table if not exists lif_changes (what text not null, origin bigint not null, tx xid8 not null default pg_current_xact_id())"
+  , "create index if not exists lif_changes_tx on lif_changes (tx)"
   ]

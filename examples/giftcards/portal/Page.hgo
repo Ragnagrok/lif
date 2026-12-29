@@ -85,6 +85,9 @@ begin server url = case url.path of
 -- What a screen waits for.
 listening :: Model -> [Sub Msg]
 listening m = preventing ((== "/") . pressed) (onKeyDown (Pressed . pressed)) : case m.screen' of
+  Home' s -> map (fmap InHome) (Home.subscriptions s)
+  Till' s -> map (fmap InTill) (Till.subscriptions s)
+  Books' s -> map (fmap InBooks) (Books.subscriptions s)
   Selling' s -> map (fmap InSelling) (Selling.subscriptions s)
   Creating' s -> map (fmap InCreating) (Creating.subscriptions s)
   Sheets' s -> map (fmap InSheets) (Sheets.subscriptions s)

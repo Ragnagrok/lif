@@ -1,9 +1,9 @@
 -- The counter: a code is written, what it is appears as the ticket it is, and
 -- redeeming it tears the stub off. For who only attends it is also their first page.
-module Till (Model, Msg, start, begin, update, view) where
+module Till (Model, Msg, start, begin, update, subscriptions, view) where
 
 import Api
-import Browser (remember, remembered)
+import Browser (followed, remember, remembered)
 import Data.Json (FromJson, ToJson)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
@@ -17,12 +17,13 @@ import Vef
 import Vef.Html hiding (start)
 import Vef.Url
 
-data Model = Model {form :: Form, found :: Maybe Found, refused, about :: String, no :: Maybe Refusal, checkedAs :: Maybe Verified', done :: Maybe Redemption, key :: String, day :: Loading Today, atHome :: Bool}
+data Model = Model {form :: Form, found :: Maybe Found, refused, about :: String, no :: Maybe Refusal, checkedAs :: Maybe Verified', done :: Maybe Redemption, key :: String, day :: Loading Today, told' :: Bool, atHome :: Bool}
   deriving (ToJson, FromJson)
 
 data Msg
   = At String
   | Day' (Loading Today)
+  | Told Today
   | Wrote String String
   | Try'
   | Tried (Loading (Either Refusal Found))
@@ -43,8 +44,12 @@ begin env atHome code' = (fresh atHome (formOf [("code", code')]) Waiting, [perf
 lastIn :: Env -> String
 lastIn env = "sucursal/" ++ show env.seat.id
 
+-- What is redeemed at the branch while one looks, by whoever it is.
+subscriptions :: Model -> [Sub Msg]
+subscriptions m = [followed portal.today (read (m.form # "branch")) Told]
+
 fresh :: Bool -> Form -> Loading Today -> Model
-fresh atHome form day = Model {form, found = Nothing, refused = "", about = "", no = Nothing, checkedAs = Nothing, done = Nothing, key = "", day, atHome}
+fresh atHome form day = Model {told' = False, form, found = Nothing, refused = "", about = "", no = Nothing, checkedAs = Nothing, done = Nothing, key = "", day, atHome}
 
 update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
 update env msg m = let (m', cs) = update' env msg m in (m', cs, Quiet)
@@ -53,13 +58,14 @@ update' :: Env -> Msg -> Model -> (Model, [Cmd Msg])
 update' env msg m = case msg of
   At last ->
     let ids = [show b.id | b <- branchesOf env]
-        now = m {form = wrote "branch" (case ids of { [b] -> b; _ -> if last `elem` ids then last else "" }) f}
+        now = m {form = wrote "branch" (case ids of { [b] -> b; _ -> if last `elem` ids then last else "" }) f, told' = False}
         (m1, cs) = if f # "code" == "" then (now, [focus "code"]) else update' env Try' now
      in (m1, today now : cs)
   -- it was lost, and is asked for again
-  Day' Waiting -> (m {day = Waiting}, [today m])
-  Day' d -> (m {day = d}, [])
-  Wrote "branch" v -> let now = m {form = wrote "branch" v f, refused = "", about = "", no = Nothing} in (now, [perform_ (remember (lastIn env) v), today now])
+  Day' Waiting -> (m {day = Waiting, told' = False}, [today m])
+  Day' d -> (if m.told' then m else m {day = d}, [])
+  Told d -> (m {day = Got d, told' = True}, [])
+  Wrote "branch" v -> let now = m {form = wrote "branch" v f, told' = False, refused = "", about = "", no = Nothing} in (now, [perform_ (remember (lastIn env) v), today now])
   Wrote k v -> (m {form = wrote k v f, refused = "", about = "", no = Nothing}, [])
   Try'
     | S.strip (f # "code") == "" -> (m {refused = tell "Escribí el código, o leelo con el lector"}, [focus "code"])
@@ -79,7 +85,7 @@ update' env msg m = case msg of
     Left why -> (m' {refused = why}, [focus "amount"])
     Right amount -> (m {key}, [ask env.server portal.confirm (Confirm {code = f # "code", branch, amount, key}) Redeemed'])
   Redeemed' r -> case r of
-    Got (Right x) -> (m' {done = Just x}, [focus "another", today m])
+    Got (Right x) -> (m' {done = Just x, told' = False}, [focus "another", today m])
     -- it ran out of time, or was used: the document is asked for again
     Got (Left NotVerified) -> ((failed r) {key = "", checkedAs = Nothing, found = (\x -> x {asks = (\a -> a {verified = False}) <$> x.asks}) <$> m.found, form = (wrote "document" "" f) {sending = False}}, [focus "document"])
     -- it is of one use: the amount goes, and to press again uses it whole

@@ -13,6 +13,7 @@ import qualified Data.String as S
 import Data.Time (Time, addSeconds)
 import Domain
 import Lif.Clock
+import Lif.Live
 import Lif.Money
 import Lif.Sql
 import Lif.Words
@@ -361,6 +362,7 @@ agree set merchant a = do
   let since = case old of { Just (c, v, t) | c == a.cardPoints && v == a.voucherPoints -> t; _ -> now }
   _ <- delete agreements (\x -> x.merchantId .== val merchant)
   insert (Agreements {merchantId = val merchant, cardPoints = val a.cardPoints, voucherPoints = val a.voucherPoints, every = tag a.every, days = val a.days, confirmed = val True, since = val since})
+  changed moved merchant
   open <- select (do { p <- from payouts; where_ (p.merchantId .== val merchant .&& oneOf p.status [show Pending, show Invoiced]); pure ((,,,,) <$> col p.id <*> col p.number <*> tagged p.status <*> col p.gross <*> col p.commission) })
   forM_ [(GiftCard, a.cardPoints), (Voucher, a.voucherPoints)] $ \(kind, points) -> do
     let mine' x = x.merchantId .== val merchant .&& x.kind .== tag kind

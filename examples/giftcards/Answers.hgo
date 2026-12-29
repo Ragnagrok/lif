@@ -1,6 +1,6 @@
 -- What the server answers to each call of the pages, and who may ask it: this
 -- is the one place that says so.
-module Answers (portalOf, staffOf, channelOf) where
+module Answers (portalOf, livesOf, staffOf, channelOf) where
 
 import Access
 import Account
@@ -10,7 +10,7 @@ import Catalog
 import Control.Monad
 import Counter
 import Creation
-import Data.Json (encode)
+import Data.Json (FromJson, ToJson, decode, encode)
 import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Domain
@@ -18,11 +18,13 @@ import Exports
 import Kinds
 import qualified Loads
 import Lif.Clock
+import Lif.Live
 import Lif.Mail (Mail (..), mail)
 import Lif.Safe
 import Lif.Sql hiding (to)
 import Lif.Words
-import Network.HTTP.Call (Answer (..))
+import Network.HTTP.Call (Answer (..), Call, callPath)
+import Network.HTTP.Server (Request, Route, queryParam, route, text, withStatus)
 import Numbers
 import Payouts
 import Publications
@@ -156,6 +158,22 @@ portalOf db set = Portal
             -- and that of the merchant, which was the same
             forM_ w.seat (\s -> update merchants (\m -> [m.email .= val email]) (\m -> m.id .== val s.merchant .&& m.email .== val w.email))
           sendCode set w.user (Reader {address = if email == "" then w.email else email, lang = w.lang}) code
+
+-- What a page that shows it goes on being told while it is open: the answer to the same call, each time that
+-- something of the merchant moves. Who asks is looked for each time, so who does not work there any more is told no more.
+livesOf :: DB -> (Request -> Tx Int (Maybe Who)) -> [Route]
+livesOf db whoAsks = [live portal.home Domain.Export home, live portal.today Redeem today, live portal.sales SeeNumbers salesOf]
+  where
+    live :: (FromJson a, ToJson b) => Call a b -> May -> (Seat -> a -> Tx Int b) -> Route
+    live call may go = route ("GET /live" ++ callPath call) $ \r -> case decode (fromMaybe "" (queryParam "with" r)) of
+      Left _ -> pure (withStatus 400 (text "What was sent cannot be read"))
+      Right a -> do
+        let seat = whoAsks r >>= \case
+              Nothing -> refuse 401
+              Just w -> maybe (refuse 403) pure (find (\s -> can s.role may) w.seat)
+        transaction db seat >>= pure . \case
+          Left n -> withStatus n (text "")
+          Right s -> following db [about moved s.merchant] (seat >>= \now -> go now a)
 
 -- What is proposed does not rule yet, so its percentages are not told.
 agreedOnly :: Agreement -> Agreement

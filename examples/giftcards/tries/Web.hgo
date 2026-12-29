@@ -5,6 +5,7 @@ module Main where
 import Api
 import Control.Concurrent (threadDelay)
 import Control.Monad
+import Data.Encoding (percentEncode)
 import Data.IORef
 import Data.Json
 import Data.Maybe (isJust)
@@ -70,6 +71,9 @@ trial at = do
   let everything = Asked {since = "", until = "", text = "", medium = "", branch = Nothing, page = 0}
   r <- calling carla portal.numbers (Period {last = Nothing, since = "", until = "", by = "month", branch = Nothing})
   ok "and does not see the numbers" (either (== 403) (const False) r)
+  live <- forM [nobody, carla] (\b -> (.status) <$> ask b "GET" ("/live" ++ callPath portal.sales ++ "?with=" ++ percentEncode (encode (AskedSales {since = "", until = "", text = "", kind = Nothing, state = Nothing, noAgreement = False, page = 0}))) "")
+  unread <- ask carla "GET" ("/live" ++ callPath portal.home ++ "?with=x") ""
+  ok "nor is told of what is sold, as nobody is" (live == [401, 403] && unread.status == 400)
   r <- calling carla portal.redemptions everything
   ok "but the redemptions of her branch" (case r of { Right l -> l.rows /= [] && all (\x -> x.branch == "Centro") l.rows; _ -> False })
   r <- calling ana portal.redemptions everything

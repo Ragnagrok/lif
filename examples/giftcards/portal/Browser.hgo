@@ -1,9 +1,12 @@
 -- What is asked of the browser that Vef has no word for.
-module Browser (copy, download, remember, remembered, forget, holding, reload, inItsLanguage, whereabouts, Picture (..), hold, release, cut) where
+module Browser (copy, download, remember, remembered, forget, holding, reload, inItsLanguage, whereabouts, Picture (..), hold, release, cut, followed) where
 
-import Data.Json (FromJson, ToJson)
+import Data.Encoding (percentEncode)
+import Data.Json (FromJson, ToJson, decode, encode)
 import Data.Vector (Vector, toList)
+import Network.HTTP.Call (Call, callPath)
 import Speech
+import Vef.Program (Off, Sub (..))
 
 -- Puts a text where Ctrl+V takes it from.
 foreign import go "example.com/giftcards/browser.Copy" copy :: String -> IO (Either String ())
@@ -57,3 +60,14 @@ foreign import go "example.com/giftcards/browser.Release" release :: String -> I
 -- What is seen of it in a frame of a ratio, at x and y from 0 to 1 and with a zoom of 1 or
 -- more, as the data: URL of a JPEG.
 foreign import go "example.com/giftcards/browser.Cut" cut :: String -> Double -> Double -> Double -> Double -> IO (Either String String)
+
+-- The answer to a call of those that the server goes on telling (livesOf, in Answers): as it is now, and
+-- each time that it changes, while the page is seen.
+followed :: (ToJson a, FromJson b) => Call a b -> a -> (b -> msg) -> Sub msg
+followed call x to = Await address (\tell' -> goOff . goStop <$> goFollow address (either (\_ -> pure ()) (tell' . to) . decode))
+  where address = "/live" ++ callPath call ++ "?with=" ++ percentEncode (encode x)
+
+foreign import go type "*example.com/giftcards/browser.Following" Following
+foreign import go "example.com/giftcards/browser.Follow" goFollow :: String -> (String -> IO ()) -> IO Following
+foreign import go ".Stop()" goStop :: Following -> IO ()
+foreign import go "github.com/Ragnagrok/vef/dom.OffOf" goOff :: IO () -> Off
