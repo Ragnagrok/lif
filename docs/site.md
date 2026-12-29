@@ -92,6 +92,35 @@ A job begins some three milliseconds after the transaction that asked for it. A 
 same time or in a minute, among all the servers. And `alarms` tells whom you say, once when it begins and once when it
 ends, that something is late or fails too much.
 
+## What changes reaches who is looking
+
+A page that shows how many seats are left goes on by itself when somebody buys one, whichever server they are in:
+
+```haskell
+sold :: Topic Int
+sold = topic "sold"
+
+buy event = do ...; changed sold event                 -- in the transaction
+
+route "GET /events/{id}/live" (\r -> ... pure (following db [about sold n] (left n)))
+```
+
+It is told if the transaction ends well, and not if it is undone. What is told is which thing changed, and who looks at it is
+given what there is now: so a browser that was away for a while is not left with something old. Who may look is asked again each time,
+and ends when they may not any more. All the browsers of a server take one connection of Postgres.
+
+And what is dear to know is kept in memory until that same thing changes:
+
+```haskell
+kept <- remembering db 60 (\n -> [about sold n]) (always db . left)      -- when the program begins
+remembered kept n                                                       -- each time it is asked for
+```
+
+A thousand who ask at once for what is not there have it made once. A key of another type does not compile.
+
+It costs next to nothing to who writes. Forty clients that inserted a row each made some 5,200 transactions in a second, and
+some 5,300 that told of it. With a `NOTIFY` in each, which is the plain way to do it in Postgres, they were 430.
+
 ## A request is said once
 
 ```haskell
