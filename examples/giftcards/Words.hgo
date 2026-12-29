@@ -59,4 +59,5 @@ general code = case lookup code texts of
       , ("API_KEY_SESSION_REQUIRED", say "Eso se hace sólo desde el portal.")
       , ("NOT_FOUND", say "No existe lo que pediste.")
       , ("VALIDATION_FAILED", say "Hay datos que faltan o no son válidos. Revisá los campos marcados.")
+      , ("INTERNAL", say "Algo nuestro falló. Probá de nuevo.")
       , ("TOO_MANY_REQUESTS", say "Hiciste demasiados pedidos seguidos. Esperá un rato y probá de nuevo.") ]

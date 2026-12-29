@@ -1,221 +1,160 @@
--- A request of the API said once: what it takes, who may ask it and what it gives. With
--- that it is read and answered, and the reference is written, so neither can say
--- what the other does not.
+-- The requests of the API as this application says them, on top of Lif.Endpoint: who may ask each one,
+-- the shape of what is answered, and what is wrong in three languages.
 module Endpoint where
 
 import Access (Seat)
 import Api (Refusal, Wrong)
 import Data.Json
 import qualified Data.String as S
-import Data.Time (Time, parse)
+import Data.Time (Time)
 import Domain (May)
 import Lif.Clock (startOf)
+import qualified Lif.Endpoint
+import Lif.Endpoint hiding (Endpoint, Wrong, day, endpoint, givingFile, inPath, instant)
 import Lif.Money
 import Lif.Words
-import qualified Network.HTTP
-import Network.HTTP.Server (Request, header, pathValue, queryParam)
 import Words
 
 -- What it takes --------------------------------------------------------
 
-data Place = InPath | InQuery | InBody | InHeader
-  deriving (Eq, Show)
+-- One that may be left out, with one of its values, or null for that of its kind.
+may :: Place -> String -> Value a -> Json -> String -> Takes (Maybe a)
+may place name v sample about = ifGiven (must place name v sample about)
 
-data Field = Field {place :: Place, name, like, about :: String, must :: Bool, sample :: Json, good :: Bool} -- good is that its sample can be read
-
--- What was sent: the members of the body, and the rest.
-data Sent = Sent {body :: [(String, Json)], request :: Request}
-
--- Some fields, and what they are when they are read. What is wrong is said of all at once.
-data Takes a = Takes {fields :: [Field], taken :: Sent -> Either [(String, Say)] a}
-
-instance Functor Takes where
-  fmap f t = Takes {fields = t.fields, taken = fmap f . t.taken}
-
-instance Applicative Takes where
-  pure a = Takes {fields = [], taken = \_ -> Right a}
-  f <*> t = Takes {fields = f.fields ++ t.fields, taken = \s -> case (f.taken s, t.taken s) of
-    (Left a, Left b) -> Left (a ++ b)
-    (Left a, _) -> Left a
-    (_, Left b) -> Left b
-    (Right g, Right x) -> Right (g x)}
-
--- How a value is written, for who reads the reference, and how it is read.
-data Reads a = Reads {like :: String, reads :: Json -> Either Say a}
-
--- One that may be left out, with one of its values, as null is.
-may :: Place -> String -> Reads a -> Json -> String -> Takes (Maybe a)
-may place name how sample about = Takes
-  { fields = [Field {place, name, like = how.like, about, must = False, sample, good = sample == JNull || either (const False) (const True) (how.reads sample)}]
-  , taken = \s -> case sentAs place name s of
-      JNull -> Right Nothing
-      x -> either (\why -> Left [(name, why)]) (Right . Just) (how.reads x) }
+must :: Place -> String -> Value a -> Json -> String -> Takes a
+must place name v sample = taking name (if sample == JNull then v else like sample v)
+  where
+    taking = case place of
+      InPath -> Lif.Endpoint.inPath
+      InQuery -> inQuery
+      InHeader -> inHeader
+      InBody -> inBody
 
 -- One that a null takes away, which is not to leave it out.
-mayClear :: String -> Reads a -> Json -> String -> Takes (Maybe (Maybe a))
-mayClear name how sample about = Takes
-  { fields = [Field {place = InBody, name, like = how.like, about = about ++ " null lo saca.", must = False, sample, good = sample == JNull || either (const False) (const True) (how.reads sample)}]
-  , taken = \s -> case lookup name s.body of
-      Nothing -> Right Nothing
-      Just JNull -> Right (Just Nothing)
-      Just x -> either (\why -> Left [(name, why)]) (Right . Just . Just) (how.reads x) }
-
-must' :: Takes (Maybe a) -> Takes a
-must' t = Takes
-  { fields = [f {must = True} | f <- t.fields]
-  , taken = \s -> t.taken s >>= maybe (Left [(f.name, required) | f <- t.fields]) Right }
+mayClear :: String -> Value a -> Json -> String -> Takes (Maybe (Maybe a))
+mayClear name v sample about = ifChanged (must InBody name v sample (about ++ " null lo saca."))
 
 -- One that changes something: left out, that stays as it was.
 sets :: Takes (Maybe a) -> (a -> b -> b) -> Takes (b -> b)
 sets t change = maybe id change <$> t
 
-both' :: Takes (a -> a) -> Takes (a -> a) -> Takes (a -> a)
-both' a b = (\f g x -> g (f x)) <$> a <*> b
-
 changes :: [Takes (a -> a)] -> Takes (a -> a)
-changes = foldr both' (pure id)
-
-sentAs :: Place -> String -> Sent -> Json
-sentAs place name s = case place of
-  InBody -> fromMaybe JNull (lookup name s.body)
-  InPath -> JString (pathValue name s.request)
-  InHeader -> maybe JNull JString (header name s.request)
-  InQuery -> maybe JNull (\t -> if t == "" then JNull else JString t) (queryParam name s.request)
-
-required :: Say
-required = say "Es obligatorio."
+changes = foldr (\a b -> (\f g x -> g (f x)) <$> a <*> b) (pure id)
 
 -- Values --------------------------------------------------------------
 
-written :: Int -> Reads String
-written n = Reads {like = "texto, hasta " ++ show n, reads = \case
-  JString t | S.length t <= n -> Right t
-            | otherwise -> Left (saying "Hasta {n} caracteres." [("n", Count n)])
-  _ -> Left (say "Tiene que ser un texto.")}
+written, filled :: Int -> Value String
+written n = (anyText n) {kind = "texto, hasta " ++ show n}
+filled n = (text n) {kind = "texto, hasta " ++ show n}
 
--- A text that has something in it.
-filled :: Int -> Reads String
-filled n = let r = written n in r {reads = \x -> r.reads x >>= \t -> if S.strip t == "" then Left required else Right t}
+whole :: Int -> Int -> Value Int
+whole low high = (int low high) {kind = "número entero"}
 
--- An address has only texts, so there a number is one.
-whole :: Int -> Int -> Reads Int
-whole low high = Reads {like = "número entero", reads = \x -> case number x of
-  Just n | n >= low, n <= high -> Right n
-  _ -> Left (saying "Un número entero de {low} a {high}." [("low", Count low), ("high", Count high)])}
-  where
-    number = \case
-      JString t -> read t
-      x -> either (const Nothing) Just (fromJson x)
+flag :: Value Bool
+flag = bool {kind = "true o false"}
 
-flag :: Reads Bool
-flag = Reads {like = "true o false", reads = \case
-  JBool b -> Right b
-  JString "true" -> Right True
-  JString "false" -> Right False
-  _ -> Left (say "Tiene que ser true o false.")}
-
-amount :: Reads Money
-amount = Reads {like = "importe, como \"1500.50\"", reads = \x -> case exact x of
-  Just m -> Right m
-  Nothing -> Left (say "Mayor que 0 y con hasta 2 decimales.")}
-  where
-    exact = \case
-      JString t -> cents t
-      JNumber n -> cents (encode n)
-      _ -> Nothing
-    cents t = parseAmount t >>= \m -> if m > zero && S.length (S.concat (drop 1 (S.splitOn "." t))) <= 2 then Just m else Nothing
+-- Also as a number of JSON, which is read by its digits.
+amount :: Value Money
+amount = Value
+  { kind = "importe, como \"1500.50\"", schema = ["type" .= ["string", "number" :: String]], example = JString "1500.50", inside = []
+  , reads = \x -> maybe (Left NotAmount) Right (case x of { JString t -> cents t; JNumber _ -> cents (encode x); _ -> Nothing }) }
+  where cents t = parseAmount t >>= \m -> if m > zero && S.length (S.concat (drop 1 (S.splitOn "." t))) <= 2 then Just m else Nothing
 
 -- brn_12
 idOf :: String -> Int -> String
 idOf prefix n = prefix ++ "_" ++ show n
 
-ref :: String -> Reads Int
-ref prefix = Reads {like = "id, " ++ prefix ++ "_…", reads = \case
-  JString t | S.length t <= 30, Just n <- S.stripPrefix (prefix ++ "_") t >>= read -> Right n
-            | S.length t > 30 -> Left (saying "Hasta {n} caracteres." [("n", Count 30)])
-  _ -> Left (saying "No es un id: empieza con {prefix}_." [("prefix", As prefix)])}
+ref :: String -> Value Int
+ref prefix = Value
+  { kind = "id, " ++ prefix ++ "_…", schema = ["type" .= ("string" :: String), "pattern" .= ("^" ++ prefix ++ "_\\d+$")], example = JString (idOf prefix 7), inside = []
+  , reads = \case
+      JString t | S.length t > 30 -> Left (IsTooLong 30)
+                | Just n <- S.stripPrefix (prefix ++ "_") t >>= read -> Right n
+      _ -> Left (Because (saying "No es un id: empieza con {prefix}_." [("prefix", As prefix)])) }
 
-choice :: [(String, a)] -> Reads a
-choice names = Reads {like = S.intercalate ", " (map fst names), reads = \case
-  JString t | Just a <- lookup t names -> Right a
-  _ -> Left (saying "Tiene que ser uno de: {names}." [("names", As (S.intercalate ", " (map fst names)))])}
+choice :: [(String, a)] -> Value a
+choice names = let v = oneOf names in v {kind = S.intercalate ", " (map fst names)}
 
-many :: Int -> Reads a -> Reads [a]
-many most one = Reads {like = "lista de " ++ one.like, reads = \case
-  JArray xs | length xs <= most -> traverse one.reads xs
-  _ -> Left (saying "Una lista, de hasta {n}." [("n", Count most)])}
+many :: Int -> Value a -> Value [a]
+many most one = let v = listOf most one in v {kind = "lista de " ++ one.kind}
 
-day :: Reads String
-day = Reads {like = "día, como 2026-11-05", reads = \case
-  JString t | Just _ <- startOf "UTC" t -> Right t
-  _ -> Left (say "Un día, como 2026-11-05.")}
+day :: Value String
+day = Lif.Endpoint.day {kind = "día, como 2026-11-05"}
 
 data Instant = OnDay String | At Time
 
--- A + in an address that was not escaped is read as a space.
-instant :: Reads Instant
-instant = Reads {like = "día, como 2026-11-05, o instante ISO 8601", reads = \case
-  JString t | Just _ <- startOf "UTC" t -> Right (OnDay t)
-            | Right at <- parse "2006-01-02T15:04:05Z07:00" (S.replace " " "+" t) -> Right (At at)
-  _ -> Left (say "Un día, como 2026-11-05, o un instante ISO 8601.")}
+instant :: Value Instant
+instant = Value
+  { kind = "día, como 2026-11-05, o instante ISO 8601", schema = ["type" .= ("string" :: String)], example = JString "2026-11-05", inside = []
+  , reads = \case
+      JString t | Just _ <- startOf "UTC" t -> Right (OnDay t)
+      x -> either (\_ -> Left NotInstant) (Right . At) (Lif.Endpoint.instant.reads x) }
 
 -- What a till wants to keep, as it is.
-anObject :: Int -> Reads Json
-anObject most = Reads {like = "objeto, de hasta " ++ show (quot most 1024) ++ " KB", reads = \case
-  x@(JObject _) | S.length (encode x) <= most -> Right x
-  _ -> Left (saying "Un objeto, de hasta {n} KB." [("n", Count (quot most 1024))])}
+anObject :: Int -> Value Json
+anObject most = Value
+  { kind = "objeto, de hasta " ++ show (quot most 1024) ++ " KB", schema = ["type" .= ("object" :: String)], example = object [], inside = []
+  , reads = \case
+      x@(JObject _) | S.length (encode x) <= most -> Right x
+      _ -> Left (Because (saying "Un objeto, de hasta {n} KB." [("n", Count (quot most 1024))])) }
 
 -- An object with fields of its own, that are read as those of the body.
-inside :: Takes a -> Reads a
-inside t = Reads {like = "objeto: " ++ S.intercalate ", " (map (.name) t.fields), reads = \case
-  JObject body -> case t.taken (Sent {body, request = Network.HTTP.request "GET" "/"}) of
-    Right a -> Right a
-    Left ((f, why) : _) -> Left (Joined ": " [As f, why])
-    Left [] -> Left required
-  _ -> Left (say "Tiene que ser un objeto.")}
+within :: Takes a -> Value a
+within t = let v = group t in v {kind = "objeto: " ++ S.intercalate ", " (map (.name) v.inside)}
+
+-- What is wrong, to be said ----------------------------------------------
+
+required :: Say
+required = say "Es obligatorio."
+
+whyNot :: Lif.Endpoint.Wrong -> Say
+whyNot = \case
+  IsMissing -> required
+  IsEmpty -> required
+  NotText -> say "Tiene que ser un texto."
+  IsTooLong n -> saying "Hasta {n} caracteres." [("n", Count n)]
+  HasBadCharacter -> say "Tiene un carácter que no es de un texto."
+  NotWhole low high -> saying "Un número entero de {low} a {high}." [("low", Count low), ("high", Count high)]
+  NotBool -> say "Tiene que ser true o false."
+  NotAmount -> say "Mayor que 0 y con hasta 2 decimales."
+  NotDay -> say "Un día, como 2026-11-05."
+  NotInstant -> say "Un día, como 2026-11-05, o un instante ISO 8601."
+  NotEmail -> say "Tiene que ser un email."
+  NotOneOf names -> saying "Tiene que ser uno de: {names}." [("names", As (S.intercalate ", " names))]
+  NotList -> say "Tiene que ser una lista."
+  AreTooMany n -> saying "Una lista, de hasta {n}." [("n", Count n)]
+  NotObject -> say "Tiene que ser un objeto."
+  NotJson _ -> say "Tiene que ser un objeto JSON."
+  Because why -> why
+  Inside where'' why -> Joined ": " [As where'', whyNot why]
 
 -- What it does ---------------------------------------------------------
 
 data Scope = Reading | Writing
   deriving (Eq, Show)
 
-scopeName :: Scope -> String
-scopeName s = if s == Reading then "read" else "write"
+-- Whose key it is, whether it may change something, and how many requests they have left in this minute.
+data Caller = Caller {seat :: Seat, writes :: Bool, left :: Int}
 
 -- Why it was not done.
 data Failure
   = Refused Refusal -- a code that is not redeemed
   | Invalid [(String, Say)]
-  | Against Wrong -- a rule of the business
+  | Against Api.Wrong -- a rule of the business
   | Missing
+  | NoScope -- a key that only reads
+  | NotTheirs -- their role may not
+  | OnlyThere -- it is done in the portal, and with no key
 
 data Reply
   = One Json
   | Made Json -- it is new: 201
   | Done
   | Page {rows :: [Json], page, size, count :: Int}
-  | Sheet {name, type_, content :: String} -- in base64
 
--- shows is the fields that its example has, if not those that it wants.
--- pattern is that of a route, below /api/v1. role is what whoever made the key has to be
--- able to do, or Nothing if anyone may. sample is what it gives, written by what writes the
--- real ones.
-data Endpoint = Endpoint {pattern, title, about :: String, scope :: Scope, role :: Maybe May, fields :: [Field], shows :: [String], sample :: Reply, act :: Seat -> Request -> IO (Either Failure Reply)}
-
-endpoint :: String -> String -> Scope -> Maybe May -> Takes a -> Reply -> String -> (Seat -> a -> IO (Either Failure Reply)) -> Endpoint
-endpoint pattern title scope role takes sample about go = Endpoint
-  { pattern, title, about, scope, role, fields = takes.fields, shows = [], sample
-  , act = \s r -> case bodyOf r >>= \body -> takes.taken (Sent {body, request = r}) of
-      Left wrongs -> pure (Left (Invalid wrongs))
-      Right a -> go s a }
-
-bodyOf :: Request -> Either [(String, Say)] [(String, Json)]
-bodyOf r = if S.strip r.body == "" then Right [] else case decode r.body of
-  Right (JObject xs) -> Right xs
-  _ -> Left [("body", say "Tiene que ser un objeto JSON.")]
+-- shows is the fields that its example has, if not those that it wants. role is what whoever
+-- made the key has to be able to do, or Nothing if anyone may.
+data Endpoint = Endpoint {scope :: Scope, role :: Maybe May, shows :: [String], request :: Lif.Endpoint.Endpoint Caller Failure}
 
 showing :: [String] -> Endpoint -> Endpoint
 showing names e = e {shows = names}
-
-languageOf :: Request -> Lang
-languageOf r = fromMaybe Es (langOf (S.intercalate "," [t | Just t <- [queryParam "lang" r, header "X-Locale" r, header "Accept-Language" r]]))

@@ -229,6 +229,8 @@ The API of the example had each request written twice, once to do it and once to
 - **In an address all is a text,** and a number there is one; in a body `"1"` is not `1`. The first version took it, and the test of what was agreed for the box office found it.
 - **What the types do not see** is in `mistakes`, for a test: an `{id}` that nobody takes is one.
 - **The page is of the server,** as those of `Lif.Watch`, with nothing from elsewhere. It has no form to try a request, but the `curl` to copy: whoever wants more gives `openapi.json` to the tool that they use.
+- **The example is on it since 2026-12-29,** with its 51 requests, three languages, keys that only read, five roles, a limit for each person and a shape for its errors that is not Líf's. It lacked five things, which `Lif.Endpoint` has now: a text of the
+  application that is said in the language of who asks, `null` told apart from what was not sent, something more in a problem, a header in all that is answered, and a file. What is its own stays with it: who may ask each one, and the page, which is in Spanish.
 
 ## The example: a platform of gift cards
 
@@ -238,4 +240,4 @@ Stores sell gift cards, vouchers and discounts through channels, and redeem them
 2. **Lots.** Extend, shorten, replace, annul; reserve and sell; alerts of stock; import and export of sheets.
 3. **Money.** Commission kept at the sale; payouts by period, currency and kind; invoices, reopening, receipt after ten working days.
 4. **Outside.** Channels, coupons in a shop with their webhooks, mail, files.
-5. **Portal.** Sign-up and approval, five roles and their branches, metrics, in Vef. Its other two languages are not written.
+5. **Portal.** Sign-up and approval, five roles and their branches, metrics, in Vef. In Spanish, English and Portuguese.

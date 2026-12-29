@@ -1,7 +1,7 @@
 -- The API as a system asks it, with no network between.
 module RestTest
   ( whatTheReferenceShowsCanBeSent, theReferenceHasAll, whoAKeyIsOf, whatAKeyMayDo, noKeyLetsOthersIn, oneLimitForAPerson, aCodeAtTheTill, theDocumentIsVerified
-  , aBadBranch, aDiscountIsKept, onceWithAKey, aProductIsMade, aLotIsLoaded, aBranchIsChanged, salesAndSheets, whatIsWrongIsSaidInTheirLanguage, redemptionsAreFound ) where
+  , aBadBranch, aDiscountIsKept, onceWithAKey, aProductIsMade, aLotIsLoaded, aBranchIsChanged, salesAndSheets, aSheetIsDownloaded, whatIsWrongIsSaidInTheirLanguage, redemptionsAreFound ) where
 
 import Access
 import Account
@@ -12,8 +12,10 @@ import Data.Maybe (isJust, isNothing)
 import qualified Data.String as S
 import Data.Time (addSeconds)
 import Domain
-import Endpoint (Endpoint (..), Field (..))
+import Endpoint (Endpoint (..))
+import qualified Exports
 import Lif.Clock
+import Lif.Endpoint (Input (..), mistakes)
 import Lif.Money
 import Lif.Safe
 import Lif.Sql hiding ((.=), to)
@@ -22,7 +24,7 @@ import Lif.Test
 import Merchant
 import Migrations
 import Network.HTTP (request, withBody, withHeader)
-import Network.HTTP.Server (answer, notFound, route)
+import Network.HTTP.Server (answer, header, notFound, route)
 import Reference
 import Rest
 import Sales (fillPerson)
@@ -72,14 +74,14 @@ mate db s role = do
 whatTheReferenceShowsCanBeSent :: Property
 whatTheReferenceShowsCanBeSent = onDatabase migrations $ \db -> do
   let es = [e | g <- groups db trialSettings, e <- g.requests]
-  pure (conjoin [[e.pattern ++ " " ++ f.name | e <- es, f <- e.fields, not f.good] === [], [e.pattern ++ " " ++ n | e <- es, n <- e.shows, n `notElem` map (.name) e.fields] === []])
+  pure (conjoin [mistakes [e.request | e <- es] === [], [e.request.pattern ++ " " ++ n | e <- es, n <- e.shows, n `notElem` map (.name) e.request.inputs] === []])
 
 theReferenceHasAll :: Property
 theReferenceHasAll = onDatabase migrations $ \db -> do
   let gs = groups db trialSettings
       page = reference trialSettings gs
       ids = [i | piece <- drop 1 (S.splitOn "<article id=\"" page), let i = fst (S.breakOn "\"" piece)]
-  pure (conjoin [counterexample e.pattern (S.isInfixOf (S.drop 1 (snd (S.breakOn " " e.pattern))) page) | g <- gs, e <- g.requests] .&&. length ids === sum (map (length . (.requests)) gs) .&&. [i | i <- ids, length (filter (== i) ids) > 1] === [])
+  pure (conjoin [counterexample e.request.pattern (S.isInfixOf (S.drop 1 (snd (S.breakOn " " e.request.pattern))) page) | g <- gs, e <- g.requests] .&&. length ids === sum (map (length . (.requests)) gs) .&&. [i | i <- ids, length (filter (== i) ids) > 1] === [])
 
 whoAKeyIsOf :: Property
 whoAKeyIsOf = onDatabase migrations $ \db -> do
@@ -274,6 +276,17 @@ salesAndSheets = onDatabase migrations $ \db -> do
   file <- codeAt <$> asking db key [] "GET" ("/me/exports/" ++ text' (at ["data", "id"] e) ++ "/file") []
   pure (conjoin [at ["data", "0", "soldAt"] l === toJson (formatIn "UTC" "2006-01-02T15:04:05-07:00" <$> sold), at ["data", "0", "net", "amount"] l === str "450.0000", at ["data", "0", "id"] l === str ("oit_" ++ show x.sale), at ["meta", "total"] l === toJson (1 :: Int), at ["meta", "total"] none === toJson (0 :: Int)
     , (status, at ["data", "status"] e) === (201, str "queued"), file === (404, str "NOT_FOUND")])
+
+-- Once it is made, as a file, and with what is left of the limit as any other.
+aSheetIsDownloaded :: Property
+aSheetIsDownloaded = survives migrations $ \db go -> do
+  (s, _) <- merchant db
+  key <- keyOf db s
+  (_, e) <- asking db key [] "POST" "/me/exports" ["kind" .= str "redemptions", "format" .= str "csv"]
+  go (Exports.handlers db trialSettings)
+  a <- answer (rest db trialSettings) (withHeader "Authorization" ("Bearer " ++ key) (request "GET" ("http://localhost/api/v1/me/exports/" ++ text' (at ["data", "id"] e) ++ "/file")))
+  pure (conjoin [a.status === 200, counterexample a.body (S.isInfixOf "Número;Fecha;Código" a.body), counterexample (show (header "Content-Disposition" a)) (maybe False (S.isPrefixOf "attachment; filename=\"canjes") (header "Content-Disposition" a))
+    , fmap (S.isPrefixOf "text/csv") (header "Content-Type" a) === Just True, header "X-RateLimit-Limit" a === Just "120"])
 
 whatIsWrongIsSaidInTheirLanguage :: Property
 whatIsWrongIsSaidInTheirLanguage = onDatabase migrations $ \db -> do

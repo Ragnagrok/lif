@@ -740,6 +740,12 @@ Tiene que ser un objeto.
 = It has to be an object.
 Tiene que ser un objeto JSON.
 = It has to be a JSON object.
+Tiene un carácter que no es de un texto.
+= It has a character that is not of a text.
+Tiene que ser un email.
+= It has to be an email.
+Tiene que ser una lista.
+= It has to be a list.
 
 # Exports
 Canjes
@@ -1640,6 +1646,8 @@ Hay datos que faltan o no son válidos. Revisá los campos marcados.
 = Some details are missing or not valid. Check the fields that are marked.
 Hiciste demasiados pedidos seguidos. Esperá un rato y probá de nuevo.
 = You made too many requests in a row. Wait a while and try again.
+Algo nuestro falló. Probá de nuevo.
+= Something of ours failed. Try again.
 
 # portal/Accounts
 Cuenta guardada: la verificamos y te avisamos

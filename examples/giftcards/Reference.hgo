@@ -11,9 +11,10 @@ import Data.Json
 import Data.List (nub)
 import qualified Data.String as S
 import Domain hiding (Place)
-import Endpoint
+import Endpoint (Endpoint (..), Scope (..))
+import Lif.Endpoint (Answer (..), Place (..))
+import qualified Lif.Endpoint
 import Lif.Money (units)
-import qualified Network.HTTP
 import Rest
 import Words
 
@@ -21,7 +22,7 @@ reference :: Settings -> [Group] -> String
 reference set gs = S.concat
   [ "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Referencia de la API, ", h set.brand, "</title><link rel=\"icon\" href=\"data:,\"><style>", style, "</style></head><body>"
   , "<nav aria-label=\"Contenido\"><details open><summary>", h set.brand, " <span>API</span></summary><a href=\"#empezar\">Empezar</a><a href=\"#errores\">Errores</a>"
-  , S.concat ["<h2>" ++ h g.name ++ "</h2><ul>" ++ S.concat ["<li><a href=\"#" ++ anchor e ++ "\">" ++ h e.title ++ "</a></li>" | e <- g.requests] ++ "</ul>" | g <- gs]
+  , S.concat ["<h2>" ++ h g.name ++ "</h2><ul>" ++ S.concat ["<li><a href=\"#" ++ anchor e ++ "\">" ++ h e.request.title ++ "</a></li>" | e <- g.requests] ++ "</ul>" | g <- gs]
   , "</details></nav><main>", start set
   , S.concat ["<section><header><h2>" ++ h g.name ++ "</h2>" ++ para g.about ++ "</header>" ++ S.concat (map (request set) g.requests) ++ "</section>" | g <- gs]
   , errors, "</main><script>", script, "</script></body></html>" ]
@@ -33,7 +34,7 @@ para :: String -> String
 para t = if t == "" then "" else "<p>" ++ h t ++ "</p>"
 
 anchor :: Endpoint -> String
-anchor e = S.filter (/= '/') (S.replace " " "" (S.replace "/me" "" (S.replace "{" "-" (S.replace "}" "" (S.replace "/" "-" (S.toLower e.pattern))))))
+anchor e = S.filter (/= '/') (S.replace " " "" (S.replace "/me" "" (S.replace "{" "-" (S.replace "}" "" (S.replace "/" "-" (S.toLower e.request.pattern))))))
 
 block :: String -> String -> String
 block what t = "<div class=\"code\"><p><span>" ++ h what ++ "</span><button type=\"button\">Copiar</button></p><pre tabindex=\"0\">" ++ h t ++ "</pre></div>"
@@ -43,7 +44,7 @@ start set = S.concat
   [ "<section id=\"empezar\"><article><div><h1>La API</h1>"
   , if set.test then "<p class=\"notice\"><strong>Ambiente de prueba.</strong> Los canjes no son de verdad, y sus claves no funcionan en producción.</p>" else ""
   , para "Con ella tu sistema hace casi todo lo que se hace en el portal, sin que nadie entre: canjear desde tu caja, traer tus canjes y tus ventas, cargar productos y códigos."
-  , "<p>La dirección base es <code>", h set.address, "/api/v1</code>. La clave la crea un Administrador en <strong>Sistema, Desarrolladores</strong>, y va en cada pedido.</p>"
+  , "<p>La dirección base es <code>", h set.address, "/api/v1</code>, y <a href=\"/api/v1/openapi.json\">openapi.json</a> la describe para otros programas. La clave la crea un Administrador en <strong>Sistema, Desarrolladores</strong>, y va en cada pedido.</p>"
   , "<dl><dt>Lo que respondemos</dt><dd>Viene en <code>data</code>. Si algo sale mal, en <code>error</code>, con un código que no cambia.</dd>"
   , "<dt>Los importes</dt><dd>Son un objeto con el importe como texto, con cuatro decimales, y la moneda. Leelo como decimal exacto.</dd>"
   , "<dt>Las fechas</dt><dd>En ISO 8601 y en UTC. Un día solo, como <code>2026-11-05</code>, es en la zona horaria de tu comercio.</dd>"
@@ -55,19 +56,18 @@ start set = S.concat
 
 request :: Settings -> Endpoint -> String
 request set e = S.concat
-  [ "<article id=\"", anchor e, "\"><div><h3>", h e.title, "</h3><p class=\"path\"><span class=\"", S.toLower method, "\">", method, "</span> <code>", h path', "</code></p>", para e.about
+  [ "<article id=\"", anchor e, "\"><div><h3>", h e.request.title, "</h3><p class=\"path\"><span class=\"", S.toLower method, "\">", method, "</span> <code>", h path', "</code></p>", para e.request.about
   , "<p class=\"who\">Permiso de ", if e.scope == Reading then "lectura" else "escritura", ". ", h (who e.role), "</p>"
-  , if null e.fields then "" else "<table><caption>Lo que lleva</caption><tbody>" ++ S.concat (map field e.fields) ++ "</tbody></table>"
+  , if null e.request.inputs then "" else "<table><caption>Lo que lleva</caption><tbody>" ++ S.concat (map field e.request.inputs) ++ "</tbody></table>"
   , "</div><div class=\"side\">", block "Pedido" (exampleOf set e), answer', "</div></article>" ]
   where
     (method, path') = splitPattern e
-    field f = S.concat ["<tr><th scope=\"row\"><code>", h f.name, "</code>", if f.must then "<b>obligatorio</b>" else "", "</th><td><span>", h (f.like ++ placed f.place), "</span>", para f.about, "</td></tr>"]
+    field f = S.concat ["<tr><th scope=\"row\"><code>", h f.name, "</code>", if f.must then "<b>obligatorio</b>" else "", "</th><td><span>", h (f.kind ++ placed f.place), "</span>", para f.about, "</td></tr>"]
     placed = \case { InPath -> ", en la dirección"; InQuery -> ", en la dirección, después de ?"; InHeader -> ", en un encabezado"; InBody -> "" }
-    given = answered set (Network.HTTP.request method (set.address ++ "/api/v1" ++ path')) e.sample
-    answer' = case e.sample of
-      Sheet {} -> "<p class=\"status\">Responde 200, con el archivo.</p>"
-      Done -> "<p class=\"status\">Responde 204, sin nada más.</p>"
-      _ -> block ("Respuesta " ++ show given.status) (either (const given.body) (\j -> encodePretty (j :: Json)) (decode given.body))
+    answer' = case e.request.sample of
+      _ | e.request.status == 204 -> "<p class=\"status\">Responde 204, sin nada más.</p>"
+      Download _ -> "<p class=\"status\">Responde 200, con el archivo.</p>"
+      Data j -> block ("Respuesta " ++ show e.request.status) (encodePretty j)
 
 who :: Maybe May -> String
 who = \case
@@ -77,18 +77,18 @@ who = \case
     rs -> S.intercalate ", " (take (length rs - 1) rs) ++ S.concat [" o " ++ r ++ "." | r <- drop (length rs - 1) rs]
 
 splitPattern :: Endpoint -> (String, String)
-splitPattern e = let (method, rest') = S.breakOn " " e.pattern in (method, S.drop 1 rest')
+splitPattern e = let (method, rest') = S.breakOn " " e.request.pattern in (method, S.drop 1 rest')
 
 -- How it is asked, to copy: with the fields that it shows, or else those that it wants.
 exampleOf :: Settings -> Endpoint -> String
 exampleOf set e = S.intercalate " \\\n  " (("curl" ++ (if method == "GET" then "" else " -X " ++ method) ++ " " ++ quoted (set.address ++ "/api/v1" ++ filled' ++ query)) : "-H \"Authorization: Bearer $CLAVE\""
-    : ["-H \"" ++ f.name ++ ": " ++ plain f.sample ++ "\"" | f <- shown InHeader] ++ (if null body then [] else ["-H \"Content-Type: application/json\"", "-d '" ++ encode (object body) ++ "'"]))
+    : ["-H \"" ++ f.name ++ ": " ++ plain f.example ++ "\"" | f <- shown InHeader] ++ (if null body then [] else ["-H \"Content-Type: application/json\"", "-d '" ++ encode (object body) ++ "'"]))
   where
     (method, path') = splitPattern e
-    shown place = [f | f <- e.fields, f.place == place, if null e.shows then f.must else f.name `elem` e.shows]
-    filled' = foldl (\p f -> S.replace ("{" ++ f.name ++ "}") (plain f.sample) p) path' [f | f <- e.fields, f.place == InPath]
-    query = case [f.name ++ "=" ++ plain f.sample | f <- shown InQuery] of { [] -> ""; qs -> "?" ++ S.intercalate "&" qs }
-    body = [f.name .= f.sample | f <- shown InBody]
+    shown place = [f | f <- e.request.inputs, f.place == place, if null e.shows then f.must else f.name `elem` e.shows]
+    filled' = foldl (\p f -> S.replace ("{" ++ f.name ++ "}") (plain f.example) p) path' [f | f <- e.request.inputs, f.place == InPath]
+    query = case [f.name ++ "=" ++ plain f.example | f <- shown InQuery] of { [] -> ""; qs -> "?" ++ S.intercalate "&" qs }
+    body = [f.name .= f.example | f <- shown InBody]
     plain = \case { JString t -> t; j -> encode j }
     quoted t = if S.elem '?' t then "\"" ++ t ++ "\"" else t
 

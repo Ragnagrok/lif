@@ -740,6 +740,12 @@ Tiene que ser un objeto.
 = Tem que ser um objeto.
 Tiene que ser un objeto JSON.
 = Tem que ser um objeto JSON.
+Tiene un carácter que no es de un texto.
+= Tem um caractere que não é de um texto.
+Tiene que ser un email.
+= Tem que ser um e-mail.
+Tiene que ser una lista.
+= Tem que ser uma lista.
 
 # Exports
 Canjes
@@ -1640,6 +1646,8 @@ Hay datos que faltan o no son válidos. Revisá los campos marcados.
 = Há dados que faltam ou não são válidos. Confira os campos marcados.
 Hiciste demasiados pedidos seguidos. Esperá un rato y probá de nuevo.
 = Você fez pedidos demais seguidos. Espere um pouco e tente de novo.
+Algo nuestro falló. Probá de nuevo.
+= Algo nosso falhou. Tente de novo.
 
 # portal/Accounts
 Cuenta guardada: la verificamos y te avisamos
