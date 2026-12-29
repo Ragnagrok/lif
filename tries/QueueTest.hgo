@@ -169,16 +169,17 @@ noMoreAtOnce = onDatabase migrations $ \db -> do
   -- fifteen rounds of thirty milliseconds, if the place of one that ends is taken at once
   pure (counterexample (show (m, diffSeconds t' t)) (ok && m == 4 && diffSeconds t' t < 1.5))
 
--- Those that wait are asleep by the time that one ends, and its end wakes them.
+-- Those that wait are asleep by the time that one ends, and its end wakes them: if it did not, each would begin some
+-- 0.8 seconds late. One of them may be late for the machine, which stops for that long at times where others use it.
 takesThePlaceOfWhoEnds :: Property
 takesThePlaceOfWhoEnds = onDatabase migrations $ \db -> do
-  done <- newIORef (0 :: Int)
-  let handlers = [atOnce 1 (telling numbers (\_ _ -> threadDelay 500000 >> atomicModifyIORef' done (\n -> (n + 1, Right ()))))]
-  always db (forM_ [1 .. 4] (enqueue numbers))
-  t <- getCurrentTime
-  ok <- withAsync (work db 5 handlers) (\_ -> until' ((== 4) <$> readIORef done))
-  t' <- getCurrentTime
-  pure (counterexample (show (diffSeconds t' t)) (ok && diffSeconds t' t < 2.6))
+  begun <- newIORef []
+  let handlers = [atOnce 1 (telling numbers (\_ _ -> getCurrentTime >>= \t -> atomicModifyIORef' begun (\ts -> (t : ts, ())) >> threadDelay 300000 >> pure (Right ())))]
+  always db (forM_ [1 .. 7] (enqueue numbers))
+  ok <- withAsync (work db 5 handlers) (\_ -> until' ((== 7) . length <$> readIORef begun))
+  ts <- reverse <$> readIORef begun
+  let late = zipWith (\a b -> diffSeconds b a - 0.3) ts (drop 1 ts)
+  pure (counterexample (show (ok, late)) (ok && length (filter (> 0.3) late) < 2))
 
 -- Ten in each second, in two processes: in no second there are more, and the ten first do not wait.
 noMoreInATime :: Property
