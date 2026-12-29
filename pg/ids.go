@@ -27,6 +27,7 @@ type fresh struct {
 	answer *Answer
 	have   []string
 	wanted int
+	none   bool   // the column has no sequence
 	seq    string // the sequence it was asked of, if it was known
 }
 
@@ -55,12 +56,7 @@ func Fresh(t Tx, table, column string) string {
 	}
 	f.wanted++
 	if f.answer != nil && f.answer.done {
-		for _, row := range f.answer.rows {
-			if row[0] != "" { // the column has no sequence
-				f.have = append(f.have, row[0])
-			}
-		}
-		f.answer = nil
+		t.base.ids.arrived(key, f)
 	}
 	if len(f.have) == 0 {
 		return ""
@@ -110,6 +106,32 @@ func (t *Talk) askIds() {
 	}
 }
 
+// The ids that it asked for came.
+func (b *ids) arrived(key string, f *fresh) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.arrive(key, f)
+}
+
+func (b *ids) arrive(key string, f *fresh) {
+	rows := f.answer.rows
+	f.answer = nil
+	for _, row := range rows {
+		if row[0] != "" {
+			f.have = append(f.have, row[0])
+		}
+	}
+	switch {
+	case len(rows) == 0:
+	case rows[0][0] == "" && f.seq != "":
+		delete(b.seqs, key)
+	case rows[0][0] == "":
+		f.none = true
+	case f.seq == "":
+		b.seqs[key] = strings.TrimPrefix(rows[0][1], "=")
+	}
+}
+
 // Keeps how many it used, and those that it did not.
 func (t *Talk) leaveIds() {
 	if t.ids == nil {
@@ -129,24 +151,13 @@ func (t *Talk) leaveIds() {
 	now := time.Now()
 	for key, f := range t.ids {
 		if f.answer != nil && f.answer.done {
-			for _, row := range f.answer.rows {
-				if row[0] != "" {
-					f.have = append(f.have, row[0])
-				}
-			}
-			if rows := f.answer.rows; len(rows) > 0 {
-				switch {
-				case rows[0][0] == "" && f.seq != "":
-					delete(b.seqs, key)
-				case rows[0][0] == "":
-					f.wanted = -1
-				case f.seq == "":
-					b.seqs[key] = strings.TrimPrefix(rows[0][1], "=")
-				}
-			}
+			b.arrive(key, f)
 		}
 		// one that refused before its inserts says nothing of how many there are
-		if f.wanted != 0 && used[key] >= 0 {
+		switch {
+		case f.none:
+			used[key] = -1
+		case f.wanted != 0 && used[key] >= 0:
 			used[key] = min(f.wanted, mostIds)
 		}
 		for _, id := range f.have {

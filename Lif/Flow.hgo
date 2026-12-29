@@ -24,8 +24,11 @@ import Data.IORef
 import Data.Json
 import qualified Data.Map as Map
 import Data.Map (Map)
+import Data.Maybe (isJust)
 import qualified Data.String as S
-import Data.Time (Time)
+import Data.Time (Time, fromUnix)
+import qualified Data.Vector as V
+import Data.Vector (Vector)
 import Lif.Queue
 import Lif.Sql hiding ((.=))
 import Lif.Talk hiding (Text)
@@ -45,6 +48,7 @@ data Run = Run
   , at       :: IORef String              -- the name of the last
   , limits   :: [(Int, Time)]             -- the withins that it is in, the outer first
   , most     :: Int                       -- the longest wait between two tries
+  , ahead    :: Maybe (IORef [(Int, Int)]) -- it is only looked at, up to where it waits: the withins before that, and their seconds
   }
 
 data Saved = Saved {name :: String, result :: Maybe String, until :: Maybe Time, late :: Maybe Int}
@@ -53,6 +57,7 @@ data Reached a
   = Went a
   | Late Int -- the time of the within of that step ended
   | Resting  -- it waits, and its job says until when
+  | Waits [Int] -- it is only looked at, and would wait in those withins
   | Stuck Int (Maybe Time) String -- it could not go on: the longest it may wait to try again, until when at most, and why
 
 instance Functor Flow where
@@ -65,6 +70,7 @@ instance Monad Flow where
     Went a -> let Flow h = g a in h r
     Late n -> pure (Late n)
     Resting -> pure Resting
+    Waits ws -> pure (Waits ws)
     Stuck longest' limit why -> pure (Stuck longest' limit why)
 
 -- The parts ----------------------------------------------------------------
@@ -74,7 +80,7 @@ instance Monad Flow where
 -- hour. What may be refused, and is an answer for the flow, is attempt's:
 -- step "sell" (attempt (sell n)).
 step :: (ToJson a, FromJson a) => String -> Tx String a -> Flow a
-step called tx = Flow $ \r -> visit r called $ \n _ -> do
+step called tx = Flow $ \r -> visit r called $ \n _ -> doing' r $ do
   r.job.alive
   done <- transactionWith another r.job.db $ do
     ours r
@@ -89,7 +95,7 @@ step called tx = Flow $ \r -> visit r called $ \n _ -> do
 -- process dies before its result is saved, it is done again. It is given a key, the
 -- same each time, by which the other side can tell.
 outside :: (ToJson a, FromJson a) => String -> (String -> IO (Either String a)) -> Flow a
-outside called act = Flow $ \r -> visit r called $ \n stepKey -> do
+outside called act = Flow $ \r -> visit r called $ \n stepKey -> doing' r $ do
   over <- if null r.limits then pure Nothing else orFail (looselyWith another r.job.db (unhurried >> ours r >> (momentIn r >>= ended r n called)))
   case over of
     Just w -> pure (Late w)
@@ -113,7 +119,7 @@ signal = Signal
 -- Waits until it is told that, for as long as it takes. What was told before is
 -- kept, and those told twice are awaited twice, in their order.
 await :: (ToJson a, FromJson a) => Signal a -> Flow a
-await (Signal called) = Flow $ \r -> visit r called $ \n _ -> do
+await (Signal called) = Flow $ \r -> visit r called $ \n _ -> if isJust r.ahead then pure (Waits (map fst r.limits)) else do
   r.job.alive
   end <- orFail $ looselyWith another r.job.db $ do
     unhurried
@@ -142,12 +148,13 @@ within seconds (Flow f) = Flow $ \r -> do
   case Map.lookup n r.saved of
     Just s | s.name /= "within" -> pure (Stuck 3600 Nothing (changed n s.name "within"))
            | Just t <- s.until -> go r n t
-    _ -> do
-      t <- orFail $ looselyWith another r.job.db $ do
-        unhurried
-        ours r
-        surely (until' <$> sql [T "insert into lif_flow_steps (flow, n, name, until) values (", P (put r.flow), T ", ", P (put n), T ", 'within', coalesce((select at from lif_flow_steps where flow = ", P (put r.flow), T " order by n desc limit 1), (select started_at from lif_flows where id = ", P (put r.flow), T ")) + make_interval(secs => ", P (put seconds), T "::int)) returning until"])
-      go r n t
+    _ | Just withins <- r.ahead -> modifyIORef' withins ((n, seconds) :) >> go r n (fromUnix seconds)
+      | otherwise -> do
+        t <- orFail $ looselyWith another r.job.db $ do
+          unhurried
+          ours r
+          surely (until' <$> sql [T "insert into lif_flow_steps (flow, n, name, until) values (", P (put r.flow), T ", ", P (put n), T ", 'within', coalesce((select at from lif_flow_steps where flow = ", P (put r.flow), T " order by n desc limit 1), (select started_at from lif_flows where id = ", P (put r.flow), T ")) + make_interval(secs => ", P (put seconds), T "::int)) returning until"])
+        go r n t
   where
     until' = \case { [[t]] | Just t' <- get t -> t'; _ -> error "Postgres did not say the time" }
     go r n t = f (r {limits = r.limits ++ [(n, t)]}) >>= pure . \case
@@ -155,6 +162,7 @@ within seconds (Flow f) = Flow $ \r -> do
       Late w | w == n -> Went Nothing
              | otherwise -> Late w
       Resting -> Resting
+      Waits ws -> Waits ws
       Stuck longest' limit why -> Stuck longest' limit why
 
 -- Nothing, for so many seconds. A flow that waits is a row, so they may be months.
@@ -168,6 +176,10 @@ longest seconds (Flow f) = Flow (\r -> f (r {most = seconds}))
 
 firstOf :: [(Int, Time)] -> Maybe Time
 firstOf limits = minimum (map snd limits)
+
+-- What has to be done is not, in one that is only looked at.
+doing' :: Run -> IO (Reached a) -> IO (Reached a)
+doing' r act = if isJust r.ahead then pure (Stuck 0 Nothing "it is only looked at") else act
 
 -- Going through them -------------------------------------------------------
 
@@ -241,13 +253,42 @@ jobsOf (Flows name _) = queue (queueOf name)
 -- Begins one, in the transaction that asks for it. What it is given is who it is, so
 -- there is one for each, however many times it is started: give it an id, and let it
 -- read the rest. It says whether it was not there.
+--
+-- Most begin by waiting, as for a payment. A flow has no IO, so that is seen without doing it: if this program does those
+-- of its kind (work), it begins as one that waits already. If not, or if it begins with a step, it is a job that is due.
 start :: ToJson a => Flows a -> a -> Tx e Bool
 start (Flows name hidden) x = do
-  surely $ not . null <$> sql
-    [ T "with new as (insert into lif_flows (name, input, hidden, job) select ", P ("=" ++ name), T "::text, ", P ("=" ++ encode x), T "::text, ", P (put hidden)
-    , T "::boolean, nextval('lif_jobs_id_seq') on conflict do nothing returning job, input, hidden) insert into lif_jobs (id, queue, payload, hidden) overriding system value select job, "
-    , P ("=" ++ queueOf name), T "::text, input, hidden from new returning id, ", T bell
-    ]
+  let input = encode x
+  first <- Tx (\conn -> Done . V.toList <$> goBeginning conn (queueOf name) input)
+  let new = [ T "with new as (insert into lif_flows (name, input, hidden, job) select ", P ("=" ++ name), T "::text, ", P ("=" ++ input), T "::text, ", P (put hidden)
+            , T "::boolean, nextval('lif_jobs_id_seq') on conflict do nothing returning id, job, input, hidden)" ]
+  surely $ not . null <$> sql (new ++ case first of
+    [ns, seconds, called, least] ->
+      [ T ", timed as (insert into lif_flow_steps (flow, n, name, until) select new.id, w.n, 'within', now() + make_interval(secs => w.seconds) from new, unnest(", P ns, T "::bigint[], ", P seconds
+      , T "::int[]) w(n, seconds)) insert into lif_jobs (id, queue, payload, hidden, step, run_at) overriding system value select job, ", P ("=" ++ queueOf name), T "::text, input, hidden, ", P called
+      , T "::text, coalesce(now() + make_interval(secs => ", P least, T "::int), 'infinity') from new returning id, ", T bell ]
+    _ -> [T " insert into lif_jobs (id, queue, payload, hidden) overriding system value select job, ", P ("=" ++ queueOf name), T "::text, input, hidden from new returning id, ", T bell])
+
+foreign import go "github.com/Ragnagrok/lif/pg.Beginning" goBeginning :: Conn -> String -> String -> IO (Vector String)
+
+-- What one waits for first, as start writes it: the places of its withins and their seconds, the name of what is
+-- awaited, and the seconds that it is awaited for, which may be none. Nothing at all if it does not begin so.
+beginning :: FromJson a => String -> (a -> Flow ()) -> DB -> String -> IO (Vector String)
+beginning name body db payload = case decode payload of
+  Left _ -> pure V.empty
+  Right x -> do
+    place <- newIORef 0
+    names <- newIORef Map.empty
+    at <- newIORef ""
+    withins <- newIORef []
+    let r = Run {job = Job {db, number = 0, payload, try = 0, alive = pure ()}, flow = 0, key = name, failures = 0, saved = Map.empty, place, names, at, limits = [], most = 3600, ahead = Just withins}
+    end <- Exception.try (let Flow run = body x in run r)
+    called <- readIORef at
+    ws <- readIORef withins
+    pure $ case end of
+      Right (Waits inside) -> V.fromList [array (map fst ws), array (map snd ws), "=" ++ called, maybe "" (\s -> "=" ++ show s) (minimum [s | (n, s) <- ws, n `elem` inside])]
+      _ -> V.empty
+  where array ns = "={" ++ S.intercalate "," (map show ns) ++ "}"
 
 queueOf :: String -> String
 queueOf name = "flow " ++ name
@@ -273,7 +314,7 @@ wake (Flows name _) x = not . null <$> woken name (encode x)
 
 -- What work does of them.
 flowing :: FromJson a => Flows a -> (a -> Flow ()) -> Handler
-flowing (Flows name _) body = trying Nothing 60 $ handling (jobsOf (Flows name False)) $ \job -> case decode job.payload of
+flowing (Flows name _) body = (\h -> h {begins = Just (beginning name body)}) $ trying Nothing 60 $ handling (jobsOf (Flows name False)) $ \job -> case decode job.payload of
   Left why -> pure (Left why)
   Right x -> loosely job.db (load job name) >>= \case
     Left why -> pure (Left why)
@@ -281,7 +322,7 @@ flowing (Flows name _) body = trying Nothing 60 $ handling (jobsOf (Flows name F
       place <- newIORef 0
       names <- newIORef Map.empty
       at <- newIORef ""
-      let r = Run {job, flow, key = name ++ "-" ++ job.payload, failures, saved, place, names, at, limits = [], most = 3600}
+      let r = Run {job, flow, key = name ++ "-" ++ job.payload, failures, saved, place, names, at, limits = [], most = 3600, ahead = Nothing}
           Flow run = body x
       end <- Exception.try (run r)
       gone <- readIORef place
@@ -290,6 +331,7 @@ flowing (Flows name _) body = trying Nothing 60 $ handling (jobsOf (Flows name F
                         | otherwise -> job.alive >> looselyWith another job.db (unhurried >> JobOver <$ finish r)
         Right (Late _) -> pure (Left "a time ended out of its within")
         Right Resting -> pure (Right JobStays)
+        Right (Waits _) -> pure (Left "it was only looked at")
         Right (Stuck most limit why) -> stuck r name most limit why
         Left why | S.isInfixOf death why -> error why
                  | otherwise -> stuck r name 3600 Nothing why

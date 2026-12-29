@@ -65,6 +65,24 @@ one of the three agents wrote with Laravel Go. Orders in a second (and orders re
 - It is one machine, where other things ran, and the rounds with the disk are uneven: Laravel's with 100 events went from 1575 to 4408,
   and Líf's from 7203 to 8916.
 
+## And again, 2026-12-29
+
+Three changes: a flow that begins by waiting is written so by who starts it, a transaction that only read ends with its last answer, and the ids of a table are asked for without looking for its sequence each time, which it was meant to
+do and did not. The same two programs, five rounds in turns, the middle of them:
+
+| | Líf | Laravel Go | Líf, no disk | Laravel Go, no disk |
+| --- | --- | --- | --- | --- |
+| one buyer | 507 | 561 | 1858 | 3029 |
+| 100 buyers of one event | 2422 | 764 | 2233 | 8340 |
+| 400 buyers of one event | 2305 | 769 | 2243 | 8524 |
+| 100 buyers of 100 events | 8713 | 4018 | 13074 | 18663 |
+| 100 readers | 75758 | 54995 | 64231 | 47691 |
+
+- **Who reads is faster in Líf now.** An order takes the server from the same processor to a third more, and not twice.
+- **One buyer alone is still slower,** by a tenth with the disk and by 40% without it: the order is written in three trips, and in Laravel Go in two statements that its program joined by hand.
+- **Many of one event without a disk** are a quarter of Laravel Go's: they go one behind the other, and each waits for Postgres twice in its turn.
+- With the disk one round of each was far below the rest (one buyer: 101 and 74), so the middle says more than the mean.
+
 ## What it changed
 
 - The three chains of Líf left its serializable transactions for `loosely` and locks written by hand, since a crowd on one row was slow. It was not needed to be right: one of

@@ -48,6 +48,7 @@ foreign import go "github.com/Ragnagrok/lif/pg.Careful" goCareful :: Conn -> Boo
 foreign import go "github.com/Ragnagrok/lif/pg.IsCareful" goIsCareful :: Conn -> IO Bool
 foreign import go "github.com/Ragnagrok/lif/pg.Commit" goCommit :: Conn -> IO (Either String ())
 foreign import go "github.com/Ragnagrok/lif/pg.Refuse" goRefuse :: Conn -> IO (Either String ())
+foreign import go "github.com/Ragnagrok/lif/pg.Wrote" goWrote :: Conn -> IO Bool
 foreign import go "github.com/Ragnagrok/lif/pg.End" goEnd :: Conn -> IO ()
 foreign import go "github.com/Ragnagrok/lif/pg.Pause" goPause :: Conn -> IO ()
 
@@ -203,12 +204,22 @@ running loose without db (Tx t) before = do
 
 finished :: Conn -> (Conn -> IO (Step e a)) -> IO (Either (Stop e) a)
 finished conn t = t conn >>= \case
-  -- the last answer comes with the end
-  Sent doubt ask | doubt <= Checked -> goCommit conn >>= either (\why -> ask >>= pure . either Left (\_ -> Left (failure why))) (\_ -> ask)
-  step -> waited step >>= \case
-    Right a -> either (Left . failure) (\_ -> Right a) <$> goCommit conn
-    Left (Refused e) -> either (Left . failure) (\_ -> Left (Refused e)) <$> goRefuse conn
-    Left s -> pure (Left s)
+  -- The last answer comes with the end, if there is nothing to undo when it refuses: only its reader is left.
+  Sent doubt ask -> do
+    wrote <- goWrote conn
+    if doubt <= Checked || not wrote
+      then goCommit conn >>= \case
+        Right () -> ask
+        -- a refusal by what is not sure to be so is none
+        Left why | S.isPrefixOf "!" why -> pure (Left Again)
+                 | otherwise -> ask >>= pure . either Left (\_ -> Left (failure why))
+      else told (Sent doubt ask)
+  step -> told step
+  where
+    told step = waited step >>= \case
+      Right a -> either (Left . failure) (\_ -> Right a) <$> goCommit conn
+      Left (Refused e) -> either (Left . failure) (\_ -> Left (Refused e)) <$> goRefuse conn
+      Left s -> pure (Left s)
 
 failure :: String -> Stop e
 failure why

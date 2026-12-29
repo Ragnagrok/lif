@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,8 +26,9 @@ type Base struct {
 	ids     ids
 	owns    owns
 	hub     *hub
-	moments atomic.Bool  // whether the time of a transaction is asked for
+	moments sync.Map     // the first statements of the transactions that ask for their time
 	ending  atomic.Int64 // how long a commit takes, in nanoseconds, more or less
+	begins  sync.Map     // what the flows of each queue wait for first, by who does them here
 }
 
 func Open(ctx context.Context, url string) (DB, error) {
@@ -154,6 +156,19 @@ func Begin(ctx context.Context, db DB, loose bool, before Tx) (Tx, error) {
 
 // First is no transaction: the one before of a first try.
 func First() Tx { return nil }
+
+// Know keeps how the flows of a queue begin, and Beginning asks for it: nothing if nobody does them here.
+func Know(db DB, queue string, begins func(string) []string) { db.begins.Store(queue, begins) }
+
+func Beginning(t Tx, queue, input string) []string {
+	if f, ok := t.base.begins.Load(queue); ok {
+		return f.(func(string) []string)(input)
+	}
+	return nil
+}
+
+// Wrote says if there is something to undo.
+func Wrote(t Tx) bool { return t.wrote }
 
 func Tries(t Tx) int { return t.try }
 
@@ -302,17 +317,22 @@ func Await(t Tx, a *Answer) ([][]string, error) {
 	return nil, t.failed
 }
 
-// Moment is the time of the transaction. Where it is asked for once, those that come
+// Moment is the time of the transaction. Where one of a kind asked for it, those that come
 // after bring it with their first trip.
 func Moment(t Tx) *Answer {
 	if t.moment == nil {
-		t.base.moments.Store(true)
+		t.base.moments.Store(t.first, true)
 		t.moment = &Answer{sql: moment}
 		if t.failed == nil {
 			t.todo = append(t.todo, t.moment)
 		}
 	}
 	return t.moment
+}
+
+func (t *Talk) asksTime() bool {
+	_, asks := t.base.moments.Load(t.first)
+	return asks
 }
 
 const moment = "select transaction_timestamp()"
@@ -390,7 +410,7 @@ func (t *Talk) begin() {
 	} else {
 		t.say(&Answer{sql: "begin isolation level serializable"})
 	}
-	if t.moment == nil && !t.loose && t.base.moments.Load() {
+	if t.moment == nil && !t.loose && t.asksTime() {
 		t.moment = &Answer{sql: moment}
 		t.say(t.moment)
 	}

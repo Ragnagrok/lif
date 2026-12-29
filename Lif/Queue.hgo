@@ -91,6 +91,7 @@ data Handler = Handler
   , several :: Maybe Int        -- how many at the same time, in all the processes
   , pace    :: Maybe (Int, Int) -- and how many begin in so many seconds
   , does    :: Job -> IO (Either String End)
+  , begins  :: Maybe (DB -> String -> IO (Vector String)) -- of a flow, what it waits for first (see Lif.Flow's start)
   }
 
 -- One that was taken: its number, what it is given, and which try it is, which no
@@ -102,7 +103,7 @@ data Job = Job {db :: DB, number :: Int, payload :: String, try :: Int, alive ::
 data End = JobOver | JobStays | JobBack
 
 handling :: Queue a -> (Job -> IO (Either String End)) -> Handler
-handling q does = Handler {queue = q.name, most = Just 8, longest = 3600, several = Nothing, pace = Nothing, does}
+handling q does = Handler {queue = q.name, most = Just 8, longest = 3600, several = Nothing, pace = Nothing, does, begins = Nothing}
 
 -- Work on the database alone. It is done and crossed out in one transaction,
 -- so it is done once.
@@ -248,7 +249,7 @@ performing :: IO () -> DB -> Tally -> [Handler] -> Taken -> IO ()
 performing alive db tally handlers j = do
   let h = case filter (\h' -> h'.queue == j.queue) handlers of
         h' : _ -> h'
-        [] -> Handler {queue = j.queue, most = Just 1, longest = 1, several = Nothing, pace = Nothing, does = \_ -> pure (Left "nobody does it")}
+        [] -> Handler {queue = j.queue, most = Just 1, longest = 1, several = Nothing, pace = Nothing, does = \_ -> pure (Left "nobody does it"), begins = Nothing}
       ended = maybe False (j.try >=) h.most
   when (j.turn > 0) (threadDelay (j.turn * 1000))
   began <- getCurrentTime
@@ -385,6 +386,7 @@ living db = Exception.bracket (goBorn db) (\life -> goDie life >> () <$ timeout 
 -- be several in a program, as for what is slow not to wait for the rest.
 work :: DB -> Int -> [Handler] -> IO ()
 work db many handlers = living db $ \life -> do
+  knowing db handlers
   free <- newMVar (0 :: Int)
   taken <- newMVar []
   inHand <- newMVar Set.empty
@@ -436,6 +438,12 @@ work db many handlers = living db $ \life -> do
   race_ (mapConcurrently_ (\_ -> forever one) [1 .. many]) (counting 0)
     `Exception.finally` timeout 2000000 (Exception.try (writeDown db tally))
 
+-- Who starts a flow in this program can ask what it does first.
+knowing :: DB -> [Handler] -> IO ()
+knowing db handlers = forM_ [(h.queue, f) | h <- handlers, Just f <- [h.begins]] (\(q, f) -> goKnow db q (f db))
+
+foreign import go "github.com/Ragnagrok/lif/pg.Know" goKnow :: DB -> String -> (String -> IO (Vector String)) -> IO ()
+
 -- Who does jobs says that it is there.
 present :: DB -> Int -> Int -> [Handler] -> IO ()
 present db me many handlers = do
@@ -459,6 +467,7 @@ drain db handlers = drainDying (pure ()) db handlers
 -- The same, where who does them may die at each step.
 drainDying :: IO () -> DB -> [Handler] -> IO ()
 drainDying alive db handlers = living db $ \life -> do
+  knowing db handlers
   me <- goAlive life >>= either error pure
   tally <- newIORef nothing
   let go whole = look db me whole handlers 1 >>= \case

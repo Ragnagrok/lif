@@ -201,13 +201,13 @@ waits for its disk:
 
 | in a second | Líf | Laravel Go |
 | --- | --- | --- |
-| orders, 100 buyers of 100 events | 7,900 | 4,100 |
-| orders, 400 buyers of one event | 2,400 | 800 |
-| orders, one buyer | 520 | 590 |
-| orders read, 100 at once | 44,000 | 57,000 |
+| orders, 100 buyers of 100 events | 8,700 | 4,000 |
+| orders, 400 buyers of one event | 2,300 | 770 |
+| orders, one buyer | 510 | 560 |
+| orders read, 100 at once | 76,000 | 55,000 |
 
-Líf does together the purchases that wait for the same row, with one write to the disk. It takes more processor for each,
-though, up to twice: with a Postgres that does not wait for the disk, Laravel Go sells two to four times as much.
+Líf does together the purchases that wait for the same row, with one write to the disk. With a Postgres that does not
+wait for the disk that is worth nothing, and Laravel Go sells from 1.4 to 3.8 times as much.
 [How it was measured](https://github.com/Ragnagrok/lif/blob/main/bench/agents/README.md).
 
 ## What there is

@@ -78,6 +78,7 @@ the end. Nobody has to write a program for that (`Lif/Talk.hgo`, `pg/`):
 - **What does not depend on each other goes at once:** `(,) <$> select a <*> select b`, and `traverse` over a list, are one trip.
 - **`begin` goes with the first statement, and `commit` with the last,** if what they give is known to be right. The time, once a program has asked for it, comes with `begin`, and so do the
   ids that the same kind of transaction used the last time, so an `insertGet` of an id is not waited for either.
+- **One that wrote nothing ends with its last answer,** also if its reader may refuse, as `selectOr` does: there is nothing to undo. So to read an order is one trip and not two, and a server gives 70% more of them.
 - **What refuses in Postgres is not waited for.** `updateOr e` divides by zero if it changed nothing, so nothing after it is done, and the end is an error that is told as `e`.
 - **`once` does it, and then writes its key.** If the key was there Postgres undoes it all, and the next try begins by looking. Most requests are not asked twice.
 - **The bookkeeping of flows and jobs does not wait for the disk:** if Postgres dies at once, what was lost is done again. What a `step` did, and what `outside` gave, do wait.
@@ -172,6 +173,9 @@ which others leave to discipline (no clock, no network, nothing random): here it
 - **`step` is done once** since its result is saved in its transaction. Two that go on with the same flow, one of them thought dead, cannot both save a step: each looks if the job is still its own.
 - **Its time is that of its results,** and not of when somebody came to do it: `within 600` counts from when the step before was saved, or from its start. A server that was away for ten minutes does not give ten more.
 - **What was told wins over the time that ended,** if nobody had looked yet: who told it was answered that it was.
+- **One that begins by waiting is written so by who starts it.** Most do, as an order that waits for its payment. To take its job, read it, write that it waits and let it go was half of what an order cost to the box
+  office. With no IO in it, a flow can be looked at up to where it waits without doing any of it, so `start` writes its first `within` and what it awaits, in its own statement. It is `work` that knows the function of a flow,
+  so where nobody does them in the program that starts it, it is a job as before. `beginsWaiting` compares both, in nine ways to begin.
 - **Líf's own transactions in it are not serializable:** they lock the job. As serializable they met those of the program for nothing: a hundred buyers at once got 89 orders in a second, and now 534.
 
 | | |

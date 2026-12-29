@@ -1,6 +1,6 @@
 -- Flows, with who does them killed in every place: hago test -i . tries/FlowTest.hgo
 module FlowTest
-  ( isPaid, expires, isPaidLate, comesBack, tellsApart, startsOnce, toldBefore, noticesAnotherProgram, givesUpInTime, passesInTurn, neverTwiceAtOnce, staysLate, wakesToGiveUp, jobsAreDone, countsFromItsStart, passesToTheOther, takesNoneOfTheOther, takesOneMore
+  ( isPaid, expires, isPaidLate, comesBack, tellsApart, startsOnce, beginsWaiting, toldBefore, noticesAnotherProgram, givesUpInTime, passesInTurn, neverTwiceAtOnce, staysLate, wakesToGiveUp, jobsAreDone, countsFromItsStart, passesToTheOther, takesNoneOfTheOther, takesOneMore
   ) where
 
 import Control.Concurrent
@@ -143,6 +143,39 @@ startsOnce = onDatabase migrations $ \db -> do
   drain db handlers
   w <- written db
   pure ((first, again, w) === (1 :: Int, False, ["it"]))
+
+-- One that begins by waiting is written so by who starts it, and what is written is what the work would have.
+beginsWaiting :: Property
+beginsWaiting = onDatabase migrations $ \db -> do
+  let go = signal "go" :: Signal ()
+      other = signal "other" :: Signal ()
+      ways =
+        [ ("awaits", \_ -> await go)
+        , ("in time", \_ -> void (within 600 (await go)))
+        , ("pauses", \_ -> pause 30 >> step "end" (wrote "end"))
+        , ("inside", \_ -> void (within 100 (within 40 (await go))))
+        , ("outside", \_ -> void (within 40 (within 100 (await go) >> await other)))
+        , ("after", \_ -> within 5 (pure ()) >> void (within 50 (await other)))
+        , ("steps", \_ -> void (within 70 (step "first" (wrote "first") >> await go)))
+        , ("asks", \_ -> outside "ask" (\_ -> pure (Right ())) >> await go)
+        , ("breaks", \n -> if n > 0 then error "it breaks" else await go)
+        ] :: [(String, Int -> Flow ())]
+      kinds = [(flows name, body) | (name, body) <- ways]
+      handlers = [flowing f body | (f, body) <- kinds]
+      -- all but which it is, and at which hour
+      as n = always db (sql [T ("select f.name, j.step, j.worker::text, j.failed_at::text, j.why, case when j.run_at < 'infinity' then round(extract(epoch from j.run_at - f.started_at))::text end, (select string_agg(concat_ws(' ', s.n, s.name, s.result, extract(epoch from s.until - f.started_at)::int, s.late), ', ' order by s.n) from lif_flow_steps s where s.flow = f.id) from lif_flows f join lif_jobs j on j.id = f.job where f.input = '" ++ show (n :: Int) ++ "' and f.name <> 'breaks' order by f.name")])
+      begin n = always db (forM_ kinds (\(f, _) -> start f n))
+  -- nobody does them here yet
+  begin 1
+  none <- as 1
+  drain db handlers
+  worked <- as 1
+  begin 2
+  begun <- as 2
+  drain db handlers
+  after <- as 2
+  let waits = filter (\r -> take 1 r `notElem` [["=steps"], ["=asks"]])
+  pure (conjoin [all (\r -> r !! 1 == Just "") none === True, waits begun === waits worked, after === worked, length (waits begun) === 6])
 
 -- What is told before it is awaited is kept, in its order.
 toldBefore :: Property
