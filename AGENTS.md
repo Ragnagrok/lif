@@ -124,11 +124,13 @@ requests db =
 
 - **Where:** `inPath`, `inQuery`, `inHeader`, `inBody`. **What:** `text most`, `anyText most` (also an empty one), `int least most`, `bool`, `money`, `day`, `instant`, `email`,
   `oneOf [("open", Open)]`, `listOf most value`, `group (Line <$> inBody ...)` for an object inside, `json most`; and of one's own, `fmap ItemsId (int 1 maxBound)`, and
-  `where' (Because "It has a space.") ok (text 20)`. `like "SKU-1" (text 20)` changes the example.
+  `where' (Because (say "It has a space.")) ok (text 20)`, with `say` of `Lif.Words`. `like "SKU-1" (text 20)` changes the example.
+- **To change something:** `ifChanged (inBody "cap" money "The most")` is Nothing if it was not sent, and `Just Nothing` if it is `null`, which takes away what there was; `ifGiven` takes both for Nothing.
 - **What is wrong** is answered with 422 and all of it at once, by field; with 404 if it is the address; and a handler that fails, with 500, its reason only to the log. It is `{"status", "code", "title", "errors"}`, as RFC 9457 has it;
   `written = Just (\request problem -> ...)` in the `Api` gives it another shape or, since each `Wrong` is a value, another language.
 - **`mistakes (requests db) === []`** is a test to have: it finds an `{id}` that nobody takes, a request that is there twice and an example that would be refused.
-- `status = 204` answers nothing. A page, a file or a stream is a `route` of Hago's, beside these.
+- **More to say:** `(problem 429 "wait" "Too many.") {more = ["seconds" .= n]}` adds a member to what is answered, and `adding = \who response -> ...` in the `Api`, a header to all that is answered to who is known.
+- `status = 204` answers nothing. `givingFile pattern title takes (File {name = "all.csv", kind = "text/csv", content}) act` gives a file. A page or a stream is a `route` of Hago's, beside these.
 
 ## Once
 

@@ -2,8 +2,10 @@
 module EndpointTest
   ( readsWhatItTakes, saysAllThatIsWrong, whatIsNotGivenIsNothing, anAddressThatCannotBeIsNotFound, onlyWhoMayAsks, refusesInItsWords
   , aFailureSaysNothingOfItself, speaksAnotherLanguage, aNumberIsNoText, answersNothing, describesWhatItTakes, everyExampleIsTaken, thePageEscapes, findsMistakes
+  , nullIsNotToLeaveOut, addsToWhatIsAnswered, saysWhatElseHelps, givesAFile
   ) where
 
+import qualified Data.ByteString as B
 import Data.Json hiding (field)
 import qualified Data.String as S
 import Lif.Endpoint
@@ -110,3 +112,27 @@ findsMistakes = mistakes [e, e] === ["GET /a/{b}: b is in the path, and is not t
   where
     e :: Endpoint () No
     e = endpoint "GET /a/{b}" "" ((,) <$> inPath "c" (int 1 2) "" <*> inBody "d" (like (5 :: Int) (int 1 2)) "") () (\_ _ -> pure (Right ()))
+
+nullIsNotToLeaveOut :: Property
+nullIsNotToLeaveOut = conjoin [sent body `is` (200, encode said') | (body, said') <- [("{}", "Nothing"), ("{\"cap\":null}", "Just Nothing"), ("{\"cap\":3}", "Just (Just 3)")]]
+    .&&. statusOf (sent "{\"cap\":\"x\"}") 422
+  where
+    sent body = answer (serving shop [endpoint "PATCH /cap" "Change it" (ifChanged (inBody "cap" (int 1 9) "The most")) "" (\_ c -> pure (Right (show c)))]) (withHeader "Authorization" "Bearer ana" (withBody "application/json" body (Network.HTTP.request "PATCH" "/api/cap")))
+
+-- To those that are known, whatever is answered.
+addsToWhatIsAnswered :: Property
+addsToWhatIsAnswered = ioProperty $ do
+  let ask path key = header "X-Who" <$> answer (serving (shop {adding = withHeader "X-Who"}) requests) (withHeader "Authorization" key (Network.HTTP.request "GET" path))
+  found <- mapM (uncurry ask) [("/api/orders", "Bearer ana"), ("/api/orders?state=x", "Bearer ana"), ("/api/orders", "Bearer bo")]
+  pure (found === [Just "ana", Just "ana", Nothing])
+
+saysWhatElseHelps :: Property
+saysWhatElseHelps = pure (answered ((problem 429 "many" "Wait.") {more = ["seconds" .= (9 :: Int)]})) `is` (429, "{\"status\":429,\"code\":\"many\",\"title\":\"Wait.\",\"seconds\":9}")
+
+givesAFile :: Property
+givesAFile = ioProperty $ do
+  let sheet = givingFile "GET /sheet" "All of it" (pure ()) (File {name = "all.csv", kind = "text/csv", content = B.empty}) (\_ () -> pure (Right (File {name = "a\"\r\n.csv", kind = "text/csv", content = B.pack [97, 44, 98]})))
+      ask path = answer (serving shop [sheet] ++ reference shop [sheet]) (withHeader "Authorization" "Bearer ana" (Network.HTTP.request "GET" path))
+  a <- ask "/api/sheet"
+  d <- ask "/api/openapi.json"
+  pure (conjoin [(a.status, a.body, header "Content-Type" a, header "Content-Disposition" a) === (200, "a,b", Just "text/csv", Just "attachment; filename=\"a.csv\""), counterexample d.body (S.isInfixOf "\"content\":{\"text/csv\"" d.body)])

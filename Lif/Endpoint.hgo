@@ -10,13 +10,14 @@
 -- From that it is read, with all that is wrong said at once; answered; and described, in OpenAPI. So a field cannot be
 -- in the reference and not in the program, nor what is answered be of another shape than what the reference shows.
 module Lif.Endpoint
-  ( Endpoint (..), endpoint, serving, reference, Api (..), apiOf, Problem (..), problem, answered, Wrong (..), said
-  , Takes, inPath, inQuery, inHeader, inBody, ifGiven
+  ( Endpoint (..), endpoint, givingFile, File (..), Answer (..), serving, reference, Api (..), apiOf, Problem (..), problem, answered, Wrong (..), said
+  , Takes, Input (..), Place (..), inPath, inQuery, inHeader, inBody, ifGiven, ifChanged
   , Value (..), text, anyText, int, bool, money, day, instant, email, oneOf, listOf, group, json, where', like
   , openApi, mistakes
   ) where
 
 import Control.Exception (try)
+import Data.ByteString (ByteString)
 import Data.Json hiding (field)
 import Data.List (nub)
 import Data.Maybe (isJust, isNothing)
@@ -27,6 +28,7 @@ import Lif.Html (secured)
 import Lif.Money (Money, amount, parseAmount, units)
 import Lif.Reference
 import Lif.Safe (letterDigits, token)
+import Lif.Words (Say, inWords, wordsFrom)
 import Network.HTTP.Server hiding (json, text)
 import qualified Network.HTTP.Server as Http
 import System.Log (logError)
@@ -49,7 +51,7 @@ data Wrong
   | NotOneOf [String]
   | NotList | AreTooMany Int
   | NotObject | NotJson String
-  | Because String -- in the words of the application
+  | Because Say -- in the words of the application, for it to say them in the language of who asks
   | Inside String Wrong -- in a field of an object, or a place of a list
   deriving (Eq, Show)
 
@@ -71,7 +73,7 @@ said = \case
   AreTooMany most -> "It has over " ++ show most ++ "."
   NotObject -> "It is not an object."
   NotJson why -> "It is not JSON: " ++ why ++ "."
-  Because why -> why
+  Because why -> inWords (wordsFrom "en" "") why
   Inside where'' why -> where'' ++ ": " ++ said why
 
 -- A text that says something, of so many characters at most.
@@ -221,6 +223,17 @@ ifGiven t = Takes
   { inputs = [i {must = False} | i <- t.inputs]
   , taken = \s -> if all (\i -> sentAs i.place i.name s == JNull) t.inputs then Right Nothing else Just <$> t.taken s }
 
+-- For what changes something and can have nothing: Nothing if it was not sent, which leaves it as it is, and Just Nothing if it is null,
+-- which takes away what there was. Only of the body, since an address has no null.
+ifChanged :: Takes a -> Takes (Maybe (Maybe a))
+ifChanged t = Takes
+  { inputs = [i {must = False, schema = map orNull i.schema} | i <- t.inputs]
+  , taken = \s -> if all (\i -> isNothing (lookup i.name s.body)) t.inputs then Right Nothing else Just <$> (ifGiven t).taken s }
+  where
+    orNull = \case
+      ("type", JString kind) -> "type" .= [kind, "null"]
+      x -> x
+
 sentAs :: Place -> String -> Sent -> Json
 sentAs place name s = case place of
   InBody -> fromMaybe JNull (lookup name s.body)
@@ -240,17 +253,29 @@ data Endpoint who e = Endpoint
   { pattern, title, about, tag :: String
   , status :: Int
   , inputs :: [Input]
-  , sample :: Json
-  , act :: who -> Request -> IO (Either (Either [(Place, String, Wrong)] e) Json)
+  , sample :: Answer
+  , act :: who -> Request -> IO (Either (Either [(Place, String, Wrong)] e) Answer)
   }
+
+data Answer = Data Json | Download File
+
+-- kind is as of a header, text/csv.
+data File = File {name, kind :: String, content :: ByteString}
 
 -- What takes it, as for a route; what it is; what it takes; one of what it gives; and what it does.
 endpoint :: ToJson b => String -> String -> Takes a -> b -> (who -> a -> IO (Either e b)) -> Endpoint who e
-endpoint pattern title takes sample go = Endpoint
-  { pattern, title, about = "", tag = "", status = 200, inputs = takes.inputs, sample = toJson sample
+endpoint pattern title takes sample = asked pattern title takes (Data (toJson sample)) (Data . toJson)
+
+-- One that gives a file, to be downloaded, of which there is one as an example too: its kind is what the reference says of it.
+givingFile :: String -> String -> Takes a -> File -> (who -> a -> IO (Either e File)) -> Endpoint who e
+givingFile pattern title takes sample = asked pattern title takes (Download sample) Download
+
+asked :: String -> String -> Takes a -> Answer -> (b -> Answer) -> (who -> a -> IO (Either e b)) -> Endpoint who e
+asked pattern title takes sample given go = Endpoint
+  { pattern, title, about = "", tag = "", status = 200, inputs = takes.inputs, sample
   , act = \who r -> case bodyOf takes.inputs r >>= \body -> takes.taken (Sent {body, request = Just r}) of
       Left wrong -> pure (Left (Left wrong))
-      Right a -> either (Left . Right) (Right . toJson) <$> go who a }
+      Right a -> either (Left . Right) (Right . given) <$> go who a }
 
 bodyOf :: [Input] -> Request -> Either [(Place, String, Wrong)] [(String, Json)]
 bodyOf is r
@@ -260,32 +285,34 @@ bodyOf is r
     Right _ -> Left [(InBody, "body", NotObject)]
     Left why -> Left [(InBody, "body", NotJson why)]
 
--- Why something was not done, for a program (code, which does not change) and for a person.
-data Problem = Problem {status :: Int, code, message :: String, fields :: [(String, Wrong)]}
+-- Why something was not done, for a program (code, which does not change) and for a person. more is what else helps to solve it, as how
+-- many seconds to wait.
+data Problem = Problem {status :: Int, code, message :: String, fields :: [(String, Wrong)], more :: [(String, Json)]}
   deriving (Eq, Show)
 
 problem :: Int -> String -> String -> Problem
-problem status code message = Problem {status, code, message, fields = []}
+problem status code message = Problem {status, code, message, fields = [], more = []}
 
 -- As RFC 9457 has it.
 answered :: Problem -> Response
 answered p = withHeader "Content-Type" "application/problem+json" (withStatus p.status (Http.json (object
-  (["status" .= p.status, "code" .= p.code, "title" .= p.message] ++ ["errors" .= object [name .= said why | (name, why) <- p.fields] | not (null p.fields)]))))
+  (["status" .= p.status, "code" .= p.code, "title" .= p.message] ++ ["errors" .= object [name .= said why | (name, why) <- p.fields] | not (null p.fields)] ++ p.more))))
 
 -- at is where the requests are, as "/api/v1", and about is what is said of all of them, in paragraphs. If bearer, who asks shows a key, as
--- Authorization: Bearer. written is how a problem is answered, for an application with a shape or a language of its own, which it says in about.
+-- Authorization: Bearer. adding is what each answer to them has besides, as a header with what is left of their limit. written is how a problem is answered, for an application with a shape or a language of its own, which it says in about.
 data Api who e = Api
   { title, version, about, at :: String
   , bearer :: Bool
   , asks :: Request -> IO (Either Problem who)
   , refused :: Request -> e -> Problem
+  , adding :: who -> Response -> Response
   , written :: Maybe (Request -> Problem -> Response)
   }
 
 -- Its title, who asks, or why they may not, and how what is refused is said. The rest is changed as in an endpoint:
 -- (apiOf ...) {at = "/api/v1", bearer = True}.
 apiOf :: String -> (Request -> IO (Either Problem who)) -> (e -> Problem) -> Api who e
-apiOf title asks refused = Api {title, version = "1", about = "", at = "", bearer = False, asks, refused = \_ -> refused, written = Nothing}
+apiOf title asks refused = Api {title, version = "1", about = "", at = "", bearer = False, asks, refused = \_ -> refused, adding = \_ a -> a, written = Nothing}
 
 serving :: Api who e -> [Endpoint who e] -> [Route]
 serving api es = [route (below api.at e.pattern) (answering api e) | e <- es]
@@ -300,12 +327,16 @@ answering api e r = try go >>= \case
     writes = maybe answered ($ r) api.written
     go = api.asks r >>= \case
       Left p -> pure (writes p)
-      Right who -> e.act who r >>= pure . \case
+      Right who -> e.act who r >>= pure . api.adding who . \case
         -- an address that cannot be is of nothing
         Left (Left wrong) | any (\(place, _, _) -> place == InPath) wrong -> writes (problem 404 "not_found" "There is nothing at this address.")
                           | otherwise -> writes ((problem 422 "invalid" "Some of what was sent is not right.") {fields = [(name, why) | (_, name, why) <- wrong]})
         Left (Right why) -> writes (api.refused r why)
-        Right a -> if e.status == 204 then noContent else withStatus e.status (Http.json a)
+        Right a | e.status == 204 -> noContent
+                | otherwise -> withStatus e.status (case a of { Data j -> Http.json j; Download f -> sentFile f })
+
+sentFile :: File -> Response
+sentFile f = withHeader "Content-Disposition" ("attachment; filename=\"" ++ S.filter (\c -> c >= ' ' && not (S.elem c "\"\\")) f.name ++ "\"") (bytes f.kind f.content)
 
 below :: String -> String -> String
 below at pattern = let (method, path') = S.breakOn " " pattern in method ++ " " ++ at ++ S.drop 1 path'
@@ -333,7 +364,7 @@ whole :: Api who e -> [Endpoint who e] -> Described
 whole api es = Described {title = api.title, version = api.version, about = api.about, at = api.at, bearer = api.bearer, standard = isNothing api.written, asked = map one es}
   where
     one e = let (method, path') = S.breakOn " " e.pattern in
-      Asked {method, path = S.replace "{$}" "" (S.replace "..." "" (api.at ++ S.drop 1 path')), title = e.title, about = e.about, tag = e.tag, status = e.status, inputs = e.inputs, sample = e.sample}
+      Asked {method, path = S.replace "{$}" "" (S.replace "..." "" (api.at ++ S.drop 1 path')), title = e.title, about = e.about, tag = e.tag, status = e.status, inputs = e.inputs, sample = case e.sample of { Data j -> Right j; Download f -> Left f.kind }}
 
 -- What the types do not see, for a test, which wants none: what a path has and nobody takes, or the other way; two that are asked in the same way;
 -- a body in a GET; and an example that would be refused.

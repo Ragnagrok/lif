@@ -16,7 +16,8 @@ data Place = InPath | InQuery | InHeader | InBody
 -- good is whether its example is taken.
 data Input = Input {place :: Place, name, about :: String, must :: Bool, kind :: String, schema :: [(String, Json)], example :: Json, inside :: [Input], good :: Bool}
 
-data Asked = Asked {method, path, title, about, tag :: String, status :: Int, inputs :: [Input], sample :: Json}
+-- sample is an example of what it gives, or the kind of the file that it is.
+data Asked = Asked {method, path, title, about, tag :: String, status :: Int, inputs :: [Input], sample :: Either String Json}
 
 -- standard is whether what is wrong is answered as RFC 9457 has it.
 data Described = Described {title, version, about, at :: String, bearer, standard :: Bool, asked :: [Asked]}
@@ -40,9 +41,11 @@ operation standard a = object (
   ["parameters" .= [object (["name" .= i.name, "in" .= place, "required" .= i.must, "schema" .= object i.schema, "example" .= i.example] ++ described i.about) | i <- a.inputs, Just place <- [placeName i.place]]] ++
   ["requestBody" .= object ["required" .= any (.must) body, "content" .= object ["application/json" .= object ["schema" .= object (fieldsSchema body), "example" .= object [i.name .= i.example | i <- body]]]] | not (null body)] ++
   [ "responses" .= object
-      [ show a.status .= object (("description" .= ("It was done." :: String)) : ["content" .= object ["application/json" .= object ["schema" .= schemaOf a.sample, "example" .= a.sample]] | a.status /= 204])
+      [ show a.status .= object (("description" .= ("It was done." :: String)) : ["content" .= object [either file example a.sample] | a.status /= 204])
       , "default" .= object (("description" .= ("It was not, and why." :: String)) : ["content" .= object ["application/problem+json" .= object ["schema" .= object ["$ref" .= ("#/components/schemas/Problem" :: String)]]] | standard]) ] ])
   where
+    example j = "application/json" .= object ["schema" .= schemaOf j, "example" .= j]
+    file kind = kind .= object []
     body = [i | i <- a.inputs, i.place == InBody]
     placeName :: Place -> Maybe String
     placeName = \case { InPath -> Just "path"; InQuery -> Just "query"; InHeader -> Just "header"; InBody -> Nothing }
@@ -97,8 +100,12 @@ request base bearer a = el "article" [("id", anchor a)]
       [ el "h3" [] [el "a" [("href", "#" ++ anchor a)] [text a.title]]
       , el "p" [("class", "path")] [el "b" [("class", S.toLower a.method)] [text a.method], text " ", many (pathPieces a.path)] ]
       ++ paragraphs a.about ++ concat [table caption is | (place, caption) <- places, is <- [[i | i <- a.inputs, i.place == place]], not (null is)])
-  , el "div" [("class", "shows")] [block "Request" (curl base bearer a), if a.status == 204 then el "p" [] [text "It answers 204, with nothing more."] else block ("Answer " ++ show a.status) (encodePretty a.sample)] ]
+  , el "div" [("class", "shows")] [block "Request" (curl base bearer a), answer] ]
   where
+    answer = case a.sample of
+      _ | a.status == 204 -> el "p" [] [text "It answers 204, with nothing more."]
+      Left kind -> el "p" [] [text ("It answers " ++ show a.status ++ ", with the file, "), code kind, text "."]
+      Right j -> block ("Answer " ++ show a.status) (encodePretty j)
     places = [(InPath, "In the address"), (InQuery, "After ? in the address"), (InHeader, "In a header"), (InBody, "In the body, as JSON")]
 
 -- What is to be changed for something else is told apart.
