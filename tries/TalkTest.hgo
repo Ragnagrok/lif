@@ -1,0 +1,26 @@
+-- What a transaction does when Postgres has no room for it.
+module TalkTest (goesAgainWhenThereIsNoRoom, endsIfThereNeverIs) where
+
+import Control.Exception (try)
+import Lif.Migration
+import Lif.Sql
+import Lif.Test
+import Test.QuickCheck
+
+-- A sequence is not undone with the transaction that took from it, so it counts the tries.
+migrations :: [Migration]
+migrations =
+  [ migration "room" $ do
+      statement "create sequence tries"
+      statement "create function room(needs bigint) returns bigint language plpgsql as $$ begin if nextval('tries') < needs then raise exception 'out of shared memory' using errcode = '53200'; end if; return currval('tries'); end $$" ]
+
+goesAgainWhenThereIsNoRoom :: Property
+goesAgainWhenThereIsNoRoom = onDatabase migrations $ \db -> do
+  got <- always db (sql [T "select room(9)"])
+  pure (got === [["=9"]])
+
+endsIfThereNeverIs :: Property
+endsIfThereNeverIs = onDatabase migrations $ \db -> do
+  got <- try (always db (sql [T "select room(1000)"]))
+  tries <- always db (sql [T "select last_value from tries"])
+  pure ((either (const "failed") (const "went") got, tries) === ("failed", [["=60"]]))

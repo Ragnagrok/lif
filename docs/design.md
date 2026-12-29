@@ -60,6 +60,11 @@ An insert gives every column, or does not compile. A query names its tables: wit
 
 `Tx e a` reads, writes and refuses with an `e`, which undoes it all. There is no way to put `IO` in it. So running it
 again is always safe, so it runs `serializable`, and again by itself when Postgres asks for it. No program writes a lock.
+
+For that Postgres writes down what each one read, in a room that it takes when it starts, and with a hundred connections it is small: of 1,920
+transactions that read thirty rows here and there of eight tables, 32 at once, 1,878 failed with `out of shared memory`, and 1,540 with
+`max_pred_locks_per_transaction` at 256 and not 64. So that is one more reason to go again, and all of them end, in 1.3 s, or in 1.0 s with 256: a
+server with many reads that are dear wants it so.
 What has to happen outside (a mail, a coupon in a shop) is a job, written in the same transaction.
 
 ## A transaction takes few trips

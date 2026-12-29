@@ -569,6 +569,13 @@ func (t *Talk) told(err error, at *Answer) error {
 			t.met(pe, at)
 		}
 		return errors.New("!" + pe.Message)
+	case "53200":
+		// There is no room to write down what each one read, with many at once that read much.
+		// When they go alone there is; if there is not even so, it is an error.
+		if t.try < 10*turnFrom {
+			t.dead = true
+			return errors.New("!" + pe.Message)
+		}
 	case "23505", "23P01":
 		// It may be of one that ended after this began, whose row this one could not see when
 		// it looked. The next try sees it; and if there it is as well, it is an error.
