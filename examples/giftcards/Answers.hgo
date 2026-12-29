@@ -25,6 +25,7 @@ import Lif.Sql hiding (to)
 import Lif.Words
 import Network.HTTP.Call (Answer (..), Call, callPath)
 import Network.HTTP.Server (Request, Route, queryParam, route, text, withStatus)
+import Notices
 import Numbers
 import Payouts
 import Publications
@@ -75,6 +76,11 @@ portalOf db set numbersOf = Portal
   , addBank = seated EditBank (\s b -> seal set.secret (sealing b.details) >>= \sealed -> transaction db (addBank set s sealed b))
   , withdrawBank = writing EditBank withdrawBank
   , history = reading SeeHistory events
+  -- each reads their own
+  , notices = reading SeeNotices noticesOf
+  , unread = reading SeeNotices unread
+  , readNotices = writing SeeNotices readNotices
+  , wantMails = writing SeeNotices wantMails
   , products = reading SeeCatalog (\s () -> productsOf s Nothing)
   , catalog = reading SeeCatalog catalogOf
   , product = reading SeeCatalog $ \s n -> productPage s n >>= traverse (\x -> do
@@ -161,12 +167,16 @@ portalOf db set numbersOf = Portal
           sendCode set w.user (Reader {address = if email == "" then w.email else email, lang = w.lang}) code
 
 -- What a page that shows it goes on being told while it is open: the answer to the same call, each time that
--- something of the merchant moves. Who asks is looked for each time, so who does not work there any more is told no more.
+-- something of the merchant moves, or that they are told something. Who asks is looked for each time, so who does not work there any more is told no more.
 livesOf :: DB -> (Request -> Tx Int (Maybe Who)) -> [Route]
-livesOf db whoAsks = [live portal.home Domain.Export home, live portal.today Redeem today, live portal.sales SeeNumbers salesOf]
+livesOf db whoAsks =
+  [ live portal.home Domain.Export moves home, live portal.today Redeem moves today, live portal.sales SeeNumbers moves salesOf
+  , live portal.notices SeeNotices told noticesOf, live portal.unread SeeNotices told unread ]
   where
-    live :: (FromJson a, ToJson b) => Call a b -> May -> (Seat -> a -> Tx Int b) -> Route
-    live call may go = route ("GET /live" ++ callPath call) $ \r -> case decode (fromMaybe "" (queryParam "with" r)) of
+    moves s = about moved s.merchant
+    told s = about noticed s.user
+    live :: (FromJson a, ToJson b) => Call a b -> May -> (Seat -> About) -> (Seat -> a -> Tx Int b) -> Route
+    live call may what go = route ("GET /live" ++ callPath call) $ \r -> case decode (fromMaybe "" (queryParam "with" r)) of
       Left _ -> pure (withStatus 400 (text "What was sent cannot be read"))
       Right a -> do
         let seat = whoAsks r >>= \case
@@ -174,7 +184,7 @@ livesOf db whoAsks = [live portal.home Domain.Export home, live portal.today Red
               Just w -> maybe (refuse 403) pure (find (\s -> can s.role may) w.seat)
         transaction db seat >>= pure . \case
           Left n -> withStatus n (text "")
-          Right s -> following db [about moved s.merchant] (seat >>= \now -> go now a)
+          Right s -> following db [what s] (seat >>= \now -> go now a)
 
 -- What is proposed does not rule yet, so its percentages are not told.
 agreedOnly :: Agreement -> Agreement

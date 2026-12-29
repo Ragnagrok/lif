@@ -127,6 +127,13 @@ data Company = Company {country, name, taxName, taxId, address :: String}
 data Event = Event {who :: String, what :: Say, at :: String}
   deriving (Eq, Show, ToJson, FromJson)
 
+-- What somebody was told, and whether they want it by mail too.
+data Notice = Notice {id :: Int, subject, body :: Say, at :: String, unread :: Bool}
+  deriving (Eq, Show, ToJson, FromJson)
+
+data Inbox = Inbox {rows :: [Notice], count, unread :: Int, mails :: Bool}
+  deriving (Eq, Show, ToJson, FromJson)
+
 -- Products and lots --------------------------------------------------
 
 data Product = Product
@@ -425,6 +432,10 @@ data Portal f = Portal
   , addBank :: f NewBank Done
   , withdrawBank :: f Int Done
   , history :: f Int (Listed Event)
+  , notices :: f Int Inbox
+  , unread :: f () Int
+  , readNotices :: f (Maybe Int) Done -- one, or all
+  , wantMails :: f Bool Done
   , products :: f () [Product]
   , catalog :: f AskedProducts Catalog
   , product :: f Int (Maybe ProductPage)

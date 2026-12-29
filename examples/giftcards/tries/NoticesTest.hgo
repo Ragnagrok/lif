@@ -1,0 +1,80 @@
+module NoticesTest (eachReadsTheirs, goesByMailIfTheyWant, goesWithWhatCausedIt, isSeenAsItHappens) where
+
+import Access
+import Api
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (withAsync)
+import Control.Monad
+import Data.IORef
+import Domain
+import Lif.Live
+import Lif.Sql
+import Lif.Test
+import Lif.Words
+import Merchant
+import Migrations
+import Notices
+import Schema
+import Test.QuickCheck
+import Words
+
+onItsWay :: Seat -> Tx e ()
+onItsWay s = tell set s.merchant [Admin, Accounting] (saying "Te pagamos {net}" [("net", As "$ 100")]) (say "Si te llegó, confirmalo.")
+
+-- By their role, each in their language, and what one reads the others have not.
+eachReadsTheirs :: Property
+eachReadsTheirs = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  (diego, _) <- mate db s Accounting []
+  (carla, _) <- mate db s Counter []
+  before <- always db (unread s ())
+  does db (replicateM_ 2 (onItsWay s))
+  all' <- always db (mapM (`noticesOf` 0) [s, diego, carla])
+  let first = take 1 [n.id | n <- concat (take 1 (map (.rows) all'))]
+  -- one of another person is not theirs to read
+  does db (forM_ first (readNotices diego . Just))
+  one <- always db (mapM (`unread` ()) [s, diego])
+  does db (forM_ first (readNotices s . Just))
+  does db (readNotices diego Nothing)
+  then' <- always db (mapM (`unread` ()) [s, diego])
+  pure (([map (\n -> (inLang En n.subject, n.unread)) (take 2 l.rows) | l <- all'], one, then')
+    === ([[("We paid you $ 100", True), ("We paid you $ 100", True)], [("We paid you $ 100", True), ("We paid you $ 100", True)], []], [before + 2, 2], [before + 1, 0]))
+
+-- And always when they cannot come in to read it.
+goesByMailIfTheyWant :: Property
+goesByMailIfTheyWant = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  let paid = length <$> lettersOf db "Te pagamos"
+  does db (onItsWay s)
+  one <- paid
+  does db (wantMails s False)
+  does db (onItsWay s)
+  same <- paid
+  here <- always db (noticesOf s 0)
+  () <- does db (() <$ update merchants (\m -> [m.status .= tag Closed]) (\m -> m.id .== val s.merchant) :: Tx Wrong ())
+  does db (onItsWay s)
+  two <- paid
+  pure ((one, same, two, here.mails, length [() | n <- here.rows, inLang Es n.subject == "Te pagamos $ 100"]) === (1, 1, 2, False, 2))
+
+goesWithWhatCausedIt :: Property
+goesWithWhatCausedIt = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  before <- always db (unread s ())
+  no <- transaction db (onItsWay s >> refuse "no" :: Tx String ())
+  after <- always db (unread s ())
+  mails <- lettersOf db "Te pagamos"
+  pure ((no, after, mails) === (Left "no", before, []))
+
+isSeenAsItHappens :: Property
+isSeenAsItHappens = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  before <- always db (unread s ())
+  seen <- newIORef []
+  let until' n = readIORef seen >>= \xs -> if take 1 xs == [n] then pure True else threadDelay 10000 >> until' n
+  withAsync (follow db [about noticed s.user] (unread s ()) (\n -> modifyIORef' seen (n :))) $ \_ -> do
+    _ <- until' before
+    does db (onItsWay s)
+    _ <- until' (before + 1)
+    does db (readNotices s Nothing)
+    _ <- until' 0
+    pure (True === True)

@@ -467,6 +467,17 @@ migrations =
         column "capitals" "boolean" " default false" -- its name is written so, and not by haste
         column "alone" "boolean" " default false" -- nobody else is to come into its team
       add "members" (nullable (timestamp "used_at")) -- when they were last in it
+  , migration "2026_12_29_notices" $ do
+      create "notices" $ do -- what somebody of a merchant was told, to be read in the portal
+        identity
+        foreignId "merchant_id" "merchants"
+        foreignId "user_id" "users"
+        string "subject" -- as Lif.Words keeps it, in nobody's language yet
+        string "body"
+        timestamp "at"
+        nullable (timestamp "read_at")
+      index "notices" ["user_id", "merchant_id", "id"]
+      add "members" (column "mails" "boolean" " default true") -- whether they want them by mail too
   ]
   where
     roles = [Admin, Manager, Counter, Accounting, Viewer]

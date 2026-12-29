@@ -16,15 +16,15 @@ data Role = Admin | Manager | Counter | Accounting | Viewer
 
 data May
   = Redeem | Export | EditProducts | LoadCodes | Publish | EditBranches | EditProfile | EditMerchant | ChooseKinds
-  | SeeNumbers | SeePayouts | HandlePayouts | SeeBank | EditBank | HandleTeam | HandleKeys | SeeCatalog | SeeHistory | HandleShop | SetCoupons
+  | SeeNumbers | SeePayouts | HandlePayouts | SeeBank | EditBank | HandleTeam | HandleKeys | SeeCatalog | SeeHistory | HandleShop | SetCoupons | SeeNotices
   deriving (Eq, Ord, Show, Read, Enum, Bounded)
 
 can :: Role -> May -> Bool
 can role what = case role of
   Admin -> True
-  Manager -> what `elem` [Redeem, Export, EditProducts, LoadCodes, Publish, EditBranches, EditProfile, SeeNumbers, SeeBank, SeeCatalog, SeeHistory, SetCoupons]
+  Manager -> what `elem` [Redeem, Export, EditProducts, LoadCodes, Publish, EditBranches, EditProfile, SeeNumbers, SeeBank, SeeCatalog, SeeHistory, SetCoupons, SeeNotices]
   Counter -> what `elem` [Redeem, Export]
-  Accounting -> what `elem` [Export, SeeNumbers, SeePayouts, HandlePayouts, SeeBank, EditBank, SeeCatalog, SeeHistory]
+  Accounting -> what `elem` [Export, SeeNumbers, SeePayouts, HandlePayouts, SeeBank, EditBank, SeeCatalog, SeeHistory, SeeNotices]
   Viewer -> what `elem` [Export, SeeNumbers, SeeBank, SeeCatalog, SeeHistory]
 
 -- Products ------------------------------------------------------------

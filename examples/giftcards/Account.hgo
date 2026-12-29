@@ -66,7 +66,7 @@ signUp set lang hash code inviteCode u = do
     , inviteCode = val inviteCode, invitedBy = val from', heard = val u.heard, keysOn = val False, asksOn = val False, createdAt = val now, termsAt = val (Just now), reviewAt = val Nothing, province = val "", postal = val "", capitals = val False, alone = val False }) (\m -> col m.id)
   insertAll [MerchantKinds {merchantId = val merchant, kind = tag k} | k <- u.kinds]
   insert (MerchantCountries {merchantId = val merchant, country = val c.code})
-  insert (Members {id = fresh, merchantId = val merchant, userId = val user, role = tag Admin, invitation = val Nothing, createdAt = val now, usedAt = val Nothing})
+  insert (Members {id = fresh, merchantId = val merchant, userId = val user, role = tag Admin, invitation = val Nothing, createdAt = val now, usedAt = val Nothing, mails = val True})
   noteAs merchant u.name (say "Creó la cuenta")
   sendCode set user (Reader {address = email, lang}) code
   pure user
@@ -493,7 +493,7 @@ invite set t s m = do
   user <- maybe (insertGet (Users {id = fresh, name = val (S.strip m.name), email = val email, password = val Nothing, lang = val (nameOf s.lang), staff = val False, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}) (\u -> col u.id)) pure known
   already <- selectOne (do { x <- from members; where_ (x.userId .== val user .&& x.merchantId .== val s.merchant); pure (col x.id) })
   needs "email" (say "Ya está en tu equipo") (isNothing already)
-  member <- insertGet (Members {id = fresh, merchantId = val s.merchant, userId = val user, role = tag m.role, invitation = val (Just (Hash.sha256 t)), createdAt = val now, usedAt = val Nothing}) (\x -> col x.id)
+  member <- insertGet (Members {id = fresh, merchantId = val s.merchant, userId = val user, role = tag m.role, invitation = val (Just (Hash.sha256 t)), createdAt = val now, usedAt = val Nothing, mails = val True}) (\x -> col x.id)
   putBranches s member m.branches
   sendInvitation set s user t
   note s (saying "Invitó a {name} como {role}" [("name", As m.name), ("role", roleName m.role)])

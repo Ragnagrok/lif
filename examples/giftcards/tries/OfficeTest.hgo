@@ -31,16 +31,6 @@ import Words
 fixed :: Offer
 fixed = Card (Fixed (units 500)) Many
 
--- Somebody else of the team, who came in already.
-mate :: DB -> Seat -> Role -> [Int] -> IO (Seat, Int)
-mate db s role branches = do
-  mark <- token digits 10
-  does db (invite set mark s (Member {id = 0, name = "Carla", email = mark ++ "@example.com", role, branches, waiting = True, you = False}))
-  user <- does db (accept Es "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
-  theirs <- seatOf db user
-  let MembersId n = theirs.member
-  pure (theirs, n)
-
 -- Its codes are not redeemed in another branch because the only one it had was deleted.
 whereItWasOnlySoldIsNotEverywhere :: Property
 whereItWasOnlySoldIsNotEverywhere = onDatabase migrations $ \db -> do

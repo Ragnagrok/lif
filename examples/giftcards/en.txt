@@ -5402,3 +5402,23 @@ Con error
 = With an error
 Borrado
 = Deleted
+
+# What each one was told
+Avisos
+= Notices
+Avisos ({n})
+= Notices ({n})
+Marcar todos como leídos
+= Mark all as read
+Marcar como leído
+= Mark as read
+Recibirlos también por mail
+= Get them by email too
+Nuevo
+= New
+Verlo en el portal
+= See it in the portal
+Acá te vamos a avisar de tus pagos, de tus publicaciones y de los lotes que se terminan.
+= Here we will tell you about your payments, your publications and the lots that are running out.
+Acá queda todo lo que te contamos de tu comercio: un pago en camino, una publicación aprobada, un lote que se termina. Cada persona recibe lo que le toca por su rol, y elige si además lo quiere por mail.
+= Everything we tell you about your business stays here: a payment on its way, an approved publication, a lot that is running out. Each person gets what concerns their role, and chooses whether to have it by email too.

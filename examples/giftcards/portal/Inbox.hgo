@@ -1,0 +1,65 @@
+-- What one was told: that a payment is on its way, that a lot is about to end. It goes on by itself.
+module Inbox (Model, Msg, start, update, subscriptions, view) where
+
+import Api
+import Browser (followed)
+import Data.Json (FromJson, ToJson)
+import qualified Data.List as L
+import qualified Data.String as S
+import Lif.Words
+import Look
+import Speech
+import Vef
+import Vef.Html hiding (start)
+import Vef.Url
+
+data Model = Model {page' :: Int, inbox :: Loading Inbox, told' :: Bool, problem :: String} -- told' is that the server is telling it, which is newer than any answer
+  deriving (ToJson, FromJson)
+
+data Msg = Got' (Loading Inbox) | Told Inbox | Again | To Int | Read (Maybe Int) | Want Bool | Did (Loading Done)
+
+start :: Env -> (Model, [Cmd Msg])
+start env = load env (Model {page' = 0, inbox = Waiting, told' = False, problem = ""})
+
+load :: Env -> Model -> (Model, [Cmd Msg])
+load env m = (m {told' = False, problem = ""}, [ask env.server portal.notices m.page' Got'])
+
+subscriptions :: Model -> [Sub Msg]
+subscriptions m = [followed portal.notices m.page' Told]
+
+update :: Env -> Msg -> Model -> (Model, [Cmd Msg], News)
+update env msg m = case msg of
+  Got' l -> (if m.told' then m else m {inbox = l}, [], Quiet)
+  Told l -> (m {inbox = Got l, told' = True}, [], Quiet)
+  Again -> loaded' m
+  To n -> loaded' m {page' = n}
+  Read which -> (m, [ask env.server portal.readNotices which Did], Quiet)
+  Want mails -> (m, [ask env.server portal.wantMails mails Did], Quiet)
+  Did (Got (Right _)) -> loaded' m
+  Did (Got (Left why)) -> (m {problem = told why.why}, [], Quiet)
+  Did (Lost why) -> (m {problem = why}, [], Quiet)
+  Did Waiting -> (m, [], Quiet)
+  where loaded' m' = let (now, cs) = load env m' in (now, cs, Quiet)
+
+view :: Env -> Model -> Html Msg
+view env m = screen (tell "Avisos") [act (Read Nothing) (tell "Marcar todos como leídos") | Got l <- [m.inbox], l.unread > 0]
+  ([notice "bad" [text m.problem] | m.problem /= ""] ++ once' m.inbox Again (\l ->
+    [label [class_ "tick"] [input [type_ "checkbox", id_ "mails", checked l.mails, onCheck Want] [], span [] [text (tell "Recibirlos también por mail")]]]
+      ++ (if l.count == 0 then [empty' (tell "Acá te vamos a avisar de tus pagos, de tus publicaciones y de los lotes que se terminan.") []] else
+            [div [] (map one l.rows)] ++ [pager 20 m.page' l.count To | l.count > 20])))
+  where
+    one x = details ([class_ "letter", keyed (show x.id)] ++ [attribute "open" "" | x.unread])
+      [ summary [] ([strong [] [text (told x.subject)], span [class_ "hint"] [text (dated x.at)]] ++ [mark "warn" (tell "Nuevo") | x.unread])
+      , div [class_ "terms"] (body' (filter ((/= "") . S.strip) (S.splitOn "\n" (told x.body))) ++ [act (Read (Just x.id)) (tell "Marcar como leído") | x.unread]) ]
+    -- what a mail has in lines that begin with - is a list
+    body' = \case
+      [] -> []
+      ls@(l : rest) -> case L.span (S.isPrefixOf "- ") ls of
+        ([], _) -> p [] (linked l) : body' rest
+        (items, others) -> ul [] [li [] (linked (S.drop 2 i)) | i <- items] : body' others
+    -- an address in it is a link, and one of the portal does not leave the page
+    linked t = case S.breakOn "http" t of
+      (all', "") -> [text all']
+      (before, rest) -> let (to, after) = S.span (/= ' ') rest in text before : (case S.stripPrefix env.person.address to of
+         Just here' -> link (fromAddress here') [] [text (tell "Verlo en el portal")]
+         Nothing -> a [href to] [text to]) : linked after

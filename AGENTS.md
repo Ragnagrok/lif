@@ -295,6 +295,23 @@ remembered left' n                              -- IO: made if it is not there, 
 - A failure is given to all who were waiting, and is not kept. At most ten thousand keys are.
 - It is for what takes tens of milliseconds and is asked again and again. A query by its key does not need it, and what is kept is not to be written back: a transaction reads the tables.
 
+## Telling people
+
+There is no module for it: a table of the application, a mail, and a topic, in the transaction of what caused it.
+
+```haskell
+inform :: UsersId -> Say -> Say -> Tx e ()
+inform user subject body = do
+  now <- moment
+  insert (Notices {id = fresh, userId = val user, subject = val (keep subject), body = val (keep body), at = val now, readAt = val Nothing})
+  changed noticed user                          -- the page that shows them goes on by itself
+  who <- selectOne (do { u <- from users; where_ (u.id .== val user .&& u.mails); pure ((,) <$> col u.email <*> col u.lang) })
+  forM_ who (\(to, lang) -> mail (Mail {to, subject = inLang (langNamed lang) subject, body = inLang (langNamed lang) body}))
+```
+
+`keep` writes a `Say` in no language yet, so it is read, with `recall`, in the one that its reader has that day; `inLang` is the application's (`Words.hgo` in the example). The mail goes by the queue, and is not sent if the transaction does not end well.
+Another way to reach them is one more line: `enqueue pushes ...`. Codes and invitations are not notices: send them with `mail`. `tell` in `examples/giftcards/Access.hgo` tells all of a role, and `Notices.hgo` and `portal/Inbox.hgo` are the list, with what is unread.
+
 ## The rest
 
 - **Connections:** `?pool_max_conns=20` in the address of the database says how many each server opens, at most; if not, 32. Postgres comes with room for a hundred in all.

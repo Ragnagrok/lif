@@ -37,6 +37,10 @@ trialSettings = Settings {secret = "a secret for a trial, of 32 or so", address 
 moved :: Topic MerchantsId
 moved = topic "moved"
 
+-- What somebody was told is another, or was read.
+noticed :: Topic UsersId
+noticed = topic "noticed"
+
 when_ :: String -> Time -> String
 when_ zone = formatIn zone "2006-01-02 15:04"
 
@@ -104,15 +108,21 @@ failedJobs' name = do
   rows <- sql [T "select payload from lif_jobs where failed_at is not null and queue = ", P (put name)]
   pure [n | [p] <- rows, Just n <- [read (S.drop 1 p)]]
 
--- To everyone of a merchant whose role is one of these.
+-- To everyone of a merchant whose role is one of these. They have it in the portal, and in a mail if they did not say
+-- that they do not want them; who has no portal to look at any more, always.
 tell :: Settings -> MerchantsId -> [Role] -> Say -> Say -> Tx e ()
 tell set merchant roles subject body = do
+  now <- moment
   who <- select $ do
     m <- from members
     u <- from users
-    where_ (m.userId .== u.id .&& m.merchantId .== val merchant .&& isNull m.invitation .&& oneOf m.role (map show roles))
-    pure (reader u)
-  forM_ who (\r -> letter set (Just merchant) False r subject body)
+    t <- from merchants
+    where_ (m.userId .== u.id .&& m.merchantId .== val merchant .&& t.id .== m.merchantId .&& isNull m.invitation .&& oneOf m.role (map show roles))
+    pure ((,,) <$> col u.id <*> col (m.mails .|| t.status .== tag Closed) <*> reader u)
+  forM_ who $ \(user, mails, r) -> do
+    insert (Notices {id = fresh, merchantId = val merchant, userId = val user, subject = val (keep subject), body = val (keep body), at = val now, readAt = val Nothing})
+    changed noticed user
+    when mails (letter set (Just merchant) False r subject body)
 
 saveFile :: Upload -> Tx Wrong FilesId
 saveFile u = do

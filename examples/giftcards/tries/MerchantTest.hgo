@@ -134,7 +134,7 @@ theLastChosenComesFirst = onDatabase migrations $ \db -> do
   a <- fresh' db "UY" [Discount]
   b <- fresh' db "UY" [Discount]
   now <- always db moment
-  _ <- always db (insert (Members {id = fresh, merchantId = val b.merchant, userId = val a.user, role = tag Viewer, invitation = val Nothing, createdAt = val now, usedAt = val Nothing}))
+  _ <- always db (insert (Members {id = fresh, merchantId = val b.merchant, userId = val a.user, role = tag Viewer, invitation = val Nothing, createdAt = val now, usedAt = val Nothing, mails = val True}))
   let MerchantsId n = b.merchant
       first = map fst . take 1 <$> always db (seats a.user)
   before <- first

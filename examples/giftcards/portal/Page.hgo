@@ -5,7 +5,7 @@ module Page (program, Model, Msg) where
 import Accounts
 import Api
 import Books
-import Browser (forget, holding, inItsLanguage, reload)
+import Browser (followed, forget, holding, inItsLanguage, reload)
 import Bulk
 import qualified Confirm
 import Control.Concurrent (threadDelay)
@@ -17,6 +17,7 @@ import Domain
 import Entering
 import Help (help)
 import Home
+import Inbox
 import Lif.Words
 import Look
 import Market
@@ -43,10 +44,10 @@ data Screen
   | Entering' Entering.Model | Confirming Form | Choosing
   | Help' [String] | Messages | Profile' Profile.Model
   | Home' Home.Model | Till' Till.Model | Bulk' Bulk.Model | Redeemed' Redeemed.Model | Selling' Selling.Model | Creating' Creating.Model | Sheets' Sheets.Model | Publishing' Publishing.Model
-  | Books' Books.Model | Metrics' Metrics.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
+  | Inbox' Inbox.Model | Books' Books.Model | Metrics' Metrics.Model | Paid' Paid.Model | Accounts' Accounts.Model | Office' Office.Model | Platform' Platform.Model | Market' Market.Model
   deriving (ToJson, FromJson)
 
-data Model = Model {url :: Url', who :: Loading (Maybe Me), screen' :: Screen, toast :: String, told :: Int, menu :: Bool, held :: Bool, leaving :: Maybe Url', approving :: Maybe Int} -- approving is a merchant that was in review when it was last seen
+data Model = Model {url :: Url', who :: Loading (Maybe Me), screen' :: Screen, toast :: String, told :: Int, unread :: Int, menu :: Bool, held :: Bool, leaving :: Maybe Url', approving :: Maybe Int} -- approving is a merchant that was in review when it was last seen
   deriving (ToJson, FromJson)
 
 -- An address, as it travels in the model.
@@ -58,7 +59,7 @@ data Msg
   | Pressed String
   | Who (Either Error Me)
   | InEntering Entering.Msg | InHome Home.Msg | InTill Till.Msg | InBulk Bulk.Msg | InRedeemed Redeemed.Msg | InSelling Selling.Msg | InCreating Creating.Msg | InSheets Sheets.Msg | InPublishing Publishing.Msg
-  | InBooks Books.Msg | InMetrics Metrics.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InProfile Profile.Msg | InPlatform Platform.Msg | InMarket Market.Msg
+  | InInbox Inbox.Msg | Unread Int | InBooks Books.Msg | InMetrics Metrics.Msg | InPaid Paid.Msg | InAccounts Accounts.Msg | InOffice Office.Msg | InProfile Profile.Msg | InPlatform Platform.Msg | InMarket Market.Msg
   | InConfirm Confirm.Msg
   | Menu Bool
   | Silence Int
@@ -80,11 +81,12 @@ begin server url = case url.path of
   "canal" : _ -> open server url m
   ["terminos"] -> open server url m
   _ -> (m, [whoAsk server])
-  where m = Model {url = address url, who = Waiting, screen' = Blank, toast = "", told = 0, menu = False, held = False, leaving = Nothing, approving = Nothing}
+  where m = Model {url = address url, who = Waiting, screen' = Blank, toast = "", told = 0, unread = 0, menu = False, held = False, leaving = Nothing, approving = Nothing}
 
 -- What a screen waits for.
 listening :: Model -> [Sub Msg]
-listening m = preventing ((== "/") . pressed) (onKeyDown (Pressed . pressed)) : case m.screen' of
+listening m = preventing ((== "/") . pressed) (onKeyDown (Pressed . pressed)) : [followed portal.unread () Unread | Got (Just me) <- [m.who], Just seat <- [me.merchant], can seat.role SeeNotices] ++ case m.screen' of
+  Inbox' s -> map (fmap InInbox) (Inbox.subscriptions s)
   Home' s -> map (fmap InHome) (Home.subscriptions s)
   Till' s -> map (fmap InTill) (Till.subscriptions s)
   Books' s -> map (fmap InBooks) (Books.subscriptions s)
@@ -133,6 +135,7 @@ open server url m0 = case url.path of
       "catalogo" : rest | may env EditProducts, take 1 rest == ["nuevo"] || take 1 (drop 1 rest) == ["alta"] -> put Creating' InCreating (Creating.start env url)
       "catalogo" : _ | may env SeeCatalog -> put Selling' InSelling (Selling.start env url)
       "publicaciones" : _ | may env SeeCatalog -> put Publishing' InPublishing (Publishing.start env url)
+      ["avisos"] | may env SeeNotices -> put Inbox' InInbox (Inbox.start env)
       x : _ | x == "ventas", may env SeeNumbers -> put Books' InBooks (Books.start env)
             | x == "metricas", may env SeeNumbers -> put Metrics' InMetrics (Metrics.start env)
             | x == "liquidaciones", may env SeePayouts -> put Paid' InPaid (Paid.start env url)
@@ -191,6 +194,8 @@ step' server msg m = case msg of
   InCreating x | Creating' s <- m.screen' -> withEnv (\env -> news Creating' InCreating (Creating.update env x s))
   InSheets x | Sheets' s <- m.screen' -> withEnv (\env -> news Sheets' InSheets (Sheets.update env x s))
   InPublishing x | Publishing' s <- m.screen' -> withEnv (\env -> news Publishing' InPublishing (Publishing.update env x s))
+  InInbox x | Inbox' s <- m.screen' -> withEnv (\env -> news Inbox' InInbox (Inbox.update env x s))
+  Unread n -> (m {unread = n}, [])
   InBooks x | Books' s <- m.screen' -> withEnv (\env -> news Books' InBooks (Books.update env x s))
   InMetrics x | Metrics' s <- m.screen' -> withEnv (\env -> news Metrics' InMetrics (Metrics.update env x s))
   InPaid x | Paid' s <- m.screen' -> withEnv (\env -> news Paid' InPaid (Paid.update env x s))
@@ -242,7 +247,7 @@ titleOf :: Model -> String
 titleOf m = (case (fromAddress m.url).path of
   [] -> ""
   x : _ -> maybe "" (++ " · ") (lookup x titles)) ++ brand
-  where titles = [("confirmar", tell "Confirmá tu email"), ("elegir", tell "Elegí el comercio"), ("ayuda", tell "Ayuda"), ("terminos", tell "Términos y Condiciones"), ("canjear", tell "Canjear"), ("canjes", tell "Canjes"), ("catalogo", tell "Catálogo"), ("publicaciones", tell "Publicaciones"), ("ventas", tell "Ventas"), ("metricas", tell "Métricas"), ("exportaciones", tell "Exportaciones"), ("liquidaciones", tell "Liquidaciones"), ("perfil", tell "Perfil"), ("banco", tell "Datos bancarios"), ("sucursales", tell "Sucursales"), ("equipo", tell "Equipo"), ("historial", tell "Historial"), ("configuracion", tell "Configuración"), ("desarrolladores", tell "Desarrolladores"), ("integraciones", tell "Integraciones"), ("plataforma", tell "Plataforma"), ("canal", tell "Beneficios"), ("entrar", tell "Entrar"), ("crear-cuenta", tell "Crear cuenta")]
+  where titles = [("confirmar", tell "Confirmá tu email"), ("elegir", tell "Elegí el comercio"), ("ayuda", tell "Ayuda"), ("terminos", tell "Términos y Condiciones"), ("canjear", tell "Canjear"), ("canjes", tell "Canjes"), ("avisos", tell "Avisos"), ("catalogo", tell "Catálogo"), ("publicaciones", tell "Publicaciones"), ("ventas", tell "Ventas"), ("metricas", tell "Métricas"), ("exportaciones", tell "Exportaciones"), ("liquidaciones", tell "Liquidaciones"), ("perfil", tell "Perfil"), ("banco", tell "Datos bancarios"), ("sucursales", tell "Sucursales"), ("equipo", tell "Equipo"), ("historial", tell "Historial"), ("configuracion", tell "Configuración"), ("desarrolladores", tell "Desarrolladores"), ("integraciones", tell "Integraciones"), ("plataforma", tell "Plataforma"), ("canal", tell "Beneficios"), ("entrar", tell "Entrar"), ("crear-cuenta", tell "Crear cuenta")]
 
 -- The parts of Office, with those of money that are beside them.
 office, business, system :: Env -> [([String], String, Bool)]
@@ -304,7 +309,7 @@ look m = div []
     -- a product is under its kind
     there = case m.screen' of { Selling' s | u@(_ : _) <- Selling.under s -> u; Creating' s | Just k <- s.kind' -> Selling.kindPath (Just k); _ -> path' }
     groups env =
-      [ ("", [([], tell "Inicio")] ++ [(["canjear"], tell "Canjear") | may env Redeem])
+      [ ("", [([], tell "Inicio")] ++ [(["canjear"], tell "Canjear") | may env Redeem] ++ [(["avisos"], if m.unread == 0 then tell "Avisos" else telling "Avisos ({n})" [("n", Count m.unread)]) | may env SeeNotices])
       , (tell "Catálogo", if may env SeeCatalog then [(Selling.kindPath (Just k), snd (kindNames k)) | k <- [Discount, GiftCard, Voucher], k `elem` env.seat.kinds] ++ [(["publicaciones"], tell "Publicaciones")] else [])
       , (tell "Actividad", [(["canjes"], tell "Canjes")] ++ [(["ventas"], tell "Ventas") | may env SeeNumbers, env.seat.money] ++ [(["metricas"], tell "Métricas") | may env SeeNumbers] ++ [(["exportaciones"], tell "Exportaciones")] ++ [(["liquidaciones"], tell "Liquidaciones") | may env SeePayouts, env.seat.money])
       , (tell "Mi comercio", [(to, t) | (to, t, True) <- business env]), (tell "Sistema", [(to, t) | (to, t, True) <- system env]) ]
@@ -322,6 +327,7 @@ look m = div []
          Sheets' s -> InSheets <$> Sheets.view env s
          Publishing' s -> InPublishing <$> Publishing.view env s
          Books' s -> InBooks <$> Books.view env s
+         Inbox' s -> InInbox <$> Inbox.view env s
          Metrics' s -> InMetrics <$> Metrics.view env s
          Paid' s -> InPaid <$> Paid.view env s
          Accounts' s -> InAccounts <$> Accounts.view env s

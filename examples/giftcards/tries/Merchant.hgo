@@ -60,6 +60,16 @@ merchant db = do
   s' <- seatOf db user
   pure (s', bs)
 
+-- Somebody else of the team, who came in already.
+mate :: DB -> Seat -> Role -> [Int] -> IO (Seat, Int)
+mate db s role branches = do
+  mark <- token digits 10
+  does db (invite set mark s (Member {id = 0, name = "Carla", email = mark ++ "@example.com", role, branches, waiting = True, you = False}))
+  user <- does db (accept Es "hash" False (Accept {token = mark, password = "secreto123", terms = False}))
+  theirs <- seatOf db user
+  let MembersId n = theirs.member
+  pure (theirs, n)
+
 plainProduct :: String -> Offer -> Product
 plainProduct name offer = Product {id = 0, name, description = "", offer, currency = "UYU", everywhere = False, countries = ["UY"], branches = [], status = Draft, asks = Nothing, free = Nothing, budget = Nothing, sold = 0, used = 0, publication = Nothing, stage = InDraft, step = Nothing, shopProduct = ""}
 

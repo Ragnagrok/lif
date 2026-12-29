@@ -1,0 +1,42 @@
+-- What each one was told, as they read it in the portal. Access.tell writes it.
+module Notices (noticesOf, unread, readNotices, wantMails) where
+
+import Access
+import qualified Api
+import Api (Wrong)
+import Control.Monad
+import Lif.Clock
+import Lif.Live
+import Lif.Sql
+import Lif.Words
+import Schema
+
+noticesOf :: Seat -> Int -> Tx e Api.Inbox
+noticesOf s n = do
+  count <- selectOne (do { x <- from notices; where_ (their s x); pure (col countAll) })
+  waiting <- unread s ()
+  mails <- selectOne (do { m <- from members; where_ (m.userId .== val s.user .&& m.merchantId .== val s.merchant); pure (col m.mails) })
+  rows <- select $ do
+    x <- from notices
+    where_ (their s x)
+    descending x.id
+    page 20 (20 * n)
+    pure ((\(NoticesId i) subject body at read' -> Api.Notice {id = i, subject = recall subject, body = recall body, at = when_ s.zone at, unread = read' == Nothing}) <$> col x.id <*> col x.subject <*> col x.body <*> col x.at <*> col x.readAt)
+  pure (Api.Inbox {rows, count = fromMaybe 0 count, unread = waiting, mails = fromMaybe True mails})
+
+unread :: Seat -> () -> Tx e Int
+unread s () = fromMaybe 0 <$> selectOne (do { x <- from notices; where_ (their s x .&& isNull x.readAt); pure (col countAll) })
+
+readNotices :: Seat -> Maybe Int -> Tx Wrong ()
+readNotices s which = do
+  now <- moment
+  _ <- update notices (\x -> [x.readAt .= val (Just now)]) (\x -> their s x .&& isNull x.readAt .&& maybe (val True) (\n -> x.id .== val (NoticesId n)) which)
+  changed noticed s.user
+
+wantMails :: Seat -> Bool -> Tx Wrong ()
+wantMails s want = do
+  _ <- update members (\m -> [m.mails .= val want]) (\m -> m.userId .== val s.user .&& m.merchantId .== val s.merchant)
+  changed noticed s.user
+
+their :: Seat -> Notices Expr -> Expr Bool
+their s x = x.userId .== val s.user .&& x.merchantId .== val s.merchant

@@ -92,6 +92,7 @@ topics =
   , Topic "integraciones" (tell "Integraciones") (tell "Con tu tienda online conectada, cada código que se vende se crea solo como cupón, y cuando alguien lo usa al pagar, el código queda usado.")
   , Topic "desarrolladores" (tell "Claves de acceso") (tell "Una clave deja que tu caja, tu tienda o tu programa se conecten sin que nadie inicie sesión, con lo que puede hacer quien la creó. Se ve una sola vez: guardala como una contraseña.")
   , Topic "historial" (tell "Historial") (tell "Quién cambió qué en tu comercio, y cuándo.")
+  , Topic "avisos" (tell "Avisos") (tell "Acá queda todo lo que te contamos de tu comercio: un pago en camino, una publicación aprobada, un lote que se termina. Cada persona recibe lo que le toca por su rol, y elige si además lo quiere por mail.")
   , Topic "terminos" (tell "Términos y Condiciones para Comercios") $ unlines
       [ tell "**1. Qué hacemos**", tell "Mostramos en nuestros canales las gift cards, los vouchers y los descuentos que tu comercio publica, entregamos sus códigos y te pagamos lo que corresponda."
       , tell "**2. Lo que ofrecés**", tell "Tu comercio responde por lo que publica: que exista, que valga lo que dice y que se entregue en las condiciones escritas. Un código entregado se respeta hasta su vencimiento, aunque el producto deje de venderse."

@@ -289,6 +289,14 @@ In the example they are the numbers of a merchant, a dozen queries over all that
 
 Not there: to keep it when the process ends, a size in bytes, and to give the old one while the new one is made.
 
+## Telling people is a recipe
+
+It was to be a module, `Lif.Notify`, and it was left with nothing in it. What it would need to know is the table of the people, how each one chose to be told, in which language they read and in what place: all of it the application's. What is left is
+an `insert`, a `mail` and a `changed`, which already go in the transaction of what caused them, by the queue, and to the page that is open. AGENTS.md has it in ten lines.
+
+In the example `tell` was what sent a mail to those of a role. Its twenty uses did not change: now each one is also in the portal, unread until they read it, in the language that they have then, and by mail if they did not say no. Who has no portal any
+more, as their account was closed, gets it by mail always.
+
 ## The example: a platform of gift cards
 
 Stores sell gift cards, vouchers and discounts through channels, and redeem them at the counter.

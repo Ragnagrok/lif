@@ -5402,3 +5402,23 @@ Con error
 = Com erro
 Borrado
 = Apagado
+
+# What each one was told
+Avisos
+= Avisos
+Avisos ({n})
+= Avisos ({n})
+Marcar todos como leídos
+= Marcar todos como lidos
+Marcar como leído
+= Marcar como lido
+Recibirlos también por mail
+= Receber também por e-mail
+Nuevo
+= Novo
+Verlo en el portal
+= Ver no portal
+Acá te vamos a avisar de tus pagos, de tus publicaciones y de los lotes que se terminan.
+= Aqui vamos avisar sobre os seus pagamentos, as suas publicações e os lotes que estão acabando.
+Acá queda todo lo que te contamos de tu comercio: un pago en camino, una publicación aprobada, un lote que se termina. Cada persona recibe lo que le toca por su rol, y elige si además lo quiere por mail.
+= Aqui fica tudo o que contamos sobre o seu comércio: um pagamento a caminho, uma publicação aprovada, um lote que está acabando. Cada pessoa recebe o que cabe à sua função, e escolhe se também quer por e-mail.
