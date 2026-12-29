@@ -1,0 +1,164 @@
+-- What is remembered, and when it is forgotten: hago test -i . tries/CacheTest.hgo
+module CacheTest (isMadeOnce, isForgottenWhenItChanges, isNotForgottenIfRefused, isForgottenByOthers, isNotTooOldForWhoAsksNow, whatFailsIsNotKept, whoLeavesDoesNotTakeIt, isForgottenWithTime, aLostConnectionKeepsNothing, isNotEndless) where
+
+import Control.Concurrent
+import Control.Concurrent.Async (forConcurrently, withAsync)
+import Control.Exception (bracket, try)
+import Control.Monad
+import Data.IORef
+import Data.Maybe (listToMaybe)
+import qualified Data.String as S
+import Lif.Cache
+import Lif.Live
+import Lif.Migration
+import Lif.Sql
+import Lif.Test
+import System.Environment (lookupEnv)
+import System.Timeout (timeout)
+import Test.QuickCheck
+
+migrations :: [Migration]
+migrations = [migration "seats" (statement "create table seats (event bigint primary key, sold bigint not null)" >> statement "insert into seats (event, sold) values (1, 0), (2, 0)")]
+
+sold :: Topic Int
+sold = topic "sold"
+
+sell :: Int -> Tx e ()
+sell event = sql [T "update seats set sold = sold + 1 where event = ", P (put event)] >> changed sold event
+
+-- What is remembered of an event, and how many times it was made. It takes a while.
+counting :: DB -> Int -> IO (Cache Int Int, IO Int)
+counting db seconds = do
+  times <- newIORef (0 :: Int)
+  cache <- remembering db seconds (\n -> [about sold n]) $ \event -> do
+    atomicModifyIORef' times (\n -> (n + 1, ()))
+    rows <- always db (sql [T "select sold from seats where event = ", P (put event)])
+    threadDelay 50000
+    case listToMaybe (concat rows) >>= get of
+      Just n -> pure n
+      Nothing -> error "there is no such event"
+  _ <- until' (kept cache times)
+  writeIORef times 0
+  pure (cache, readIORef times)
+  where
+    -- until it is heard that things change nothing is kept
+    kept cache times = do
+      _ <- remembered cache 2
+      n <- readIORef times
+      _ <- remembered cache 2
+      (== n) <$> readIORef times
+
+until' :: IO Bool -> IO Bool
+until' is = go (200 :: Int)
+  where go n = is >>= \good -> if good || n == 0 then pure good else threadDelay 10000 >> go (n - 1)
+
+beside :: DB -> (DB -> IO a) -> IO a
+beside db go = do
+  url <- fromMaybe "" <$> lookupEnv "DATABASE_URL"
+  name <- always db (sql [T "select current_schema()"]) >>= \r -> pure (S.drop 1 (S.concat (concat r)))
+  bracket (connect (url ++ (if S.elem '?' url then "&" else "?") ++ "search_path=" ++ name)) close go
+
+isMadeOnce :: Property
+isMadeOnce = onDatabase migrations $ \db -> do
+  (cache, times) <- counting db 60
+  many <- forConcurrently [1 .. 200 :: Int] (\_ -> remembered cache 1)
+  again <- remembered cache 1
+  n <- times
+  pure ((many, again, n) === (replicate 200 0, 0, 1))
+
+isForgottenWhenItChanges :: Property
+isForgottenWhenItChanges = onDatabase migrations $ \db -> do
+  (cache, times) <- counting db 60
+  -- each one that sells sees what it sold, at once
+  seen <- forM [1 .. 5 :: Int] (\_ -> always db (sell 1) >> remembered cache 1)
+  other <- remembered cache 2
+  n <- times
+  pure ((seen, other, n) === ([1 .. 5], 0, 5))
+
+isNotForgottenIfRefused :: Property
+isNotForgottenIfRefused = onDatabase migrations $ \db -> do
+  (cache, times) <- counting db 60
+  before <- remembered cache 1
+  no <- transaction db (sell 1 >> refuse "no" :: Tx String ())
+  after <- remembered cache 1
+  n <- times
+  pure ((before, no, after, n) === (0, Left "no", 0, 1))
+
+isForgottenByOthers :: Property
+isForgottenByOthers = onDatabase migrations $ \db -> beside db $ \other -> do
+  (cache, _) <- counting other 60
+  _ <- remembered cache 1
+  always db (sell 1)
+  good <- until' ((== 1) <$> remembered cache 1)
+  pure (good === True)
+
+-- It is being made, and what it depends on changes: who asks after that waits for the next one, and it is one for all.
+isNotTooOldForWhoAsksNow :: Property
+isNotTooOldForWhoAsksNow = onDatabase migrations $ \db -> do
+  (cache, times) <- counting db 60
+  first <- newEmptyMVar
+  forkIO (remembered cache 1 >>= putMVar first)
+  threadDelay 25000
+  always db (sell 1)
+  later <- forConcurrently [1 .. 50 :: Int] (\_ -> remembered cache 1)
+  old <- readMVar first
+  n <- times
+  pure ((old <= 1, later, n) === (True, replicate 50 1, 2))
+
+whatFailsIsNotKept :: Property
+whatFailsIsNotKept = onDatabase migrations $ \db -> do
+  (cache, times) <- counting db 60
+  no <- forConcurrently [1 .. 20 :: Int] (\_ -> try (remembered cache 3))
+  one <- times
+  _ <- always db (sql [T "insert into seats values (3, 7)"])
+  yes <- remembered cache 3
+  pure ((no, one, yes) === (replicate 20 (Left "there is no such event"), 1, 7))
+
+whoLeavesDoesNotTakeIt :: Property
+whoLeavesDoesNotTakeIt = onDatabase migrations $ \db -> do
+  (cache, times) <- counting db 60
+  gone <- timeout 10000 (remembered cache 1)
+  there <- remembered cache 1
+  n <- times
+  pure ((gone, there, n) === (Nothing, 0, 1))
+
+isForgottenWithTime :: Property
+isForgottenWithTime = onDatabase migrations $ \db -> do
+  (cache, times) <- counting db 1
+  _ <- remembered cache 1
+  _ <- remembered cache 1
+  one <- times
+  threadDelay 1100000
+  _ <- remembered cache 1
+  two <- times
+  -- by time alone: nobody has to say that it changed, and there is nothing to hear
+  made <- newIORef (0 :: Int)
+  hour <- remembering db 1 (const []) (\() -> atomicModifyIORef' made (\n -> (n + 1, n + 1)))
+  firsts <- replicateM 3 (remembered hour ())
+  threadDelay 1100000
+  then' <- remembered hour ()
+  pure ((one, two, firsts, then') === (1, 2, [1, 1, 1], 2))
+
+-- While nobody hears what changes, what is given is made again each time; and then it is kept as before.
+aLostConnectionKeepsNothing :: Property
+aLostConnectionKeepsNothing = onDatabase migrations $ \db -> beside db $ \other -> do
+  (cache, times) <- counting other 60
+  _ <- remembered cache 1
+  _ <- always db (sql [T "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'lif live ' || current_schema()"])
+  always db (sell 1)
+  good <- until' ((== 1) <$> remembered cache 1)
+  kept <- until' (times >>= \n -> remembered cache 1 >> (== n) <$> times)
+  pure ((good, kept) === (True, True))
+
+-- Many keys do not stay for ever, nor what heard for them.
+isNotEndless :: Property
+isNotEndless = onDatabase migrations $ \db -> do
+  times <- newIORef (0 :: Int)
+  cache <- remembering db 60 (\n -> [about sold n]) (\n -> n * 2 <$ atomicModifyIORef' times (\k -> (k + 1, ())))
+  let every' = concat <$> forConcurrently [0 .. 7 :: Int] (\t -> forM [1 .. 4000] (\i -> let n = t * 4000 + i in (== n * 2) <$> remembered cache n))
+  one <- every'
+  first <- readIORef times
+  two <- every'
+  both <- readIORef times
+  -- ten thousand at most were still there
+  pure (and (one ++ two) === True .&&. counterexample (show (first, both)) (both - first >= 22000))

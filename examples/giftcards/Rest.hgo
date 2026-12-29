@@ -286,7 +286,7 @@ groups db set =
              pure (listed (\x -> saleJson s.lang (x, lookup x.id times)) at l)))
       , showing ["from", "to", "by"] $ endpoint "GET /me/metrics" "Ver las métricas" Reading (Just SeeNumbers) ((,,,) <$> days "from" <*> days "to" <*> may InQuery "by" (choice [(k, k) | k <- ["day", "week", "month"]]) (JString "month") "Cómo se agrupa la serie." <*> inBranch') (One (numbersJson Es sampleNumbers))
           "De los últimos seis meses si no decís cuándo, y de dos años a lo sumo."
-          (\s (from', to', by, b) -> reading (One . numbersJson s.lang <$> numbers s (Period {last = Nothing, since = from', until = to', by = fromMaybe "month" by, branch = b})))
+          (\s (from', to', by, b) -> reading (One . numbersJson s.lang <$> numbers (whose s) (Period {last = Nothing, since = from', until = to', by = fromMaybe "month" by, branch = b})))
       , endpoint "GET /me/payouts" "Listar tus liquidaciones" Reading (Just SeePayouts) ((,) <$> may InQuery "status" (choice payoutStates) (JString "paid") "" <*> pageAt) (Page {rows = [object (payoutFields Es samplePayout.payout)], page = 1, size = 50, count = 1}) ""
           (\s (status, at) -> reading ((\l -> Page {rows = map (object . payoutFields s.lang) l.rows, page = at + 1, size = 50, count = l.count}) <$> payoutsAsked s (AskedPayouts {month = "", kind = Nothing, status, reception = Nothing, number = "", currency = "", page = at})))
       , endpoint "GET /me/payouts/{id}" "Ver una liquidación" Reading (Just SeePayouts) (inPath "pyt" "") (One (payoutPageJson Es samplePayout)) "Con cada venta que tiene." (\s n -> maybe (Left Missing) (Right . One . payoutPageJson s.lang) <$> always db (payoutPage s n))

@@ -323,10 +323,10 @@ data AskedSales = AskedSales {since, until, text :: String, kind :: Maybe Kind, 
 
 -- What is looked at: of two days, or one of those that end today.
 data Period = Period {last :: Maybe Last, since, until, by :: String, branch :: Maybe Int}
-  deriving (Eq, Show, ToJson, FromJson)
+  deriving (Eq, Ord, Show, ToJson, FromJson)
 
 data Last = SixMonths | TwelveMonths | ThisMonth | ThirtyDays
-  deriving (Eq, Show, Read, Enum, Bounded, ToJson, FromJson)
+  deriving (Eq, Ord, Show, Read, Enum, Bounded, ToJson, FromJson)
 
 data Numbers = Numbers
   { by, since, until :: String -- by is day, week or month: a long period is not said by day, though it was asked

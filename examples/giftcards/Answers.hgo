@@ -40,8 +40,9 @@ seated may go = Only (\w -> maybe False (\s -> can s.role may) w.seat) (\w a -> 
   Just s -> go s a
   Nothing -> error "Only lets in those with a seat")
 
-portalOf :: DB -> Settings -> Portal (Answer Who)
-portalOf db set = Portal
+-- What it is given besides is the numbers of a merchant, remembered.
+portalOf :: DB -> Settings -> ((Whose, Period) -> IO Numbers) -> Portal (Answer Who)
+portalOf db set numbersOf = Portal
   { me = Signed (\w () -> always db (me set w))
   , invitation = Anyone (\t -> always db (invitation set t))
   , inviterName = Anyone (\c -> always db (inviterName c))
@@ -123,7 +124,7 @@ portalOf db set = Portal
   , redemption = reading Domain.Export (\s n -> firstOf <$> redemptionsWhere s anyOf {one = Just (RedemptionsId n)})
   , reports = reading Domain.Export reportsOf
   , sales = reading SeeNumbers salesOf
-  , numbers = reading SeeNumbers numbers
+  , numbers = seated SeeNumbers (\s p -> numbersOf (whose s, p))
   , payouts = reading SeePayouts payoutsAsked
   , payout = reading SeePayouts payoutPage
   , sendInvoice = writing HandlePayouts sendInvoice

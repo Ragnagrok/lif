@@ -23,6 +23,7 @@ is as it is, and what each trial showed.
 | `Lif.Flow` | what takes long, written from beginning to end: it goes on after a crash from where it was |
 | `Lif.Watch`, `Lif.Alarm` | a page of the server, behind your own check, that shows the work in the background, says what is wrong first, and commands it; and who is told when there is too much |
 | `Lif.Live` | what changes reaches the browsers that look at it, from whichever server: told if the transaction ends well, and never left with something old |
+| `Lif.Cache` | what is asked for often and is dear, kept in memory until a transaction says that it changed |
 | `Lif.Schedule` | what is done at its hour, once, by one of the servers, also if nobody was there then |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
 | `Lif.Words`, `Lif.Spelling` | what people read, each in their language: the text in the program is the key, and a test finds what is not translated |

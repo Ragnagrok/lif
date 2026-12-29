@@ -278,6 +278,23 @@ route "GET /events/{id}/live" $ \r -> do
 - A process has one connection that listens, on top of those of its pool, while somebody follows something. Many changes in a moment are read together, five times in a second at most by each one who follows: for a crowd that looks at the same thing, read it from a `Lif.Cache`.
 - `follow db [about sold n] tx (\x -> ...)` is the same with no browser. `examples/giftcards` has it whole: `livesOf` in `Answers.hgo`, and `followed` in `portal/Browser.hgo`, which is a `Sub` of Vef.
 
+## Asked often, and dear
+
+`Lif.Cache` keeps a value in the memory of the process until what it depends on changes, or for so many seconds.
+
+```haskell
+main = do
+  left' <- remembering db 60 (\n -> [about sold n]) (always db . left)    -- made once, when the program begins: seconds, what it depends on, how it is made
+  serve address (api db left')
+
+remembered left' n                              -- IO: made if it is not there, by one for all those who ask at once
+```
+
+- It is forgotten when a transaction that said `changed sold n` ends well: at once in the same process, and in some milliseconds, or a second at the very most, in the others. With `const []` it is by time alone.
+- **The key says all that the value depends on:** whose it is, the language, the day. What is made has to read nothing else, so give it the key and not the seat of who asks: who may see it is looked at before, in each request.
+- A failure is given to all who were waiting, and is not kept. At most ten thousand keys are.
+- It is for what takes tens of milliseconds and is asked again and again. A query by its key does not need it, and what is kept is not to be written back: a transaction reads the tables.
+
 ## The rest
 
 - **Connections:** `?pool_max_conns=20` in the address of the database says how many each server opens, at most; if not, 32. Postgres comes with room for a hundred in all.

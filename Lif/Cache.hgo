@@ -1,0 +1,93 @@
+-- What is asked for often and is dear to know, kept in the memory of the process until something it depends on changes.
+--
+--   made <- remembering db 60 (\n -> [about sold n]) (always db . left)       -- once, when the program begins
+--   ...
+--   remembered made n                                                         -- each time that it is asked for
+--
+-- A Cache is a value, and its keys and what it keeps have their types: what is in one cannot be read as if it were
+-- of another, and what is not a key of it does not compile. The key says all that the value depends on, and so
+-- also whose it is.
+module Lif.Cache (Cache, remembering, remembered) where
+
+import Control.Concurrent
+import Control.Exception (try)
+import Control.Monad
+import qualified Data.Map as Map
+import Data.Map (Map)
+import Data.Time (Time, addSeconds, getCurrentTime)
+import Lif.Live
+import Lif.Sql
+
+data Cache k v = Cache {seconds :: Double, ears :: k -> IO Ear, make :: k -> IO v, kept :: MVar (Kept k v)}
+
+-- How many times something was made, and at how many entries those that are of no use are looked for.
+data Kept k v = Kept {times, tidyAt :: Int, entries :: Map k (Entry v)}
+
+-- The ear is told to listen before the value is made, so if it did not ring the value is what there is. There is no
+-- value while it is being made.
+data Entry v = Entry {number :: Int, ear :: Ear, value :: MVar (Either String (Time, v))}
+
+data Step v = Have v | Wait (Entry v) | Later (Entry v)
+
+-- Makes one that forgets a value after so many seconds, or when a transaction that says that one of these things
+-- changed ends: at once in this process, and in some milliseconds in the others.
+remembering :: Ord k => DB -> Int -> (k -> [About]) -> (k -> IO v) -> IO (Cache k v)
+remembering db seconds what make = Cache (fromIntegral seconds) (earOf db . what) make <$> newMVar (Kept {times = 0, tidyAt = 100, entries = Map.empty})
+
+-- The value of a key, which is made if it is not there. Many who ask for it at once wait for the same one; if it
+-- fails it fails for all of them, and is not kept. What changed before one asks is in what is given.
+remembered :: Ord k => Cache k v -> k -> IO v
+remembered cache k = go 0
+  where
+    -- after is the one that was being made when it was asked for, and was old before it was there: what began later is not
+    go after = modifyMVar cache.kept (look after) >>= \case
+      Have v -> pure v
+      Wait e -> readMVar e.value >>= either error (pure . snd)
+      Later e -> readMVar e.value >> go e.number
+    look after s = do
+      now <- getCurrentTime
+      case Map.lookup k s.entries of
+        Nothing -> do
+          s' <- if Map.size s.entries < s.tidyAt then pure s else tidy now s
+          ear <- cache.ears k
+          begin s' ear
+        Just e -> do
+          rung <- goRung e.ear
+          let good = e.number > after && after > 0 || not rung
+          tryReadMVar e.value >>= \case
+            Nothing -> pure (s, if good then Wait e else Later e)
+            Just (Right (ends, v)) | good && now < ends -> pure (s, Have v)
+            _ -> begin s e.ear
+    begin s ear = do
+      goListen ear
+      value <- newEmptyMVar
+      let number = s.times + 1
+          e = Entry {number, ear, value}
+      -- in a thread of its own: who asked first may leave, and the others go on waiting
+      forkIO $ do
+        made <- try (cache.make k)
+        now <- getCurrentTime
+        when (either (const True) (const False) made) (modifyMVar_ cache.kept (forget number))
+        putMVar value ((addSeconds cache.seconds now,) <$> made)
+      pure (s {times = number, entries = Map.insert k e s.entries}, Wait e)
+    forget number s = case Map.lookup k s.entries of
+      Just e | e.number == number -> s {entries = Map.delete k s.entries} <$ goLeave e.ear
+      _ -> pure s
+
+-- Takes away what would not be given to anybody. If it is more than half full even so, all that are made: it is a
+-- memory, and not where things are.
+tidy :: Ord k => Time -> Kept k v -> IO (Kept k v)
+tidy now s = do
+  good <- filterM (\(_, e) -> useful e) (Map.toList s.entries)
+  left <- if 2 * length good < most then pure good else filterM (\(_, e) -> maybe True (const False) <$> tryReadMVar e.value) good
+  let entries = Map.fromList left
+  forM_ (Map.toList s.entries) (\(k, e) -> unless (Map.member k entries) (goLeave e.ear))
+  pure (s {entries, tidyAt = min most (max 100 (2 * Map.size entries))})
+  where
+    useful e = tryReadMVar e.value >>= \case
+      Nothing -> pure True
+      Just (Right (ends, _)) | now < ends -> not <$> goRung e.ear
+      _ -> pure False
+
+most :: Int
+most = 10000

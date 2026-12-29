@@ -192,6 +192,7 @@ though, up to twice: with a Postgres that does not wait for the disk, Laravel Go
 | `Lif.Flow` | processes that take long |
 | `Lif.Schedule` | what is done at its hour |
 | `Lif.Live` | what changes reaches the browsers that look at it |
+| `Lif.Cache` | what is asked for often and is dear, kept until it changes |
 | `Lif.Watch`, `Lif.Alarm` | the pages that show all that and command it, and who is told when it goes wrong |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
 | `Lif.Money`, `Lif.Clock` | exact amounts, and days as they are in a zone |

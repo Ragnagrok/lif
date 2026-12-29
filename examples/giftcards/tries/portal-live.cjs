@@ -21,6 +21,11 @@ require('./people.cjs')(({ trial, buy }) => [
     await ana.context.setOffline(true); await buy(buyer, 'Gift card a elección', () => buyer.write('De cuánto', '1.740')); await ana.context.setOffline(false);
     await ana.page.locator('tbody tr', { hasText: '$ 1.740' }).waitFor();
   }),
+  trial('the numbers are remembered, and count what was just sold', async person => {
+    const ana = await person('ana@example.com'), buyer = await person();
+    const sales = async () => (await ana.call('numbers', { last: 'ThisMonth', since: '', until: '', by: 'month', branch: null })).sales;
+    for (let i = 0; i < 2; i++) { const before = await sales(); await buy(buyer, 'El segundo café'); if (!(await sales() > before)) throw new Error('they are ' + before + ' and then ' + await sales()); }
+  }),
   trial('what is asked with a filter is told with it', async person => {
     const ana = await person('ana@example.com'), buyer = await person();
     const asked = []; ana.page.on('request', r => { if (r.url().includes('/live/')) asked.push(decodeURIComponent(r.url())); });

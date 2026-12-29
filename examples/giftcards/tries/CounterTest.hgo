@@ -133,7 +133,7 @@ theNumbersSayWhatBecameOfThem = onDatabase migrations $ \db -> do
         i <- product' db s (plainProduct (show offer) offer) (Units 9 place) Forever
         pure (i, replicateM n ((.code) <$> purchase db i Nothing))
       use code amount = does db (confirm Nothing s (Confirm {code, branch = Nothing, amount, key = ""}))
-      look by last = always db (numbers s (Period {last = Just last, since = "", until = "", by, branch = Nothing}))
+      look by last = always db (numbers (whose s) (Period {last = Just last, since = "", until = "", by, branch = Nothing}))
   (a, cards') <- sells (Card (Fixed (units 500)) Many) Here 5
   (b, more) <- sells (Card (Fixed (units 300)) Many) TheirSystem 1
   (c', free) <- sells (Percent 10 "") Here 1

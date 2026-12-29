@@ -261,6 +261,34 @@ thing would be one to forget in the next screen.
 
 Not there: what is sent is all the state, and not what is different; and a WebSocket, since what the browser says goes in its requests.
 
+## What is dear is kept in memory (2026-12-29)
+
+`Lif.Cache` keeps values in the memory of each process, and forgets them by what `Lif.Live` hears.
+
+- **In memory, and not in a row.** Postgres is there anyway, and a row would be one for all the servers. But a row is a trip and JSON to be read, and it would be written at each change and swept; and what `Lif.Live` tells was already there to forget by.
+
+| The numbers of a merchant, in a second, and the middle of five; `fsync` off | asked by one | by 32 at once |
+| --- | --- | --- |
+| kept in memory | 2,700,000 | 1,860,000 |
+| kept in a row, as JSON of 2.4 KB | 9,600 | 78,500 |
+| made, of 279 sales | 164, 6 ms each | |
+| made, of 100,000 sales | 1.2, 830 ms each | |
+
+A thousand who ask at once with nothing kept are answered in 9 ms with the few sales, and in one second with the many: it is made once. Without it, 32 at once that made it of the few had an `out of shared memory` from Postgres, which keeps a lock for what each
+serializable transaction reads.
+
+- **The types say what is in it.** A cache is a value made once, with the type of its keys and of what it keeps, and there is no table of texts from which something could be read as another type, nor a version to change when that type does: a
+  new program begins with nothing.
+- **It is not a second truth.** What it depends on is a list of the topics that transactions already tell, so there is nothing to call to forget it, nor something to forget to call that is not also a page left with something old.
+- **It listens before it reads,** so what changes in the middle rings, and what was read is given to those who waited and not kept. Who asks after a change that ended never gets what was read before it: if that is still being made, they wait
+  for the next, which is one for all. While nobody hears (the connection was lost, or is not there yet) nothing is kept.
+- **It is made in a thread of its own,** and who asked first may leave: the others still wait for it.
+- **Each process makes its own,** once for each change. With ten servers that is ten times, which is still not once for each request.
+
+In the example they are the numbers of a merchant, a dozen queries over all that it sold. `numbers` took the seat of who asks, and now takes what it depends on, `Whose`, which is also the key: the type says that they are the same for whoever may see them.
+
+Not there: to keep it when the process ends, a size in bytes, and to give the old one while the new one is made.
+
 ## The example: a platform of gift cards
 
 Stores sell gift cards, vouchers and discounts through channels, and redeem them at the counter.

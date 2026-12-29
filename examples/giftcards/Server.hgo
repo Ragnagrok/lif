@@ -25,7 +25,9 @@ import qualified Loads
 import FakeShop
 import Lif.Alarm hiding (News (..))
 import qualified Lif.Alarm as Alarm
+import Lif.Cache
 import Lif.Clock
+import Lif.Live (about)
 import Letters (page)
 import Lif.Words hiding (keep)
 import Words
@@ -40,6 +42,7 @@ import Migrations
 import Network.HTTP.Call (callRoutes)
 import Network.HTTP.Server hiding (Handler, Settings)
 import qualified Network.HTTP.Server as Http
+import Numbers (numbers)
 import Papers
 import Publications (onSale, termsNow)
 import Payouts (assume, closePeriod, formattedPayout, payoutPage, remind, unanswered)
@@ -132,8 +135,10 @@ reminding = labelled (\n -> "payout " ++ show n) (queue "remind-received")
 
 serving :: DB -> Settings -> String -> IO ()
 serving db set port = do
+  -- a dozen queries over all that was sold, asked for by each one who opens the page or changes a filter
+  kept <- remembering db 60 (\(w, _) -> [about moved w.merchant]) (\(w, p) -> always db (numbers w p))
   shopRoutes <- fakeShop "UYU" "permiso-de-prueba" set.address
-  let calls = callRoutes (counted db) (portalOf db set) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set) ++ livesOf db whoIn
+  let calls = callRoutes (counted db) (portalOf db set (remembered kept)) ++ callRoutes (whoAsks db) (staffOf db set) ++ callRoutes (pure . buyerOf) (channelOf db set) ++ livesOf db whoIn
       all' = sessions db set ++ [speech db, fileRoute db, orderRoute db set, heard' db set] ++ rest db set ++ watch db workAt (fmap (maybe False (.staff)) . whoAsks db) ++ [route "GET /docs/partner" (\_ -> pure (html (reference set (groups db set))))] ++ shopRoutes ++ calls ++ [files "/" (orPage "index.html" (directory "web"))]
   listen ("localhost:" ++ port) >>= \case
     Left why -> putStrLn why >> exitWith (ExitFailure 1)

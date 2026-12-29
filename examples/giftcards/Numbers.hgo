@@ -1,5 +1,5 @@
 -- What the sales have been, and what became of them.
-module Numbers (numbers, home) where
+module Numbers (Whose (..), whose, numbers, home) where
 
 import Access
 import Account
@@ -19,6 +19,13 @@ import Lif.Words
 import Periods (ofMonth)
 import Schema
 
+-- All that the numbers depend on, besides what is asked: they are the same for whoever asks, and kept for them.
+data Whose = Whose {merchant :: MerchantsId, zone :: String}
+  deriving (Eq, Ord)
+
+whose :: Seat -> Whose
+whose s = Whose {merchant = s.merchant, zone = s.zone}
+
 -- From a day to another, both in it.
 data Span = Span {zone, since, until :: String}
 
@@ -36,7 +43,7 @@ previous s
 
 data Sums = Sums {orders, codes, buyers :: Int, money, unsettled :: [(String, Money)]}
 
-soldIn :: Seat -> Span -> Tx e Sums
+soldIn :: Whose -> Span -> Tx e Sums
 soldIn s span = do
   counts <- selectOne $ do
     x <- from sales
@@ -54,7 +61,7 @@ soldIn s span = do
 
 -- Redemptions, what they were for, and the uses that were reported: those of
 -- some branches, or all if it is none.
-usedIn :: Seat -> Span -> [BranchesId] -> Tx e (Int, [(String, Money)], Int)
+usedIn :: Whose -> Span -> [BranchesId] -> Tx e (Int, [(String, Money)], Int)
 usedIn s span places = do
   rows <- select $ do
     r <- from redemptions
@@ -72,7 +79,7 @@ usedIn s span places = do
     pure (col countAll)
   pure (sum [n | (_, n, _) <- rows], [(c, m) | (c, _, m) <- rows, not (isZero m)], fromMaybe 0 told)
 
-numbers :: Seat -> Period -> Tx e Numbers
+numbers :: Whose -> Period -> Tx e Numbers
 numbers s asked' = do
   now <- moment
   let today = dayAt s.zone now
@@ -192,10 +199,10 @@ home s branch = do
   let today = dayAt s.zone now
       month = Span {zone = s.zone, since = ofMonth today, until = today}
       free = can s.role SeeNumbers
-  sold <- soldIn s month
-  (used, _, _) <- usedIn s month []
+  sold <- soldIn (whose s) month
+  (used, _, _) <- usedIn (whose s) month []
   let places = case branch of { Just b | null s.mine || BranchesId b `elem` s.mine -> [BranchesId b]; _ -> s.mine }
-  (todayHere, _, _) <- usedIn s (month {since = today}) places
+  (todayHere, _, _) <- usedIn (whose s) (month {since = today}) places
   -- at the counter, what was done there today
   latest <- redemptionsWhere s (if s.role == Counter then anyOf {since = today, branch, size = 5} else anyOf {size = 5})
   working <- selectOne (do { x <- from products; where_ (x.merchantId .== val s.merchant .&& x.status .== tag Active); pure (col countAll) })
