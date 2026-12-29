@@ -1,10 +1,13 @@
--- What a transaction does when Postgres has no room for it.
-module TalkTest (goesAgainWhenThereIsNoRoom, endsIfThereNeverIs) where
+-- What a transaction does when Postgres has no room for it, and how it ends.
+module TalkTest (goesAgainWhenThereIsNoRoom, endsIfThereNeverIs, givesItsConnection, undoesWhatItWrote) where
 
 import Control.Exception (try)
+import Control.Monad
 import Lif.Migration
 import Lif.Sql
+import Lif.Talk (checked, look)
 import Lif.Test
+import System.Timeout (timeout)
 import Test.QuickCheck
 
 -- A sequence is not undone with the transaction that took from it, so it counts the tries.
@@ -24,3 +27,34 @@ endsIfThereNeverIs = onDatabase migrations $ \db -> do
   got <- try (always db (sql [T "select room(1000)"]))
   tries <- always db (sql [T "select last_value from tries"])
   pure ((either (const "failed") (const "went") got, tries) === ("failed", [["=60"]]))
+
+-- However it ends, its connection is there for the next: of those there are, 32, none is left after a few that keep it.
+givesItsConnection :: Property
+givesItsConnection = onDatabase migrations $ \db -> do
+  let changed = T "update lif_flows set why = null where id = 0 returning 1"
+      one = look [T "select 1"]
+      ways =
+        [ ("refuses in Postgres, last", checked "no" changed)
+        , ("refuses in Postgres, and then writes", checked "no" changed >> () <$ sql [T "select nextval('tries')"])
+        , ("refuses what it read", one >>= \_ -> refuse "no")
+        , ("refuses what it wrote", sql [T "select nextval('tries')"] >>= \_ -> refuse "no")
+        , ("refuses at once", refuse "no")
+        , ("reads", () <$ one)
+        , ("breaks", () <$ sql [T "select 1 / 0"])
+        ] :: [(String, Tx String ())]
+      often run t = timeout 5000000 (replicateM_ 40 (void (try (run db t) :: IO (Either String (Either String ())))))
+  kept <- forM ways $ \(name, t) -> do
+    a <- often transaction t
+    b <- often loosely t
+    pure [name | a == Nothing || b == Nothing]
+  pure (concat kept === [])
+
+-- One that wrote and then refuses what it read last leaves nothing, though one that only read ends with it.
+undoesWhatItWrote :: Property
+undoesWhatItWrote = onDatabase migrations $ \db -> do
+  let write = () <$ sql [T "insert into lif_queues (name) values ('it')"]
+      none = look [T "select 1 where false"] >>= \rows -> if null rows then refuse "none" else pure ()
+  a <- transaction db (write >> none)
+  b <- transaction db none
+  left <- always db (look [T "select count(*)::text from lif_queues"])
+  pure ((a, b, left) === (Left "none", Left "none", [["=0"]]))

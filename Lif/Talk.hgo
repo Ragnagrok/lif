@@ -193,7 +193,8 @@ running loose without db (Tx t) before = do
   ended <- finished conn t `onException` goEnd conn
   case ended of
     Right a -> pure (Right a)
-    Left (Refused e) -> pure (Left e)
+    -- if it was Postgres who refused, the transaction is open yet
+    Left (Refused e) -> Left e <$ goEnd conn
     Left Again | goTries conn < 200 -> goPause conn >> running loose without db (Tx t) conn
                | otherwise -> goEnd conn >> error "a transaction met others two hundred times"
     Left Without | Just e <- without -> Left e <$ goEnd conn
