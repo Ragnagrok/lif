@@ -14,6 +14,7 @@ import Lif.Flow
 import Lif.Migration
 import Lif.Queue
 import Lif.Sql
+import Lif.Talk (Raw (..))
 import Lif.Test
 import Test.QuickCheck
 
@@ -27,7 +28,7 @@ written :: DB -> IO [String]
 written db = always db (sql [T "select what from log order by id"]) >>= \rows -> pure [w | [w'] <- rows, Just w <- [get w']]
 
 rows :: DB -> String -> IO [[String]]
-rows db q = always db (sql [T q])
+rows db q = map (map (\(Raw s) -> s)) <$> always db (sql [T q])
 
 numbers :: Queue Int
 numbers = queue "number"
@@ -256,7 +257,7 @@ forgetsAndCancels = onDatabase migrations $ \db -> do
   others <- always db (forgetFailed numbers)
   always db (enqueue numbers 9)
   _ <- always db (start flow 1)
-  waiting <- rows db "select id::text from lif_jobs order by id"
+  waiting <- always db (sql [T "select id::text from lif_jobs order by id"])
   cancelled <- forM [n | [w] <- waiting, Just n <- [get w]] (always db . cancelJob)
   left <- rows db "select queue from lif_jobs"
   pure ((notWaiting, one, others, cancelled, left) === ([False], [True], 2, [True, False], [["=flow f"]]))
@@ -328,7 +329,7 @@ passesWhenItStops = onDatabase migrations $ \db -> do
 -- Many that have nothing to do ask what one does: a look in a second, and a few more after the last job.
 restsWithNothingToDo :: Property
 restsWithNothingToDo = onDatabase migrations $ \db -> do
-  let asked = concatMap (concatMap (maybe [] pure . get)) <$> rows db "select xact_commit::text from pg_stat_database where datname = current_database()" :: IO [Int]
+  let asked = concatMap (concatMap (maybe [] pure . get)) <$> always db (sql [T "select xact_commit::text from pg_stat_database where datname = current_database()"]) :: IO [Int]
   -- a job for a later hour is no reason to look
   always db (addSeconds 7200 <$> moment >>= \t -> enqueueAt t numbers 1)
   withAsync (work db 64 [doing numbers (\_ -> pure ())]) $ \_ -> do

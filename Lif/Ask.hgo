@@ -1,0 +1,25 @@
+-- Asking another service for something, which it does once for each key: what outside and telling do.
+--
+--   outside "charge" (\key -> ask (bank ++ "/charges") key owed) >>= \case
+--     Did _ -> step "paid" ...
+--     Wont _ why -> step "refused" ...
+module Lif.Ask (ask, Said (..)) where
+
+import Data.Json
+import Network.HTTP
+import System.Timeout (timeout)
+
+-- It did it, with what it answered; or it says that it will not, with its status and why, and to ask again is no use.
+data Said = Did Json | Wont Int String
+  deriving (Eq, Show, ToJson, FromJson)
+
+-- POST, as JSON, with the header Idempotency-Key. It is a Left, for it to be asked again, if in ten seconds there is no
+-- answer, and if the answer is that it cannot now: a status from 500 on, or 408, 425 or 429.
+ask :: ToJson a => String -> String -> a -> IO (Either String Said)
+ask url key what = timeout 10000000 (send (withHeader "Idempotency-Key" key (withBody "application/json" (encode what) (request "POST" url)))) >>= pure . \case
+  Nothing -> Left "it did not answer in ten seconds"
+  Just (Left why) -> Left why
+  Just (Right r)
+    | r.status >= 500 || r.status `elem` [408, 425, 429] -> Left ("it answered " ++ show r.status)
+    | r.status >= 200 && r.status < 300 -> Right (Did (either (const JNull) id (decode r.body)))
+    | otherwise -> Right (Wont r.status r.body)

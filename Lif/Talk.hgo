@@ -8,10 +8,19 @@ import qualified Data.String as S
 import qualified Data.Vector as V
 import Data.Vector (Vector)
 
+-- A value as it goes to Postgres and comes from it: "=" and its text, or nothing for NULL. It is a type for it
+-- not to be taken for a text: put makes one of a value, and get reads it.
+newtype Raw = Raw String
+  deriving (Eq, Ord, Show)
+
+-- The text of one that is not NULL.
+plain :: Raw -> String
+plain (Raw s) = S.drop 1 s
+
 -- What a statement is made of: text, a value, a value and its type, a column of a table that has
 -- another name, and those put together, with commas or without. One of many rows, as a sum,
 -- is marked for only.
-data Piece = T String | P String | Typed String String | At String String | Beside Piece Piece | Many [Piece] | Listed [Piece] | OfRows Piece | NoText
+data Piece = T String | P Raw | Typed Raw String | At String String | Beside Piece Piece | Many [Piece] | Listed [Piece] | OfRows Piece | NoText
 
 instance Semigroup Piece where
   a <> b = Beside a b
@@ -36,13 +45,13 @@ foreign import go "github.com/Ragnagrok/lif/pg.Done" goDone :: Conn -> IO ()
 foreign import go type "*github.com/Ragnagrok/lif/pg.Text" Text
 foreign import go "github.com/Ragnagrok/lif/pg.NewText" goNewText :: IO Text
 foreign import go ".Write" goText :: Text -> String -> IO ()
-foreign import go ".Value" goValue :: Text -> String -> String -> IO ()
+foreign import go ".Value" goValue :: Text -> Raw -> String -> IO ()
 foreign import go "github.com/Ragnagrok/lif/pg.Send" goSend :: Conn -> Bool -> Text -> IO Answer
 foreign import go "github.com/Ragnagrok/lif/pg.SendMust" goSendMust :: Conn -> Text -> IO Answer
 foreign import go "github.com/Ragnagrok/lif/pg.SendOnce" goSendOnce :: Conn -> Text -> IO Answer
-foreign import go "github.com/Ragnagrok/lif/pg.Fresh" goFresh :: Conn -> String -> String -> IO String
+foreign import go "github.com/Ragnagrok/lif/pg.Fresh" goFresh :: Conn -> String -> String -> IO Raw
 foreign import go "github.com/Ragnagrok/lif/pg.Moment" goMoment :: Conn -> IO Answer
-foreign import go "github.com/Ragnagrok/lif/pg.Await" goAwait :: Conn -> Answer -> IO (Either String (Vector (Vector String)))
+foreign import go "github.com/Ragnagrok/lif/pg.Await" goAwait :: Conn -> Answer -> IO (Either String (Vector (Vector Raw)))
 foreign import go "github.com/Ragnagrok/lif/pg.Where" goWhere :: Answer -> String
 foreign import go "github.com/Ragnagrok/lif/pg.Careful" goCareful :: Conn -> Bool -> IO Bool
 foreign import go "github.com/Ragnagrok/lif/pg.IsCareful" goIsCareful :: Conn -> IO Bool
@@ -163,6 +172,16 @@ refusing f (Tx t) = Tx $ \c -> t c >>= pure . \case
   where
     as = \case { Refused e -> Refused (f e); Again -> Again; Without -> Without; Broken why -> Broken why }
 
+-- Whether who does this was told to stop: what fails then fails for that, and is nothing to tell anybody.
+stopping :: IO Bool
+stopping = currentContext >>= goEnded >>= pure . either (const True) (const False)
+
+foreign import go ".Err()" goEnded :: Context -> IO (Either String ())
+
+-- What is tried again is not said any more: in a test that makes it fail in every place.
+foreign import go "github.com/Ragnagrok/lif/pg.Hush" hush :: DB -> IO ()
+foreign import go "github.com/Ragnagrok/lif/pg.Hushed" hushed :: DB -> IO Bool
+
 foreign import go ".Close()" close :: DB -> IO ()
 
 connect :: String -> IO DB
@@ -243,8 +262,8 @@ write to' = \case
   OfRows p -> write to' p
   NoText -> pure ()
 
--- What has no word here. Each value is "=" and its text, or "" for NULL.
-sql :: [Piece] -> Tx e [[String]]
+-- What has no word here: sql [T "select name from items where id = ", P (put n)]. Its rows, whose values are read with get.
+sql :: [Piece] -> Tx e [[Raw]]
 sql ps = Tx (sent Sure (map V.toList . V.toList) (saying False (Many ps)))
 
 saying :: Bool -> Piece -> Conn -> IO Answer
@@ -254,7 +273,7 @@ saying reads' p conn = do
   goSend conn reads' text
 
 -- sql, of a statement that only reads.
-look :: [Piece] -> Tx e [[String]]
+look :: [Piece] -> Tx e [[Raw]]
 look ps = Tx (sent Sure (map V.toList . V.toList) (saying True (Many ps)))
 
 -- Goes on only if this select gives a row, and locks it. Nobody waits for it: it is Postgres
@@ -288,13 +307,13 @@ surely (Tx t) = Tx $ \conn -> t conn >>= pure . \case
   Sent MayBreak ask -> Sent Sure ask
   step -> step
 
-sent :: Doubt -> (Vector (Vector String) -> a) -> (Conn -> IO Answer) -> Conn -> IO (Step e a)
+sent :: Doubt -> (Vector (Vector Raw) -> a) -> (Conn -> IO Answer) -> Conn -> IO (Step e a)
 sent doubt f say conn = do
   answer <- say conn
   pure (Sent doubt (either (Left . failure) (Right . f) <$> goAwait conn answer))
 
 -- The rows of an answer, each by its reader.
-reading :: ([String] -> Maybe (a, [String])) -> (Conn -> IO Answer) -> Tx e [a]
+reading :: ([Raw] -> Maybe (a, [Raw])) -> (Conn -> IO Answer) -> Tx e [a]
 reading r say = Tx $ \conn -> do
   answer <- say conn
   pure (Sent MayBreak (either (Left . failure) (rowsOf answer) <$> goAwait conn answer))

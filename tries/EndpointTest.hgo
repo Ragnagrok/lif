@@ -2,7 +2,7 @@
 module EndpointTest
   ( readsWhatItTakes, saysAllThatIsWrong, whatIsNotGivenIsNothing, anAddressThatCannotBeIsNotFound, onlyWhoMayAsks, refusesInItsWords
   , aFailureSaysNothingOfItself, speaksAnotherLanguage, aNumberIsNoText, answersNothing, describesWhatItTakes, everyExampleIsTaken, thePageEscapes, findsMistakes
-  , nullIsNotToLeaveOut, addsToWhatIsAnswered, saysWhatElseHelps, givesAFile
+  , nullIsNotToLeaveOut, addsToWhatIsAnswered, saysWhatElseHelps, givesAFile, whoMayNotIsToldFirst, tellsEachTime
   ) where
 
 import qualified Data.ByteString as B
@@ -136,3 +136,21 @@ givesAFile = ioProperty $ do
   a <- ask "/api/sheet"
   d <- ask "/api/openapi.json"
   pure (conjoin [(a.status, a.body, header "Content-Type" a, header "Content-Disposition" a) === (200, "a,b", Just "text/csv", Just "attachment; filename=\"a.csv\""), counterexample d.body (S.isInfixOf "\"content\":{\"text/csv\"" d.body)])
+
+-- What they sent is wrong too, and they are not told.
+whoMayNotIsToldFirst :: Property
+whoMayNotIsToldFirst = conjoin [ask "ana" `is` (409, "{\"status\":409,\"code\":\"closed\",\"title\":\"It is closed.\"}"), statusOf' (ask "bo") 422]
+  where
+    guarded = (endpoint "POST /it" "It" (inBody "many" (int 1 9) "How many") (1 :: Int) (\_ n -> pure (Right n))) {may = \who -> if who == "ana" then Just Closed else Nothing}
+    ask who = answer (serving (shop {asks = \_ -> pure (Right who)}) [guarded]) (withBody "application/json" "{}" (Network.HTTP.request "POST" "/api/it"))
+    statusOf' go status = ioProperty ((\r -> r.status === status) <$> go)
+
+tellsEachTime :: Property
+tellsEachTime = ioProperty $ do
+  let live = givingLive "GET /free/{day}" "What is free" (inPath "day" day "Which day") [9, 10 :: Int] (\_ d -> pure (if d == "2027-01-01" then Left Closed else Right (Http.events (\give -> give (encode [11 :: Int])))))
+      ask path = answer (serving shop [live] ++ reference shop [live]) (withHeader "Authorization" "Bearer ana" (Network.HTTP.request "GET" path))
+  a <- ask "/api/free/2027-01-02"
+  no <- ask "/api/free/2027-01-01"
+  bad <- ask "/api/free/soon"
+  d <- ask "/api/openapi.json"
+  pure (conjoin [(no.status, bad.status, header "Content-Type" a) === (409, 404, Just "text/event-stream"), counterexample d.body (S.isInfixOf "\"content\":{\"text/event-stream\"" d.body), mistakes [live] === []])

@@ -34,11 +34,11 @@ main = do
     when (who == 1) (forM_ [1 .. 10] (\k -> try (always db (once () ("j" ++ show (i * 10 + k)) () (enqueue (queue "j") (i * 10 + k :: Int)))) >>= either putStrLn pure))
     try (always db (sql [T "insert into away values (", P (put (who * 1000 + i)), T ")"]))))
   let why = [w | Left w <- rs]
-  there <- S.concat . concat <$> always db (sql [T "select count(*)::text from away"])
-  putStrLn (show (length rs) ++ " asked, " ++ show (length why) ++ " told of a failure, " ++ S.drop 1 there ++ " rows")
+  there <- (\rows -> S.concat [n | [r] <- rows, Just n <- [get r]]) <$> always db (sql [T "select count(*)::text from away"])
+  putStrLn (show (length rs) ++ " asked, " ++ show (length why) ++ " told of a failure, " ++ there ++ " rows")
   mapM_ putStrLn (take 3 why)
   let left = always db (sql [T "select (select count(*) from lif_jobs)::text"])
-      waitFor n = left >>= \l -> unless (l == [["=0"]] || n == (0 :: Int)) (threadDelay 200000 >> waitFor (n - 1))
+      waitFor n = left >>= \l -> unless (l == [[put "0"]] || n == (0 :: Int)) (threadDelay 200000 >> waitFor (n - 1))
   waitFor 100
   l <- left
   log' <- always db (sql [T "select (select count(*) from away_log where what not like 'job%')::text, (select count(distinct what) from away_log where what not like 'job%')::text, (select count(*) from away_log where what like 'job%')::text, (select count(distinct what) from away_log where what like 'job%')::text"])
@@ -48,7 +48,7 @@ main = do
   -- cut one after the other, so one of the twenty may meet it more than once
   let sure = [w | w <- why, not (S.isInfixOf "may have been done or not" w)]
   mapM_ (putStrLn . ("this could have been tried again: " ++)) sure
-  when (not (null sure) || length why > 60 || l /= [["=0"]] || log' /= [["=480", "=480", "=500", "=500"]]) exitFailure
+  when (not (null sure) || length why > 60 || l /= [[put "0"]] || log' /= [map put ["480", "480", "500", "500"]]) exitFailure
 
 wrote :: String -> Tx e ()
 wrote what = () <$ sql [T "insert into away_log values (", P (put what), T ")"]

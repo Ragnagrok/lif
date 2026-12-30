@@ -6,6 +6,7 @@ import Control.Monad
 import Control.Monad.Writer
 import qualified Data.String as S
 import Lif.Sql
+import Lif.Talk (plain)
 
 data Migration = Migration { name :: String, does :: [String] }
 
@@ -104,11 +105,11 @@ migrate db migrations = do
         | otherwise -> refuse (m.name ++ " is not what it was when it ran: write another migration" ++ (if S.isInfixOf "_is check" (unlines m.does) then ", and in this one say the constructors that there were (see oneOfThese)" else ""))
       Nothing -> do
         forM_ m.does (\s -> sql [T s])
-        _ <- sql [T "insert into lif_migrations (name, did) values (", P ("=" ++ m.name), T ", ", P ("=" ++ unlines m.does), T ")"]
+        _ <- sql [T "insert into lif_migrations (name, did) values (", P (put m.name), T ", ", P (put (unlines m.does)), T ")"]
         pure [m.name]
   where
     row = \case
-      [n, did] -> (S.drop 1 n, S.drop 1 did)
+      [n, did] -> (plain n, plain did)
       _ -> ("", "")
 
 -- What Líf itself keeps.
@@ -117,11 +118,11 @@ own = do
   -- to change a table, or to look if there is something to change, stops those who use it: a server that starts while
   -- others work does not do it if these are as they were left
   there <- sql [T "select to_regclass('lif_migrations') is not null"]
-  left <- if there == [["=t"]] then sql [T "select did from lif_migrations where name = ", P ("=" ++ lifs)] else pure []
-  unless (left == [["=" ++ unlines ownTables]]) $ do
+  left <- if there == [[put True]] then sql [T "select did from lif_migrations where name = ", P (put lifs)] else pure []
+  unless (left == [[put (unlines ownTables)]]) $ do
     _ <- sql [T "select pg_advisory_xact_lock(7163)"]
     forM_ ownTables (\s -> sql [T s])
-    () <$ sql [T "insert into lif_migrations (name, did) values (", P ("=" ++ lifs), T ", ", P ("=" ++ unlines ownTables), T ") on conflict (name) do update set did = excluded.did, at = now()"]
+    () <$ sql [T "insert into lif_migrations (name, did) values (", P (put lifs), T ", ", P (put (unlines ownTables)), T ") on conflict (name) do update set did = excluded.did, at = now()"]
   where lifs = "the tables of Lif"
 
 ownTables :: [String]
@@ -143,6 +144,7 @@ ownTables =
   , "create table if not exists lif_counts (minute timestamptz not null, queue text not null, done bigint not null, failed bigint not null, again bigint not null, took bigint not null, longest bigint not null, waited bigint not null, primary key (minute, queue))"
   , "create table if not exists lif_flows (id bigint generated always as identity primary key, name text not null, input text not null, job bigint not null, failures bigint not null default 0, why text, started_at timestamptz not null default now(), done_at timestamptz, unique (name, input), unique (job))"
   , "alter table lif_flows add column if not exists hidden boolean not null default false"
+  , "alter table lif_flows add column if not exists mark text not null default ''"
   , "create index if not exists lif_flows_going on lif_flows (id) where done_at is null"
   , "create table if not exists lif_flow_steps (flow bigint not null, n bigint not null, name text not null, result text, until timestamptz, late bigint, at timestamptz not null default now(), primary key (flow, n))"
   , "alter table lif_flow_steps add column if not exists part text not null default '', add column if not exists many bigint"

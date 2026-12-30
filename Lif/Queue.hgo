@@ -31,7 +31,7 @@ import Data.Time (Time, addSeconds, diffSeconds, getCurrentTime)
 import Data.Vector (Vector)
 import qualified Data.Vector as V
 import Lif.Sql hiding ((.=))
-import Lif.Talk (Piece (Listed), surely, unhurried)
+import Lif.Talk (Piece (Listed), hushed, stopping, surely, unhurried)
 import qualified Lif.Talk as Talk
 import System.Log (logError, logWarn)
 import System.Timeout (timeout)
@@ -63,15 +63,15 @@ enqueueOnce :: ToJson a => String -> Queue a -> a -> Tx e Bool
 enqueueOnce key q x = go (5 :: Int)
   where
     go n = do
-      there <- sql [T "select ", T bell, T " from lif_jobs where queue = ", P ("=" ++ q.name), T " and waiting = ", P ("=" ++ key), T " for key share"]
+      there <- sql [T "select ", T bell, T " from lif_jobs where queue = ", P (put q.name), T " and waiting = ", P (put key), T " for key share"]
       if not (null there) || n == 0 then pure False else do
-        made <- sql (written q x [("key", [P ("=" ++ key)]), ("waiting", [P ("=" ++ key)])] ++ [T " on conflict (queue, waiting) where waiting is not null do nothing returning ", T bell])
+        made <- sql (written q x [("key", [P (put key)]), ("waiting", [P (put key)])] ++ [T " on conflict (queue, waiting) where waiting is not null do nothing returning ", T bell])
         if null made then go (n - 1) else pure True
 
 written :: ToJson a => Queue a -> a -> [(String, [Piece])] -> [Piece]
 written q x more = [T ("insert into lif_jobs (" ++ S.intercalate ", " (map fst columns) ++ ") values ("), Listed (map (mconcat . snd) columns), T ")"]
   where
-    columns = [("queue", [P ("=" ++ q.name)]), ("payload", [P ("=" ++ encode x)]), ("label", [P (put (fmap (\f -> f x) q.label))]), ("hidden", [P (put q.hidden)])] ++ more
+    columns = [("queue", [P (put q.name)]), ("payload", [P (put (encode x))]), ("label", [P (put (fmap (\f -> f x) q.label))]), ("hidden", [P (put q.hidden)])] ++ more
 
 -- Tells who waits for jobs, when the transaction ends, that this row of lif_jobs is one that is due.
 -- Postgres ends those that notify one by one, each after the disk has the one before: so of those that are
@@ -91,12 +91,13 @@ data Handler = Handler
   , several :: Maybe Int        -- how many at the same time, in all the processes
   , pace    :: Maybe (Int, Int) -- and how many begin in so many seconds
   , does    :: Job -> IO (Either String End)
-  , begins  :: Maybe (DB -> String -> IO (Vector String)) -- of a flow, what it waits for first (see Lif.Flow's start)
+  , begins  :: Maybe (DB -> String -> IO (Vector Raw)) -- of a flow, what it waits for first (see Lif.Flow's start)
   }
 
 -- One that was taken: its number, what it is given, and which try it is, which no
--- other process that takes it has. alive is where a test may kill who does it.
-data Job = Job {db :: DB, number :: Int, payload :: String, try :: Int, alive :: IO ()}
+-- other process that takes it has. key is for another side to know it by if it is asked again: no other job has it, nor one
+-- with the same number in another database. alive is where a test may kill who does it.
+data Job = Job {db :: DB, number :: Int, payload :: String, try :: Int, key :: String, alive :: IO ()}
 
 -- It was crossed out; it goes on being there, as a flow that waits, or was of another; or it could not go on, and was
 -- put back already.
@@ -118,14 +119,14 @@ doing q f = handling q $ \j -> case decode j.payload of
     j.alive
     pure done
 
--- Work outside, as a mail. It is done once at least: the number of the job,
--- the same in each try, is for who can tell a second time from the first.
-telling :: FromJson a => Queue a -> (Int -> a -> IO (Either String ())) -> Handler
+-- Work outside, as a mail. It is done once at least: the key, the same in each try and of no other job, is for who can
+-- tell a second time from the first (see ask, in Lif.Ask).
+telling :: FromJson a => Queue a -> (String -> a -> IO (Either String ())) -> Handler
 telling q f = handling q $ \j -> case decode j.payload of
   Left why -> pure (Left why)
   Right x -> do
     j.alive
-    f j.number x >>= \case
+    f j.key x >>= \case
       Left why -> pure (Left why)
       Right () -> do
         j.alive
@@ -155,7 +156,7 @@ paced n seconds h = h {pace = Just (max 1 n, max 1 seconds)}
 
 -- A job that was taken: how late it was in milliseconds, why it failed before if it did, and
 -- in how many milliseconds its turn comes.
-data Taken = Taken {number :: Int, queue :: String, payload :: String, try :: Int, label :: Maybe String, hidden :: Bool, waited :: Int, why :: Maybe String, turn :: Int}
+data Taken = Taken {number :: Int, queue :: String, payload :: String, try :: Int, label :: Maybe String, hidden :: Bool, waited :: Int, why :: Maybe String, turn :: Int, key :: String}
 
 -- Takes the next jobs, up to so many, and if there is none says in how many milliseconds there
 -- may be, if that is soon. They are of who asks while it is alive, which is while its
@@ -183,24 +184,24 @@ take' me queues most
   | most <= 0 = pure []
   | otherwise = read' <$> sql
       ([T "with due as materialized (select j.id from (values "] ++ named queues ++ [T ") q(name) cross join lateral (select id, run_at from lif_jobs where queue = q.name and failed_at is null and worker is null and run_at <= now() order by run_at, id limit ", P (put most), T "::bigint for update skip locked) j where not exists (select from lif_queues p where p.name = q.name and p.paused_at is not null) order by j.run_at, j.id limit ", P (put most)
-        , T "::bigint) update lif_jobs set tries = tries + 1, worker = ", P (put me), T ", began_at = now(), waiting = null where id = any(array(select id from due)) returning id, queue, payload, tries, label, hidden, greatest(0, (extract(epoch from now() - run_at) * 1000)::bigint), why"])
+        , T "::bigint) update lif_jobs set tries = tries + 1, worker = ", P (put me), T ", began_at = now(), waiting = null where id = any(array(select id from due)) returning id, queue, payload, tries, label, hidden, greatest(0, (extract(epoch from now() - run_at) * 1000)::bigint), why, coalesce('.' || to_hex((extract(epoch from made_at) * 1000000)::bigint), '')"])
   where
     read' rows =
-      [Taken {number, queue, payload, try, label, hidden, waited, why, turn = 0}
-         | [n, q, p, t, l, h, w, y] <- rows, Just number <- [get n], Just queue <- [get q], Just payload <- [get p], Just try <- [get t], Just label <- [get l], Just hidden <- [get h], Just waited <- [get w], Just why <- [get y]]
+      [Taken {number, queue, payload, try, label, hidden, waited, why, turn = 0, key = queue ++ "-" ++ show number ++ made}
+         | [n, q, p, t, l, h, w, y, m] <- rows, Just number <- [get n], Just queue <- [get q], Just payload <- [get p], Just try <- [get t], Just label <- [get l], Just hidden <- [get h], Just waited <- [get w], Just why <- [get y], Just made <- [get m]]
 
 named :: [String] -> [Piece]
-named queues = [Listed [T "(" <> P ("=" ++ q) <> T "::text)" | q <- queues]]
+named queues = [Listed [T "(" <> P (put q) <> T "::text)" | q <- queues]]
 
 -- Those of a queue that has limits, and in how many milliseconds it may have more, if its pace says it. Who asks has
 -- the row of the queue until it ends, so they are counted one at a time.
 within :: Int -> Handler -> Int -> Tx e ([Taken], [Int])
 within me h most = do
-  let own = sql [T "select array_to_string(array(select (extract(epoch from s) * 1000)::bigint from unnest(starts) s order by s), ' ') from lif_queues where name = ", P ("=" ++ h.queue), T " for update"]
+  let own = sql [T "select array_to_string(array(select (extract(epoch from s) * 1000)::bigint from unnest(starts) s order by s), ' ') from lif_queues where name = ", P (put h.queue), T " for update"]
   -- counted by a statement that sees what those who had the row before did
-  let both' = (,) <$> own <*> sql [T "select (select count(*) from lif_jobs where queue = ", P ("=" ++ h.queue), T " and worker is not null), (extract(epoch from clock_timestamp()) * 1000)::bigint"]
+  let both' = (,) <$> own <*> sql [T "select (select count(*) from lif_jobs where queue = ", P (put h.queue), T " and worker is not null), (extract(epoch from clock_timestamp()) * 1000)::bigint"]
   (rows, counted) <- both' >>= \case
-     ([], _) -> sql [T "insert into lif_queues (name) values (", P ("=" ++ h.queue), T ") on conflict do nothing"] >> both'
+     ([], _) -> sql [T "insert into lif_queues (name) values (", P (put h.queue), T ") on conflict do nothing"] >> both'
      r -> pure r
   case (rows, counted) of
     ([[s]], [[c, t]]) | Just inHand <- get c, Just now <- get t -> do
@@ -212,7 +213,7 @@ within me h most = do
          jobs <- take' me [h.queue] (maybe room (\_ -> min room (length soon)) h.pace)
          let used = take (length jobs) soon
          case h.pace of
-           Just (n, _) | not (null used) -> () <$ sql [T "update lif_queues set starts = array(select to_timestamp(x::float8 / 1000) from unnest(string_to_array(", P ("=" ++ unwords (map show (takeLast n (starts ++ used)))), T ", ' ')) x) where name = ", P ("=" ++ h.queue)]
+           Just (n, _) | not (null used) -> () <$ sql [T "update lif_queues set starts = array(select to_timestamp(x::float8 / 1000) from unnest(string_to_array(", P (put (unwords (map show (takeLast n (starts ++ used))))), T ", ' ')) x) where name = ", P (put h.queue)]
            _ -> pure ()
          pure (if null used then jobs else zipWith (\j at -> j {turn = at - now}) jobs used, [at - now - 500 | at : _ <- [drop (length soon) turns]])
     _ -> pure ([], [])
@@ -254,23 +255,24 @@ performing alive db tally handlers j = do
   when (j.turn > 0) (threadDelay (j.turn * 1000))
   began <- getCurrentTime
   -- one that never ends would keep its worker
-  result <- Exception.try (timeout 300000000 (h.does (Job {db, number = j.number, payload = j.payload, try = j.try, alive})))
+  result <- Exception.try (timeout 300000000 (h.does (Job {db, number = j.number, payload = j.payload, try = j.try, key = j.key, alive})))
   end <- getCurrentTime
   -- who was told to stop leaves its jobs to the others
-  stopped <- currentContext >>= goEnded
+  stopped <- stopping
+  quiet <- hushed db
   let count what = remember tally j what end (max 0 (round (diffSeconds end began * 1000)))
   case either Left (fromMaybe (Left "it took more than five minutes")) result of
     Right JobOver -> count Finished
     Right JobStays -> pure ()
     Right JobBack -> count Again
     Left why | S.isInfixOf death why -> quietly db [T "update lif_jobs set worker = null where id = ", P (put j.number)]
-             | Left _ <- stopped -> pure ()
+             | stopped -> pure ()
              | otherwise -> do
                let about = ["queue" .= j.queue, "job" .= j.number, "try" .= j.try, "why" .= why]
-               if ended then logError "a job failed" about else logWarn "a job will be tried again" about
+               unless quiet (if ended then logError "a job failed" about else logWarn "a job will be tried again" about)
                insisting (quietly db (putBack j why (if ended then Nothing else Just (min h.longest (2 ^ min 20 (j.try - 1))))))
                count (if ended then Failed else Again)
-  when (not (isNothing h.several)) (quietly db [T ("select " ++ told "q" ++ " from (values ("), P ("=" ++ j.queue), T "::text)) v(q)"])
+  when (not (isNothing h.several)) (quietly db [T ("select " ++ told "q" ++ " from (values ("), P (put j.queue), T "::text)) v(q)"])
   where
     -- while it is not written, the job is of this work, and nobody else takes it
     insisting write = Exception.try write >>= either (\why -> logError "the worker" ["why" .= why] >> threadDelay 1000000 >> insisting write) pure
@@ -281,11 +283,9 @@ putBack :: Taken -> String -> Maybe Int -> [Piece]
 putBack j why again =
   [ T "with me as (select id, queue, key from lif_jobs where id = ", P (put j.number), T " and tries = ", P (put j.try)
   , T ("), other as (select 1 from lif_jobs o join me on o.queue = me.queue and o.waiting = me.key where " ++ maybe "false" (\_ -> "true") again ++ "), gone as (delete from lif_jobs where id in (select id from me) and exists (select from other)) ")
-  , T "update lif_jobs set worker = null, why = ", P ("=" ++ why), T ", run_at = now() + make_interval(secs => ", P (put (fromMaybe 0 again))
+  , T "update lif_jobs set worker = null, why = ", P (put why), T ", run_at = now() + make_interval(secs => ", P (put (fromMaybe 0 again))
   , T ("::int), " ++ maybe "failed_at = now()" (\_ -> "waiting = key") again ++ " where id in (select id from me) and not exists (select from other)")
   ]
-
-foreign import go ".Err()" goEnded :: Context -> IO (Either String ())
 
 -- What a process that was killed by a test says: its jobs go to the others, as
 -- those of any that dies.
@@ -338,10 +338,10 @@ writeDown db tally = do
         line d = object ["id" .= d.id, "queue" .= d.queue, "label" .= d.label, "payload" .= d.payload, "hidden" .= d.hidden, "tries" .= d.tries, "waited" .= d.waited, "took" .= d.took, "why" .= d.why, "ago" .= ago d.ended]
         counted (q, c) = object ["queue" .= q, "done" .= c.done, "failed" .= c.failed, "again" .= c.again, "took" .= c.took, "longest" .= c.longest, "waited" .= c.waited]
     r <- Exception.try (bookkeeping db (do
-      _ <- sql [T "insert into lif_counts as c (minute, queue, done, failed, again, took, longest, waited) select date_trunc('minute', now()), x.* from json_to_recordset(", P ("=" ++ encode (map counted (Map.toList t.counts)))
+      _ <- sql [T "insert into lif_counts as c (minute, queue, done, failed, again, took, longest, waited) select date_trunc('minute', now()), x.* from json_to_recordset(", P (put (encode (map counted (Map.toList t.counts))))
         , T "::json) as x(queue text, done bigint, failed bigint, again bigint, took bigint, longest bigint, waited bigint) order by queue on conflict (minute, queue) do update set done = c.done + excluded.done, failed = c.failed + excluded.failed, again = c.again + excluded.again, took = c.took + excluded.took, longest = greatest(c.longest, excluded.longest), waited = greatest(c.waited, excluded.waited)"]
-      unless (null t.latest) (() <$ sql [T "insert into lif_done (id, queue, label, payload, hidden, tries, waited, took, why, ended_at, place) select id, queue, label, payload, hidden, tries, waited, took, why, now() - make_interval(secs => ago / 1000.0), ", P ("=" ++ place)
-        , T "::text from json_to_recordset(", P ("=" ++ encode (map line t.latest)), T "::json) as x(id bigint, queue text, label text, payload text, hidden boolean, tries bigint, waited bigint, took bigint, why text, ago bigint) on conflict do nothing"])))
+      unless (null t.latest) (() <$ sql [T "insert into lif_done (id, queue, label, payload, hidden, tries, waited, took, why, ended_at, place) select id, queue, label, payload, hidden, tries, waited, took, why, now() - make_interval(secs => ago / 1000.0), ", P (put place)
+        , T "::text from json_to_recordset(", P (put (encode (map line t.latest))), T "::json) as x(id bigint, queue text, label text, payload text, hidden boolean, tries bigint, waited bigint, took bigint, why text, ago bigint) on conflict do nothing"])))
     case r of
       Right _ -> pure ()
       -- the database is away: the counts are kept for the next time
@@ -355,7 +355,7 @@ foreign import go "github.com/Ragnagrok/lif/pg.Sweep" goSweep :: DB -> IO ()
 sweep :: DB -> IO ()
 sweep db = goSweep db >> bookkeeping db (do
   mine <- sql [T "select pg_try_advisory_xact_lock(7166, 0)"]
-  when (mine == [["=t"]]) $ do
+  when (mine == [[put True]]) $ do
     _ <- sql [T "delete from lif_done where ended_at < greatest(now() - interval '7 days', (select ended_at from lif_done order by ended_at desc offset 100000 limit 1))"]
     () <$ sql [T "delete from lif_counts where minute < now() - interval '7 days'"])
 
@@ -442,7 +442,7 @@ work db many handlers = living db $ \life -> do
 knowing :: DB -> [Handler] -> IO ()
 knowing db handlers = forM_ [(h.queue, f) | h <- handlers, Just f <- [h.begins]] (\(q, f) -> goKnow db q (f db))
 
-foreign import go "github.com/Ragnagrok/lif/pg.Know" goKnow :: DB -> String -> (String -> IO (Vector String)) -> IO ()
+foreign import go "github.com/Ragnagrok/lif/pg.Know" goKnow :: DB -> String -> (String -> IO (Vector Raw)) -> IO ()
 
 -- Who does jobs says that it is there.
 present :: DB -> Int -> Int -> [Handler] -> IO ()
@@ -450,7 +450,7 @@ present db me many handlers = do
   machine <- goMachine
   process <- goProcess
   age <- goAge
-  quietly db [T "insert into lif_workers (number, machine, process, since, many, queues) values (", P (put me), T ", ", P (put machine), T ", ", P (put process), T ", now() - make_interval(secs => ", P (put age), T "::int), ", P (put many), T ", ", P ("=" ++ encode (map (.queue) handlers)), T ") on conflict do nothing"]
+  quietly db [T "insert into lif_workers (number, machine, process, since, many, queues) values (", P (put me), T ", ", P (put machine), T ", ", P (put process), T ", now() - make_interval(secs => ", P (put age), T "::int), ", P (put many), T ", ", P (put (encode (map (.queue) handlers))), T ") on conflict do nothing"]
 
 -- Those of this work that it does not have: if the connection was lost while it
 -- took them, they are its own and it does not know.
@@ -480,15 +480,15 @@ drainDying alive db handlers = living db $ \life -> do
 
 -- Nobody takes a job of a paused queue, in any process. What was in hand is ended.
 pauseQueue :: Queue a -> Tx e ()
-pauseQueue q = () <$ sql [T "insert into lif_queues (name, paused_at) values (", P ("=" ++ q.name), T ", now()) on conflict (name) do update set paused_at = coalesce(lif_queues.paused_at, now())"]
+pauseQueue q = () <$ sql [T "insert into lif_queues (name, paused_at) values (", P (put q.name), T ", now()) on conflict (name) do update set paused_at = coalesce(lif_queues.paused_at, now())"]
 
 resumeQueue :: Queue a -> Tx e ()
-resumeQueue q = () <$ sql [T "update lif_queues set paused_at = null where name = ", P ("=" ++ q.name), T (" returning " ++ told "name")]
+resumeQueue q = () <$ sql [T "update lif_queues set paused_at = null where name = ", P (put q.name), T (" returning " ++ told "name")]
 
 -- Those that failed the last time: their numbers, and why. The last first.
 failedJobs :: Queue a -> Tx e [(Int, String)]
 failedJobs q = do
-  rows <- sql [T "select id, why from lif_jobs where failed_at is not null and queue = ", P ("=" ++ q.name), T " order by failed_at desc, id desc"]
+  rows <- sql [T "select id, why from lif_jobs where failed_at is not null and queue = ", P (put q.name), T " order by failed_at desc, id desc"]
   pure [(n, fromMaybe "" (get why)) | [i, why] <- rows, Just n <- [get i]]
 
 -- One that failed is as new: it is tried now, and as many times. It says if there was one.
@@ -496,7 +496,7 @@ retryJob :: Int -> Tx e Bool
 retryJob n = not . null <$> sql [T again, T " and id = ", P (put n), T " returning ", T bell]
 
 retryFailed :: Queue a -> Tx e Int
-retryFailed q = length <$> sql [T again, T " and queue = ", P ("=" ++ q.name), T " returning ", T bell]
+retryFailed q = length <$> sql [T again, T " and queue = ", P (put q.name), T " returning ", T bell]
 
 again :: String
 again = "update lif_jobs set failed_at = null, tries = 0, run_at = now() where failed_at is not null"
@@ -505,7 +505,7 @@ forgetJob :: Int -> Tx e Bool
 forgetJob n = not . null <$> sql [T "delete from lif_jobs where failed_at is not null and id = ", P (put n), T " returning 1"]
 
 forgetFailed :: Queue a -> Tx e Int
-forgetFailed q = length <$> sql [T "delete from lif_jobs where failed_at is not null and queue = ", P ("=" ++ q.name), T " returning 1"]
+forgetFailed q = length <$> sql [T "delete from lif_jobs where failed_at is not null and queue = ", P (put q.name), T " returning 1"]
 
 -- One that waits is not done. One that has begun goes on, and a flow is not a job that can be left out: False.
 cancelJob :: Int -> Tx e Bool

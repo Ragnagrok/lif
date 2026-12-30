@@ -16,8 +16,8 @@ data Place = InPath | InQuery | InHeader | InBody
 -- good is whether its example is taken.
 data Input = Input {place :: Place, name, about :: String, must :: Bool, kind :: String, schema :: [(String, Json)], example :: Json, inside :: [Input], good :: Bool}
 
--- sample is an example of what it gives, or the kind of the file that it is.
-data Asked = Asked {method, path, title, about, tag :: String, status :: Int, inputs :: [Input], sample :: Either String Json}
+-- sample is an example of what it gives, or the kind of the file that it is; live, that it is told again each time that it changes.
+data Asked = Asked {method, path, title, about, tag :: String, status :: Int, inputs :: [Input], sample :: Either String Json, live :: Bool}
 
 -- standard is whether what is wrong is answered as RFC 9457 has it.
 data Described = Described {title, version, about, at :: String, bearer, standard :: Bool, asked :: [Asked]}
@@ -44,7 +44,7 @@ operation standard a = object (
       [ show a.status .= object (("description" .= ("It was done." :: String)) : ["content" .= object [either file example a.sample] | a.status /= 204])
       , "default" .= object (("description" .= ("It was not, and why." :: String)) : ["content" .= object ["application/problem+json" .= object ["schema" .= object ["$ref" .= ("#/components/schemas/Problem" :: String)]]] | standard]) ] ])
   where
-    example j = "application/json" .= object ["schema" .= schemaOf j, "example" .= j]
+    example j = (if a.live then "text/event-stream" else "application/json") .= object ["schema" .= schemaOf j, "example" .= j]
     file kind = kind .= object []
     body = [i | i <- a.inputs, i.place == InBody]
     placeName :: Place -> Maybe String
@@ -105,6 +105,7 @@ request base bearer a = el "article" [("id", anchor a)]
     answer = case a.sample of
       _ | a.status == 204 -> el "p" [] [text "It answers 204, with nothing more."]
       Left kind -> el "p" [] [text ("It answers " ++ show a.status ++ ", with the file, "), code kind, text "."]
+      Right j | a.live -> many [el "p" [] [text "It answers with server-sent events, for an EventSource: each has the whole of it, now and each time that it changes."], block "Each data" (encodePretty j)]
       Right j -> block ("Answer " ++ show a.status) (encodePretty j)
     places = [(InPath, "In the address"), (InQuery, "After ? in the address"), (InHeader, "In a header"), (InBody, "In the body, as JSON")]
 

@@ -73,7 +73,8 @@ wrongs db m = always db $ do
   whole <- sql [T "select r.total, r.waits, p.total from (select coalesce(sum(amount), 0) as total, coalesce(sum(amount) filter (where payout_id is null), 0) as waits from redemptions where merchant_id = ", of', T ") r, (select coalesce(sum(gross), 0) as total from payouts where status <> 'Rejected' and merchant_id = ", of', T ") p where r.total <> r.waits + p.total"]
   -- and what a card has left is what was not redeemed of it
   cards <- sql [T "select c.id, c.amount, c.balance from codes c join sales s on s.id = c.sale_id left join redemptions r on r.code_id = c.id where s.merchant_id = ", of', T " and c.amount is not null group by c.id having c.balance <> c.amount - coalesce(sum(r.amount), 0)"]
-  pure (map (("a payout: " ++) . unwords) lines' ++ map (("the whole: " ++) . unwords) whole ++ map (("a code: " ++) . unwords) cards)
+  pure (map (("a payout: " ++) . read') lines' ++ map (("the whole: " ++) . read') whole ++ map (("a code: " ++) . read') cards)
+  where read' row = unwords [fromMaybe "null" v | Just v <- map get row]
 
 -- What may happen, as it may be refused. A payout that was accepted does not
 -- change its sums whatever comes after.
@@ -137,7 +138,7 @@ silence db s = do
   rs <- mapM after [1, 4, 5, 9, 10]
   n <- asked'
   late <- after 11
-  pure (["it was taken as received at " ++ show rs | or rs] ++ ["it was not taken as received" | not late] ++ ["it was asked " ++ show n | n /= [["=1"]]])
+  pure (["it was taken as received at " ++ show rs | or rs] ++ ["it was not taken as received" | not late] ++ ["it was asked " ++ show n | n /= [[put (1 :: Int)]]])
 
 main :: IO ()
 main = do

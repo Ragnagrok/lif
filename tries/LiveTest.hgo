@@ -12,6 +12,7 @@ import Data.Time (diffSeconds, getCurrentTime)
 import Lif.Live
 import Lif.Migration
 import Lif.Sql
+import Lif.Talk (Raw (..))
 import Lif.Test
 import qualified Network.HTTP as Client
 import Network.HTTP.Server
@@ -35,14 +36,14 @@ sell event = do
 
 soldOf :: Int -> Tx String Int
 soldOf event = sql [T "select sold, open from seats where event = ", P (put event)] >>= \case
-  [[n, "=t"]] | Just k <- get n -> pure k
+  [[n, Raw "=t"]] | Just k <- get n -> pure k
   _ -> refuse "it is closed"
 
 -- The same database for another process, which has connections and ears of its own.
 beside :: DB -> (DB -> IO a) -> IO a
 beside db go = do
   url <- fromMaybe "" <$> lookupEnv "DATABASE_URL"
-  name <- always db (sql [T "select current_schema()"]) >>= \r -> pure (S.drop 1 (S.concat (concat r)))
+  name <- always db (sql [T "select current_schema()"]) >>= \r -> pure (S.concat [n | Just n <- map get (concat r)])
   bracket (connect (url ++ (if S.elem '?' url then "&" else "?") ++ "search_path=" ++ name)) close go
 
 until' :: IO Bool -> IO Bool
@@ -72,7 +73,7 @@ isToldWhenItEnds = onDatabase migrations $ \db -> watching db 1 $ \seen -> do
   all' <- readIORef seen
   -- twice in a transaction is once
   rows <- always db (sql [T "select count(*) from lif_changes"])
-  pure ((one, many, all', rows) === (True, True, [4, 1, 0], [["=2"]]))
+  pure ((one, many, all', rows) === (True, True, [4, 1, 0], [[Raw "=2"]]))
 
 isNotToldWhenRefused :: Property
 isNotToldWhenRefused = onDatabase migrations $ \db -> beside db $ \other -> do
@@ -154,7 +155,7 @@ oneConnectionForAll = onDatabase migrations $ \db -> do
     listeners <- always db (sql [T "select count(*) from pg_stat_activity where application_name = 'lif live ' || current_schema()"])
     always db (sell 2)
     then' <- until' ((>= 100) <$> readIORef given)
-    pure ((first, then', listeners) === (True, True, [["=1"]]))
+    pure ((first, then', listeners) === (True, True, [[Raw "=1"]]))
 
 onlyWhatIsFollowed :: Property
 onlyWhatIsFollowed = onDatabase migrations $ \db -> beside db $ \other -> watching other 1 $ \seen -> do

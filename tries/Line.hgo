@@ -40,7 +40,7 @@ main = do
     concat <$> forConcurrently [1 .. many] (\who -> forM [1 .. each] (\i -> one db who i)))
   rows <- always db (sql [T "select who, count(*) from line_taken group by who"])
   counts <- always db (sql [T "select s.id, s.taken, (select count(*) from line_taken t where t.seat = s.id) from line_seats s order by s.id"])
-  let there = Map.fromList [(S.drop 1 who, S.drop 1 n) | [who, n] <- rows]
+  let there = Map.fromList [(who, n) | [who', n'] <- rows, Just who <- [get who'], Just n <- [get n']]
       wrong = [w | w@(who, t) <- told, case Map.lookup who there of
                  Just "1" -> t == DidNot
                  Just _ -> True
@@ -58,11 +58,11 @@ cut db = () <$ try (always db (sql [T "select pg_terminate_backend(pid) from pg_
 
 take' :: Int -> String -> Tx String ()
 take' seat who = do
-  rows <- sql [T "select taken from line_seats where id = ", P ("=" ++ show seat)]
+  rows <- sql [T "select taken from line_seats where id = ", P (put (show seat))]
   when (null rows) (refuse "no seat")
-  changed <- sql [T "update line_seats set taken = taken + 1 where id = ", P ("=" ++ show seat), T " and taken < most returning 1"]
+  changed <- sql [T "update line_seats set taken = taken + 1 where id = ", P (put (show seat)), T " and taken < most returning 1"]
   when (null changed) (refuse "full")
-  () <$ sql [T "insert into line_taken values (", P ("=" ++ who), T ", ", P ("=" ++ show seat), T ")"]
+  () <$ sql [T "insert into line_taken values (", P (put who), T ", ", P (put (show seat)), T ")"]
 
 one :: DB -> Int -> Int -> IO (String, Told)
 one db who i = do

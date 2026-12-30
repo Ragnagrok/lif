@@ -111,7 +111,7 @@ reader u = (\address lang -> Reader {address, lang = langNamed lang}) <$> col u.
 failedJobs' :: String -> Tx e [Int]
 failedJobs' name = do
   rows <- sql [T "select payload from lif_jobs where failed_at is not null and queue = ", P (put name)]
-  pure [n | [p] <- rows, Just n <- [read (S.drop 1 p)]]
+  pure [n | [p] <- rows, Just n <- [get p >>= read]]
 
 -- To everyone of a merchant whose role is one of these. They have it in the portal, and in a mail if they did not say
 -- that they do not want them; who has no portal to look at any more, always.

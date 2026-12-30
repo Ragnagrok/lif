@@ -1,0 +1,72 @@
+-- Another service, that does a thing once for each key: hago test -i . tries/AskTest.hgo
+module AskTest (doesItOnce, saysThatItWillNot, aJobHasAKeyOfItsOwn, noOtherDatabaseHasTheKey, isSaidOnlyWhenNobodyDies) where
+
+import Data.List (nub)
+import qualified Data.String as S
+import Lif.Ask
+import Lif.Flow
+import Lif.Migration
+import Lif.Queue
+import Lif.Sql
+import Lif.Talk (hushed)
+import Lif.Test
+import Test.QuickCheck
+
+migrations :: [Migration]
+migrations = [migration "log" (statement "create table log (what text not null)")]
+
+orders :: Flows Int
+orders = flows "order"
+
+order :: Service -> Int -> Flow ()
+order bank n = outside "charge" (\key -> ask (bank.url ++ "/charges") key n) >>= \said ->
+  step "said" (() <$ sql [T "insert into log (what) values (", P (put (show said)), T ")"])
+
+written' :: DB -> IO [[Maybe String]]
+written' db = map (map get) <$> always db (sql [T "select what from log"])
+
+run :: DB -> ([Handler] -> IO ()) -> [Handler] -> IO ()
+run db work handlers = mapM_ (\_ -> work handlers >> pass db 9) [1 .. 5 :: Int]
+
+-- It did it and nobody was told, then it could not, and then it says it again.
+doesItOnce :: Property
+doesItOnce = survives migrations $ \db work -> withService (\_ before -> case before of { 0 -> ActsAndFails; 1 -> Fails; _ -> Acts }) $ \bank -> do
+  _ <- always db (start orders 7)
+  run db work [flowing orders (order bank)]
+  asked <- bank.done
+  said <- written' db
+  pure ((map (\d -> (d.path, S.takeWhile (/= '.') d.key)) asked, said) === ([("/charges", "order-7")], [[Just "Did (JObject [])"]]))
+
+saysThatItWillNot :: Property
+saysThatItWillNot = onDatabase migrations $ \db -> withService (\_ _ -> Refuses 402) $ \bank -> do
+  _ <- always db (start orders 7)
+  drain db [flowing orders (order bank)]
+  asked <- bank.done
+  times <- bank.times
+  said <- written' db
+  pure ((asked, times, said) === ([], 1, [[Just "Wont 402 \"no\""]]))
+
+mails :: Queue Int
+mails = queue "mails"
+
+aJobHasAKeyOfItsOwn :: Property
+aJobHasAKeyOfItsOwn = onDatabase migrations $ \db -> withService (\_ before -> if before == 0 then ActsAndFails else Acts) $ \bank -> do
+  always db (mapM_ (enqueue mails) [1, 1])
+  run db (drain db) [telling mails (\key n -> fmap (() <$) (ask (bank.url ++ "/mails") key n))]
+  asked <- bank.done
+  times <- bank.times
+  pure ((length asked, length (nub (map (.key) asked)), times) === (2, 2, 4))
+
+-- Two that have the same order and the same job, as one that was made again, and one bank for both.
+noOtherDatabaseHasTheKey :: Property
+noOtherDatabaseHasTheKey = ioProperty $ withService (\_ _ -> Acts) $ \bank -> do
+  mapM_ (\_ -> withDatabase migrations $ \db -> do
+    _ <- always db (start orders 7)
+    always db (enqueue mails 7)
+    drain db [flowing orders (order bank), telling mails (\key n -> fmap (() <$) (ask (bank.url ++ "/mails") key n))]) [1, 2 :: Int]
+  asked <- bank.done
+  pure ((length asked, length (nub (map (.key) asked))) === (4, 4))
+
+-- What fails in every place would hide what matters.
+isSaidOnlyWhenNobodyDies :: Property
+isSaidOnlyWhenNobodyDies = onDatabase migrations (\db -> hushed db >>= \quiet -> pure (quiet === False))

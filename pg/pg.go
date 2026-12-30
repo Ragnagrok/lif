@@ -28,6 +28,7 @@ type Base struct {
 	hub     *hub
 	moments sync.Map     // the first statements of the transactions that ask for their time
 	ending  atomic.Int64 // how long a commit takes, in nanoseconds, more or less
+	hushed  atomic.Bool  // what is tried again is not said: it is a test of that
 	begins  sync.Map     // what the flows of each queue wait for first, by who does them here
 }
 
@@ -51,6 +52,9 @@ func Open(ctx context.Context, url string) (DB, error) {
 	b.turns.base, b.hub = b, newHub(b)
 	return b, nil
 }
+
+func Hush(b DB)        { b.hushed.Store(true) }
+func Hushed(b DB) bool { return b.hushed.Load() }
 
 // Tx is a transaction, as a talk with Postgres. What is sent is kept until an answer is
 // needed, and goes then all at once: many statements take one trip. It has no

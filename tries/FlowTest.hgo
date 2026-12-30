@@ -8,10 +8,12 @@ import Control.Concurrent.Async (async, cancel, mapConcurrently_)
 import Control.Monad
 import Data.IORef
 import Data.List (nub, sort)
+import qualified Data.String as S
 import Lif.Flow
 import Lif.Migration
 import Lif.Queue
 import Lif.Sql
+import Lif.Talk (Raw (..))
 import Lif.Test
 import System.Timeout (timeout)
 import Test.QuickCheck
@@ -36,6 +38,10 @@ data Service = Service {asked :: IORef [String], done :: IORef [String]}
 
 service :: IO Service
 service = Service <$> newIORef [] <*> newIORef []
+
+-- The keys without what each flow has by chance, order-7.1f0c9a3b/charge.
+unmarked :: String -> String
+unmarked key = let (name, rest) = S.breakOn "." key in name ++ S.drop 9 rest
 
 ask :: Service -> String -> IO (Either String Int)
 ask s key = do
@@ -71,7 +77,7 @@ isPaid = survives migrations $ \db work -> do
   log' <- written db
   charged <- readIORef s.done
   left <- always db (sql [T "select (select count(*) from lif_jobs) + (select count(*) from lif_flow_steps) + (select count(*) from lif_flow_signals)"])
-  pure ((told, again, log', sort charged, left) === (True, False, ["held", "paid by Ana, 200", "told"], ["order-7/charge", "order-7/mail"], [["=0"]]))
+  pure ((told, again, log', sort (map unmarked charged), left) === (True, False, ["held", "paid by Ana, 200", "told"], ["order-7/charge", "order-7/mail"], [[Raw "=0"]]))
 
 expires :: Property
 expires = survives migrations $ \db work -> do
@@ -107,7 +113,7 @@ comesBack = onDatabase migrations $ \db -> do
   let body () = do
         step "one" (wrote "one")
         ready <- outside "look" (\_ -> atomicModifyIORef' times (\n -> (n + 1, Right (n :: Int))))
-        step "two" (when (ready >= 0) (sql [T "select count(*) from log"] >>= \r -> refuseWhen (r == [["=1"]]) "not yet"))
+        step "two" (when (ready >= 0) (sql [T "select count(*) from log"] >>= \r -> refuseWhen (r == [[Raw "=1"]]) "not yet"))
         step "three" (wrote "three")
       handlers = [flowing (flows "back") body]
   _ <- always db (start (flows "back") ())
@@ -130,7 +136,7 @@ tellsApart = onDatabase migrations $ \db -> do
   forM_ [1, 2] (\n -> always db (start (flows "f") n))
   settle db (drain db) [flowing (flows "f") body]
   asked <- readIORef s.asked
-  pure ((sort (nub asked), length asked) === (["f-1/charge", "f-1/charge/2", "f-1/mail", "f-2/charge", "f-2/charge/2", "f-2/mail"], 12))
+  pure ((sort (nub (map unmarked asked)), length asked) === (["f-1/charge", "f-1/charge/2", "f-1/mail", "f-2/charge", "f-2/charge/2", "f-2/mail"], 12))
 
 startsOnce :: Property
 startsOnce = onDatabase migrations $ \db -> do
@@ -176,8 +182,8 @@ beginsWaiting = onDatabase migrations $ \db -> do
   begun <- as 2
   drain db handlers
   after <- as 2
-  let waits = filter (\r -> take 1 r `notElem` [["=steps"], ["=asks"], ["=does both"], ["=the first"]])
-  pure (conjoin [all (\r -> r !! 1 == Just "") none === True, waits begun === waits worked, after === worked, length (waits begun) === 6])
+  let waits = filter (\r -> take 1 r `notElem` [[Raw "=steps"], [Raw "=asks"], [Raw "=does both"], [Raw "=the first"]])
+  pure (conjoin [all (\r -> r !! 1 == Just (Raw "")) none === True, waits begun === waits worked, after === worked, length (waits begun) === 6])
 
 -- What is told before it is awaited is kept, in its order.
 toldBefore :: Property
@@ -291,7 +297,7 @@ jobsAreDone = survives migrations $ \db work -> do
   s <- nub . sort <$> readIORef sent
   w <- written db
   left <- always db (sql [T "select count(*) from lif_jobs"])
-  pure ((s, w, left) === ([1, 3], ["2"], [["=0"]]))
+  pure ((s, w, left) === ([1, 3], ["2"], [[Raw "=0"]]))
 
 -- What stops lets go of what it had, though its program goes on.
 passesToTheOther :: Property

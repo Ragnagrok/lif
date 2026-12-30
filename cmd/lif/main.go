@@ -47,14 +47,18 @@ func check(err error) {
 	}
 }
 
+func free(path string) error {
+	if _, err := os.Lstat(path); err == nil {
+		return fmt.Errorf("%s is there already", path)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func begin(dir, replace string) error {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
-		return err
-	}
-	if there, err := os.ReadDir(dir); err == nil && len(there) > 0 {
-		return fmt.Errorf("%s is not empty", dir)
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	if replace != "" {
@@ -65,6 +69,20 @@ func begin(dir, replace string) error {
 	files, err := fs.Sub(lif.Template, "template")
 	if err != nil {
 		return err
+	}
+	// what is there already stays, and nothing of it is written over
+	if err := fs.WalkDir(files, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		return free(filepath.Join(dir, name))
+	}); err != nil {
+		return err
+	}
+	for _, name := range []string{"go.mod", "go.sum"} {
+		if err := free(filepath.Join(dir, name)); err != nil {
+			return err
+		}
 	}
 	if err := os.CopyFS(dir, files); err != nil {
 		return err

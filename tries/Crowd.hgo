@@ -37,5 +37,5 @@ main = do
   putStrLn (show buyers ++ " at once: half were answered in " ++ show (fromMaybe 0 (times !! div buyers 2)) ++ " s, and all in " ++ show (fromMaybe 0 (last times)) ++ " s")
   left <- always db (sql [T "select free::text, (select count(*)::text from crowd_orders) from crowd_events"])
   let sold = length (filter fst rs)
-  when (sold /= seats || left /= [["=0", "=" ++ show seats]]) (putStrLn ("sold " ++ show sold ++ ", and there are " ++ show left) >> exitFailure)
+  when (sold /= seats || left /= [[put (0 :: Int), put seats]]) (putStrLn ("sold " ++ show sold ++ ", and there are " ++ show left) >> exitFailure)
   putStrLn "each seat was sold once"

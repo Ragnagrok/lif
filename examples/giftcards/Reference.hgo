@@ -67,6 +67,7 @@ request set e = S.concat
     answer' = case e.request.sample of
       _ | e.request.status == 204 -> "<p class=\"status\">Responde 204, sin nada más.</p>"
       Download _ -> "<p class=\"status\">Responde 200, con el archivo.</p>"
+      EachTime j _ -> block "Cada vez que cambia" (encodePretty j)
       Data j -> block ("Respuesta " ++ show e.request.status) (encodePretty j)
 
 who :: Maybe May -> String

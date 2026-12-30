@@ -10,13 +10,14 @@
 -- From that it is read, with all that is wrong said at once; answered; and described, in OpenAPI. So a field cannot be
 -- in the reference and not in the program, nor what is answered be of another shape than what the reference shows.
 module Lif.Endpoint
-  ( Endpoint (..), endpoint, givingFile, File (..), Answer (..), serving, reference, Api (..), apiOf, Problem (..), problem, answered, Wrong (..), said
+  ( Endpoint (..), endpoint, givingFile, givingLive, File (..), Answer (..), serving, reference, Api (..), apiOf, Problem (..), problem, answered, Wrong (..), said
   , Takes, Input (..), Place (..), inPath, inQuery, inHeader, inBody, ifGiven, ifChanged
   , Value (..), text, anyText, int, bool, money, day, instant, email, oneOf, listOf, group, json, where', like
   , openApi, mistakes
   ) where
 
 import Control.Exception (try)
+import Control.Monad
 import Data.ByteString (ByteString)
 import Data.Json hiding (field)
 import Data.List (nub)
@@ -28,6 +29,7 @@ import Lif.Html (secured)
 import Lif.Money (Money, amount, parseAmount, units)
 import Lif.Reference
 import Lif.Safe (letterDigits, token)
+import Lif.Talk (stopping)
 import Lif.Words (Say, inWords, wordsFrom)
 import Network.HTTP.Server hiding (json, text)
 import qualified Network.HTTP.Server as Http
@@ -249,15 +251,19 @@ sentAs place name s = case place of
 
 -- who is what the application knows of who asks, and e is why it may refuse. The rest can be changed when it is made:
 -- (endpoint ...) {status = 201, about = "It is held for ten minutes."}. One with the status 204 answers nothing.
+-- may says why who asks may not, if that is known of who they are alone: it is asked before what they sent is read, so who may not is
+-- not told what is wrong with it.
 data Endpoint who e = Endpoint
   { pattern, title, about, tag :: String
   , status :: Int
   , inputs :: [Input]
   , sample :: Answer
+  , may :: who -> Maybe e
   , act :: who -> Request -> IO (Either (Either [(Place, String, Wrong)] e) Answer)
   }
 
-data Answer = Data Json | Download File
+-- Each time is an answer of following, with one of what it tells as an example.
+data Answer = Data Json | Download File | EachTime Json Response
 
 -- kind is as of a header, text/csv.
 data File = File {name, kind :: String, content :: ByteString}
@@ -270,9 +276,14 @@ endpoint pattern title takes sample = asked pattern title takes (Data (toJson sa
 givingFile :: String -> String -> Takes a -> File -> (who -> a -> IO (Either e File)) -> Endpoint who e
 givingFile pattern title takes sample = asked pattern title takes (Download sample) Download
 
+-- One that tells something now and each time that it changes, as server-sent events: what it gives is a Response of Lif.Live's
+-- following, or of followingRemembered, of the type of the example.
+givingLive :: ToJson b => String -> String -> Takes a -> b -> (who -> a -> IO (Either e Response)) -> Endpoint who e
+givingLive pattern title takes sample = asked pattern title takes (EachTime (toJson sample) noContent) (EachTime JNull)
+
 asked :: String -> String -> Takes a -> Answer -> (b -> Answer) -> (who -> a -> IO (Either e b)) -> Endpoint who e
 asked pattern title takes sample given go = Endpoint
-  { pattern, title, about = "", tag = "", status = 200, inputs = takes.inputs, sample
+  { pattern, title, about = "", tag = "", status = 200, inputs = takes.inputs, sample, may = \_ -> Nothing
   , act = \who r -> case bodyOf takes.inputs r >>= \body -> takes.taken (Sent {body, request = Just r}) of
       Left wrong -> pure (Left (Left wrong))
       Right a -> either (Left . Right) (Right . given) <$> go who a }
@@ -321,19 +332,25 @@ answering :: Api who e -> Endpoint who e -> Request -> IO Response
 answering api e r = try go >>= \case
   Right a -> pure a
   Left why -> do
-    logError "a request failed" ["route" .= e.pattern, "why" .= why]
+    -- who asked may have gone, and that is no failure
+    gone <- stopping
+    unless gone (logError "a request failed" ["route" .= e.pattern, "why" .= why])
     pure (writes (problem 500 "internal" "Something of ours failed."))
   where
     writes = maybe answered ($ r) api.written
     go = api.asks r >>= \case
       Left p -> pure (writes p)
+      Right who | Just why <- e.may who -> pure (api.adding who (writes (api.refused r why)))
       Right who -> e.act who r >>= pure . api.adding who . \case
         -- an address that cannot be is of nothing
         Left (Left wrong) | any (\(place, _, _) -> place == InPath) wrong -> writes (problem 404 "not_found" "There is nothing at this address.")
                           | otherwise -> writes ((problem 422 "invalid" "Some of what was sent is not right.") {fields = [(name, why) | (_, name, why) <- wrong]})
         Left (Right why) -> writes (api.refused r why)
         Right a | e.status == 204 -> noContent
-                | otherwise -> withStatus e.status (case a of { Data j -> Http.json j; Download f -> sentFile f })
+                | otherwise -> case a of
+                  Data j -> withStatus e.status (Http.json j)
+                  Download f -> withStatus e.status (sentFile f)
+                  EachTime _ live -> live
 
 sentFile :: File -> Response
 sentFile f = withHeader "Content-Disposition" ("attachment; filename=\"" ++ S.filter (\c -> c >= ' ' && not (S.elem c "\"\\")) f.name ++ "\"") (bytes f.kind f.content)
@@ -364,7 +381,7 @@ whole :: Api who e -> [Endpoint who e] -> Described
 whole api es = Described {title = api.title, version = api.version, about = api.about, at = api.at, bearer = api.bearer, standard = isNothing api.written, asked = map one es}
   where
     one e = let (method, path') = S.breakOn " " e.pattern in
-      Asked {method, path = S.replace "{$}" "" (S.replace "..." "" (api.at ++ S.drop 1 path')), title = e.title, about = e.about, tag = e.tag, status = e.status, inputs = e.inputs, sample = case e.sample of { Data j -> Right j; Download f -> Left f.kind }}
+      Asked {method, path = S.replace "{$}" "" (S.replace "..." "" (api.at ++ S.drop 1 path')), title = e.title, about = e.about, tag = e.tag, status = e.status, inputs = e.inputs, sample = case e.sample of { Data j -> Right j; Download f -> Left f.kind; EachTime j _ -> Right j }, live = case e.sample of { EachTime _ _ -> True; _ -> False }}
 
 -- What the types do not see, for a test, which wants none: what a path has and nobody takes, or the other way; two that are asked in the same way;
 -- a body in a GET; and an example that would be refused.

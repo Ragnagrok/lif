@@ -16,6 +16,7 @@ import Lif.Migration
 import Lif.Queue hiding (Handler)
 import Lif.Schedule
 import Lif.Sql hiding (to)
+import Lif.Talk (Raw (..))
 import Lif.Test
 import Lif.Watch
 import Network.HTTP.Server
@@ -31,7 +32,7 @@ written' :: DB -> IO [String]
 written' db = always db (sql [T "select what from log order by id"]) >>= \rows -> pure [w | [w'] <- rows, Just w <- [get w']]
 
 rows :: DB -> String -> IO [[String]]
-rows db q = always db (sql [T q])
+rows db q = map (map (\(Raw s) -> s)) <$> always db (sql [T q])
 
 charge :: Queue Int
 charge = labelled (\n -> "order " ++ show n) (queue "charge")
@@ -210,7 +211,7 @@ alarmsOnce = onDatabase migrations $ \db -> do
 alarmsAgainIfItComes :: Property
 alarmsAgainIfItComes = onDatabase migrations $ \db -> do
   much <- newIORef 0
-  let over = sql [T "select count(*)::text from log where what = 'bad'"] >>= \r -> pure (if r == [["=0"]] then Nothing else Just "bad")
+  let over = sql [T "select count(*)::text from log where what = 'bad'"] >>= \r -> pure (if r == [[Raw "=0"]] then Nothing else Just "bad")
       see = alarmsNow db [alarm "a" over (\_ -> modifyLog)]
       modifyLog = wrote "told"
       bad = always db (wrote "bad")

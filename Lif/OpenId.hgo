@@ -21,6 +21,7 @@ import Data.Map (Map)
 import qualified Data.String as S
 import Lif.Safe (token)
 import Lif.Sql hiding ((.=))
+import Lif.Talk (plain)
 import Network.HTTP.Server
 import System.Log (logWarn)
 
@@ -76,14 +77,14 @@ leaving db p r who back = do
     Right to -> do
       quick db $ do
         _ <- sql [T "delete from lif_openid where expires_at < now()"]
-        sql [T "insert into lif_openid (state, browser, issuer, nonce, verifier, back, who, expires_at) values (", P (hashed state), T ", ", P (hashed browser), T ", ", P ("=" ++ p.issuer), T ", ", P ("=" ++ nonce), T ", ", P ("=" ++ verifier), T ", ", P ("=" ++ here back), T ", ", P (put who), T ", now() + interval '10 minutes')"]
+        sql [T "insert into lif_openid (state, browser, issuer, nonce, verifier, back, who, expires_at) values (", P (hashed state), T ", ", P (hashed browser), T ", ", P (put p.issuer), T ", ", P (put nonce), T ", ", P (put verifier), T ", ", P (put (here back)), T ", ", P (put who), T ", now() + interval '10 minutes')"]
       pure (Right (setCookie (defaultCookie {maxAge = Just 600, secure = isSecure p}) (cookieOf p) browser (withHeader "Cache-Control" "no-store" (redirect to))))
 
 alphabet :: String
 alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
-hashed :: String -> String
-hashed t = "=" ++ Hash.sha256 t
+hashed :: String -> Raw
+hashed t = put (Hash.sha256 t)
 
 quick :: DB -> Tx () a -> IO a
 quick db tx = loosely db tx >>= either (\_ -> error "it refused, and it could not") pure
@@ -105,9 +106,9 @@ cameBack :: DB -> OpenId -> Request -> IO (String, Came)
 cameBack db p r = do
   let given name = fromMaybe "" (queryParam name r)
   -- it is of this browser, and of no use a second time
-  found <- quick db (sql [T "delete from lif_openid where state = ", P (hashed (given "state")), T " and browser = ", P (hashed (fromMaybe "" (cookie (cookieOf p) r))), T " and issuer = ", P ("=" ++ p.issuer), T " and expires_at > now() returning back, nonce, verifier, who"])
+  found <- quick db (sql [T "delete from lif_openid where state = ", P (hashed (given "state")), T " and browser = ", P (hashed (fromMaybe "" (cookie (cookieOf p) r))), T " and issuer = ", P (put p.issuer), T " and expires_at > now() returning back, nonce, verifier, who"])
   (to, came) <- case found of
-     [[back, nonce, verifier, asker]] -> (S.drop 1 back,) <$> arrived (S.drop 1 nonce) (S.drop 1 verifier) (fromMaybe Nothing (get asker))
+     [[back, nonce, verifier, asker]] -> (plain back,) <$> arrived (plain nonce) (plain verifier) (fromMaybe Nothing (get asker))
      _ -> pure ("/", Failed "this browser had not asked for it, or did more than ten minutes ago, or came back already")
   case came of
     Failed why -> logWarn "nobody signed in" ["with" .= p.issuer, "why" .= why]
@@ -135,7 +136,7 @@ identityOf issuer claims = case fromMaybe "" (text' "sub") of
     verified = Map.lookup "email_verified" claims `elem` [Just (JBool True), Just (JString "true")]
 
 accountOf :: Identity -> Tx e (Maybe Int)
-accountOf who = sql [T "select who from lif_identities where issuer = ", P ("=" ++ who.issuer), T " and subject = ", P ("=" ++ who.subject)] >>= pure . \case
+accountOf who = sql [T "select who from lif_identities where issuer = ", P (put who.issuer), T " and subject = ", P (put who.subject)] >>= pure . \case
   [[n]] -> get n
   _ -> Nothing
 
@@ -143,13 +144,13 @@ accountOf who = sql [T "select who from lif_identities where issuer = ", P ("=" 
 -- this is False. It is for an account that is made for it, in the same transaction.
 link :: Identity -> Int -> Tx e Bool
 link who n = do
-  rows <- sql [T "insert into lif_identities as i (issuer, subject, who) values (", P ("=" ++ who.issuer), T ", ", P ("=" ++ who.subject), T ", ", P (put n), T ") on conflict (issuer, subject) do update set who = i.who returning who"]
-  pure (rows == [["=" ++ show n]])
+  rows <- sql [T "insert into lif_identities as i (issuer, subject, who) values (", P (put who.issuer), T ", ", P (put who.subject), T ", ", P (put n), T ") on conflict (issuer, subject) do update set who = i.who returning who"]
+  pure (rows == [[put n]])
 
 -- An account that is not to be entered so any more, with that issuer; and one that is gone.
 unlink :: String -> Int -> Tx e ()
-unlink issuer n = () <$ sql [T "delete from lif_identities where who = ", P (put n), T " and issuer = ", P ("=" ++ issuer)]
+unlink issuer n = () <$ sql [T "delete from lif_identities where who = ", P (put n), T " and issuer = ", P (put issuer)]
 
 -- The issuers with which an account is entered.
 linked :: Int -> Tx e [String]
-linked n = (\rows -> [S.drop 1 i | [i] <- rows]) <$> sql [T "select distinct issuer from lif_identities where who = ", P (put n), T " order by issuer"]
+linked n = (\rows -> [plain i | [i] <- rows]) <$> sql [T "select distinct issuer from lif_identities where who = ", P (put n), T " order by issuer"]

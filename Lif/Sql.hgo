@@ -14,7 +14,7 @@ module Lif.Sql
   , not_, isNull, isThere, some, orElse, oneOf, contains, lower, dayIn, secondsBetween
   , countAll, countOf, sumOf, totalOf, latest, earliest, only
     -- what has no word here
-  , sql, Piece (T, P)
+  , sql, Piece (T, P), Raw
     -- for the values of an application, and for what Lif.Schema writes
   , SqlType (..), Cast (..), Table (..), Fresh (..), theTable, named, to, Assigned
   ) where
@@ -29,8 +29,8 @@ import Lif.Talk
 -- Values --------------------------------------------------------------
 
 class SqlType a where
-  put :: a -> String
-  get :: String -> Maybe a
+  put :: a -> Raw
+  get :: Raw -> Maybe a
   cast :: Cast a
 
 -- What the database calls a type, as it is written after a value.
@@ -43,42 +43,42 @@ castOf x = of' x cast
     of' _ (Cast t) = t
 
 instance SqlType Int where
-  put n = "=" ++ show n
-  get s = S.stripPrefix "=" s >>= read
+  put n = Raw ("=" ++ show n)
+  get (Raw s) = S.stripPrefix "=" s >>= read
   cast = Cast "::bigint"
 
 instance SqlType String where
-  put s = "=" ++ s
-  get = S.stripPrefix "="
+  put s = Raw ("=" ++ s)
+  get (Raw s) = S.stripPrefix "=" s
   cast = Cast "::text"
 
 instance SqlType Bool where
-  put b = if b then "=t" else "=f"
+  put b = Raw (if b then "=t" else "=f")
   get = \case
-    "=t" -> Just True
-    "=f" -> Just False
+    Raw "=t" -> Just True
+    Raw "=f" -> Just False
     _ -> Nothing
   cast = Cast "::boolean"
 
 -- Postgres keeps millionths of a second. The connection's zone is UTC.
 instance SqlType Time where
-  put t = "=" ++ format "2006-01-02T15:04:05.999999Z07:00" (utc t)
-  get s = S.stripPrefix "=" s >>= either (const Nothing) Just . parse "2006-01-02 15:04:05.999999-07"
+  put t = Raw ("=" ++ format "2006-01-02T15:04:05.999999Z07:00" (utc t))
+  get (Raw s) = S.stripPrefix "=" s >>= either (const Nothing) Just . parse "2006-01-02 15:04:05.999999-07"
   cast = Cast "::timestamptz"
 
 instance SqlType Money where
-  put m = "=" ++ amount m
-  get s = S.stripPrefix "=" s >>= parseAmount
+  put m = Raw ("=" ++ amount m)
+  get (Raw s) = S.stripPrefix "=" s >>= parseAmount
   cast = Cast "::numeric"
 
 instance SqlType Json where
-  put j = "=" ++ encode j
-  get s = S.stripPrefix "=" s >>= either (const Nothing) Just . decode
+  put j = Raw ("=" ++ encode j)
+  get (Raw s) = S.stripPrefix "=" s >>= either (const Nothing) Just . decode
   cast = Cast "::jsonb"
 
 instance SqlType a => SqlType (Maybe a) where
-  put = maybe "" put
-  get "" = Just Nothing
+  put = maybe (Raw "") put
+  get (Raw "") = Just Nothing
   get s = Just <$> get s
   -- also of Nothing, whose type the database would not know
   cast = case cast' of Cast t -> Cast t
@@ -144,14 +144,14 @@ oneOf (Expr e) xs = Expr (T "(" <+> e <+> T " in (" <+> Listed [p | x <- xs, let
 
 -- A text that has another inside, whatever its capitals.
 contains :: Expr String -> String -> Expr Bool
-contains (Expr e) s = Expr (T "(position(lower(" <+> Typed ("=" ++ s) "::text" <+> T ") in lower(" <+> e <+> T ")) > 0)")
+contains (Expr e) s = Expr (T "(position(lower(" <+> Typed (put s) "::text" <+> T ") in lower(" <+> e <+> T ")) > 0)")
 
 lower :: Expr String -> Expr String
 lower = function "lower"
 
 -- 2026-12-28, where it was that day.
 dayIn :: String -> Expr Time -> Expr String
-dayIn zone (Expr t) = Expr (T "to_char(" <+> t <+> T " at time zone " <+> Typed ("=" ++ zone) "::text" <+> T ", 'YYYY-MM-DD')")
+dayIn zone (Expr t) = Expr (T "to_char(" <+> t <+> T " at time zone " <+> Typed (put zone) "::text" <+> T ", 'YYYY-MM-DD')")
 
 secondsBetween :: Expr Time -> Expr Time -> Expr Int
 secondsBetween (Expr a) (Expr b) = Expr (T "extract(epoch from " <+> b <+> T " - " <+> a <+> T ")::bigint")
@@ -255,7 +255,7 @@ leftJoin (Named t) on = Query $ \s ->
 
 joined :: Joined t -> (t Expr -> Row a) -> Row (Maybe a)
 joined (Joined t alias) reader = Row (T ("(" ++ alias ++ " is distinct from null)") : cs) $ \case
-  "=t" : vs -> (\(a, rest) -> (Just a, rest)) <$> r vs
+  Raw "=t" : vs -> (\(a, rest) -> (Just a, rest)) <$> r vs
   _ : vs -> Just (Nothing, drop (length cs) vs)
   [] -> Nothing
   where Row cs r = reader t
@@ -298,7 +298,7 @@ tailOf :: Parts -> Piece
 tailOf s = s.froms <+> s.wheres <+> s.groups <+> s.orders <+> s.lasts
 
 -- What is read of a row: its columns are known before anything runs.
-data Row a = Row [Piece] ([String] -> Maybe (a, [String]))
+data Row a = Row [Piece] ([Raw] -> Maybe (a, [Raw]))
 
 instance Functor Row where
   fmap f (Row cs r) = Row cs (\vs -> fmap (\(a, rest) -> (f a, rest)) (r vs))
@@ -359,7 +359,7 @@ insertGet :: Table t => t Expr -> (t Expr -> Row a) -> Tx e a
 insertGet row what = Tx $ \conn -> case cs of
   -- only the id that the database gives: it may be here already
   [T c] | any (\case { Assigned n (T "default") -> n == c; _ -> False }) (assigned row) -> goFresh conn (tableName row) c >>= \case
-     "" -> waiting' conn
+     Raw "" -> waiting' conn
      i -> case r [i] of
        Just (a, _) -> saying False (inserting' " overriding system value" [[if n == c then Assigned n (Typed i "::bigint") else e | e@(Assigned n _) <- assigned row]] (tableName row)) conn >>= \_ -> pure (Done a)
        Nothing -> waiting' conn
@@ -427,7 +427,7 @@ once other key request (Tx action) = Tx $ \conn -> do
     Right Nothing -> action conn >>= waited >>= \case
       Right a -> do
         text <- goNewText
-        write text (T "insert into lif_once (key, asked, answer) values (" <+> P ("=" ++ key) <+> T ", " <+> P asked <+> T ", " <+> P ("=" ++ encode a) <+> T ")")
+        write text (T "insert into lif_once (key, asked, answer) values (" <+> P (put key) <+> T ", " <+> P asked <+> T ", " <+> P (put (encode a)) <+> T ")")
         Done a <$ goSendOnce conn text
       Left (Refused e) | not again -> look conn >>= \case
         Left why -> pure (Stopped (failure why))
@@ -436,8 +436,8 @@ once other key request (Tx action) = Tx $ \conn -> do
         _ -> goDone conn >> pure (Stopped Again)
       Left s -> pure (Stopped s)
   where
-    asked = "=" ++ encode request
-    look conn = fmap (map V.toList . V.toList) <$> (saying True (T "select asked, answer from lif_once where key = " <+> P ("=" ++ key)) conn >>= goAwait conn)
+    asked = put (encode request)
+    look conn = fmap (map V.toList . V.toList) <$> (saying True (T "select asked, answer from lif_once where key = " <+> P (put key)) conn >>= goAwait conn)
     looked = \case
       Left why -> Left (failure why)
       Right [[was, answer]]

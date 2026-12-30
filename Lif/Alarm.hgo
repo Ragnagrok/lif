@@ -33,13 +33,13 @@ alarm = Alarm
 
 -- A job of the queue that is due has waited for more than so many seconds.
 waitsOver :: Queue a -> Int -> Tx e (Maybe String)
-waitsOver q seconds = sql [T "select floor(extract(epoch from now() - run_at))::bigint from lif_jobs where queue = ", P ("=" ++ q.name), T " and failed_at is null and worker is null and run_at < now() - make_interval(secs => ", P (put seconds), T "::int) order by run_at limit 1"] >>= pure . \case
+waitsOver q seconds = sql [T "select floor(extract(epoch from now() - run_at))::bigint from lif_jobs where queue = ", P (put q.name), T " and failed_at is null and worker is null and run_at < now() - make_interval(secs => ", P (put seconds), T "::int) order by run_at limit 1"] >>= pure . \case
   [[n]] | Just waited <- get n -> Just (q.name ++ ": a job has waited for " ++ show (waited :: Int) ++ " seconds")
   _ -> Nothing
 
 -- Its jobs failed more than so many times in so many minutes, each try counted.
 failsOver :: Queue a -> Int -> Int -> Tx e (Maybe String)
-failsOver q times minutes = sql [T "select coalesce(sum(failed + again), 0)::bigint from lif_counts where queue = ", P ("=" ++ q.name), T " and minute > now() - make_interval(mins => ", P (put minutes), T "::int)"] >>= pure . \case
+failsOver q times minutes = sql [T "select coalesce(sum(failed + again), 0)::bigint from lif_counts where queue = ", P (put q.name), T " and minute > now() - make_interval(mins => ", P (put minutes), T "::int)"] >>= pure . \case
   [[n]] | Just failed <- get n, failed > times -> Just (q.name ++ ": " ++ show failed ++ " tries failed in " ++ show minutes ++ " minutes")
   _ -> Nothing
 
@@ -48,12 +48,12 @@ data Next = Same | Seen | Calms | Begins String | Ends Time
 -- One that began ends when there was not too much for a whole minute, so that one that comes and goes is told once.
 next :: String -> Tx String (Maybe String) -> Tx String Next
 next name over = do
-  rows <- sql [T "select since, calm is not null, coalesce(calm < now() - interval '1 minute', false) from lif_alarms where since is not null and name = ", P ("=" ++ name)]
+  rows <- sql [T "select since, calm is not null, coalesce(calm < now() - interval '1 minute', false) from lif_alarms where since is not null and name = ", P (put name)]
   what <- over
   pure $ case (rows, what) of
     ([[_, _, _]], Just _) -> Seen
-    ([[since, _, "=t"]], Nothing) | Just t <- get since -> Ends t
-    ([[_, "=f", _]], Nothing) -> Calms
+    ([[since, _, on]], Nothing) | get on == Just True, Just t <- get since -> Ends t
+    ([[_, calm, _]], Nothing) | get calm == Just False -> Calms
     ([_], Nothing) -> Same
     (_, Just w) -> Begins w
     _ -> Same
@@ -61,13 +61,13 @@ next name over = do
 -- Looks at each once.
 alarmsNow :: DB -> [Alarm] -> IO ()
 alarmsNow db all' = forM_ all' $ \(Alarm name over tell) -> do
-  let is = P ("=" ++ name)
+  let is = P (put name)
       act = \case
         Same -> pure Same
         Seen -> Seen <$ sql [T "update lif_alarms set seen = now(), calm = null where name = ", is]
         Calms -> Calms <$ sql [T "update lif_alarms set seen = now(), calm = now() where name = ", is]
         Begins what -> do
-          _ <- sql [T "insert into lif_alarms (name, since, seen, why) values (", is, T ", now(), now(), ", P ("=" ++ what), T ") on conflict (name) do update set since = now(), seen = now(), calm = null, why = excluded.why"]
+          _ <- sql [T "insert into lif_alarms (name, since, seen, why) values (", is, T ", now(), now(), ", P (put what), T ") on conflict (name) do update set since = now(), seen = now(), calm = null, why = excluded.why"]
           Begins what <$ tell (Began what)
         Ends since -> do
           _ <- sql [T "update lif_alarms set since = null, calm = null where name = ", is]

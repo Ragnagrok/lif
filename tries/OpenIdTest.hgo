@@ -7,6 +7,7 @@ import Data.List (nub, sort)
 import qualified Data.String as S
 import Lif.OpenId
 import Lif.Sql
+import Lif.Talk (Raw (..))
 import Lif.Test
 import Network.HTTP.Server
 import Test.QuickCheck
@@ -157,4 +158,4 @@ triesAgainLater = trial $ \db _ at -> do
   plain <- answer (site db (at {issuer = "http://accounts.example.com"})) (request "GET" "/in")
   n <- always db (sql [T "select count(*) from lif_openid"])
   good <- trip db at "GET" "/in"
-  pure ((r.status, plain.status, n, S.take 11 good) === (502, 502, [["=0"]], "/ unknown 1"))
+  pure ((r.status, plain.status, n, S.take 11 good) === (502, 502, [[Raw "=0"]], "/ unknown 1"))

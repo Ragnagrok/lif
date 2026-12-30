@@ -245,7 +245,7 @@ createLot seed s n = do
 -- Which of these are of some lot already, in small letters. It is one parameter and not
 -- one for each, of which Postgres takes 65,535.
 inUse :: [String] -> Tx e [String]
-inUse values = concat <$> (map (map (S.drop 1)) <$> sql
+inUse values = (\rows -> [v | [r] <- rows, Just v <- [get r]]) <$> (sql
   [T "with asked as (select distinct lower(x) as value from jsonb_array_elements_text(", P (put (encode values)), T "::jsonb) x) select a.value from asked a where exists (select 1 from codes c where lower(c.value) = a.value) or exists (select 1 from lots l where lower(l.shared) = a.value and l.status <> 'Annulled')"])
 
 least :: Offer -> Money

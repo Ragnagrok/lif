@@ -40,7 +40,7 @@ changed :: ToJson a => Topic a -> a -> Tx e ()
 changed t x = Tx $ \conn -> goChanged conn what >>= \case
   False -> let Tx nothing = pure () in nothing conn
   True -> do
-    let Tx said = () <$ sql [T "insert into lif_changes (what, origin) values (", P ("=" ++ what), T ", ", P (put (goWhose conn)), T (") returning " ++ bell)]
+    let Tx said = () <$ sql [T "insert into lif_changes (what, origin) values (", P (put what), T ", ", P (put (goWhose conn)), T (") returning " ++ bell)]
     said conn
   where About what = about t x
 

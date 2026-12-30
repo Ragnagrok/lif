@@ -9,6 +9,7 @@ import Control.Monad
 import Data.Json ((.=))
 import Data.Time (Time, addSeconds, format, getCurrentTime, parse)
 import Lif.Sql hiding ((.=))
+import Lif.Talk (stopping)
 import System.Log (logError)
 
 -- Its name, when it is after another time, and what it does at one.
@@ -25,13 +26,13 @@ daily hour t = if at > t then at else addSeconds 86400 at
 -- Each one that refuses or fails is said once, and is tried again at the next look; the rest go on.
 tick :: DB -> Time -> [Planned] -> IO ()
 tick db now plans = forM_ plans $ \p@(Planned name after does) -> do
-  done <- try (transaction db (sql [T "select next_at from lif_schedule where name = ", P ("=" ++ name)] >>= \case
+  done <- try (transaction db (sql [T "select next_at from lif_schedule where name = ", P (put name)] >>= \case
     [[t]] | Just at <- get t ->
       if at > now then pure False else do
-        _ <- sql [T "update lif_schedule set next_at = ", P (put (after at)), T ", last_at = ", P (put at), T ", done_at = now(), why = null where name = ", P ("=" ++ name)]
+        _ <- sql [T "update lif_schedule set next_at = ", P (put (after at)), T ", last_at = ", P (put at), T ", done_at = now(), why = null where name = ", P (put name)]
         does at
         pure True
-    _ -> False <$ sql [T "insert into lif_schedule (name, next_at) values (", P ("=" ++ name), T ", ", P (put (after now)), T ")"]))
+    _ -> False <$ sql [T "insert into lif_schedule (name, next_at) values (", P (put name), T ", ", P (put (after now)), T ")"]))
   case done of
     Right (Right True) -> tick db now [p]
     Right (Right False) -> pure ()
@@ -39,11 +40,13 @@ tick db now plans = forM_ plans $ \p@(Planned name after does) -> do
     Left why -> wrong name "failed" why
   where
     wrong name how why = do
-      new <- always db (sql [T "update lif_schedule set why = ", P ("=" ++ why), T " where why is distinct from ", P ("=" ++ why), T "::text and name = ", P ("=" ++ name), T " returning 1"])
+      new <- always db (sql [T "update lif_schedule set why = ", P (put why), T " where why is distinct from ", P (put why), T "::text and name = ", P (put name), T " returning 1"])
       unless (null new) (logError ("what was planned " ++ how) ["name" .= name, "why" .= why])
 
 keep :: DB -> [Planned] -> IO ()
 keep db plans = forever $ do
   now <- getCurrentTime
-  try (tick db now plans) >>= either (\why -> logError "what was planned failed" ["why" .= why]) pure
+  try (tick db now plans) >>= \case
+    Right () -> pure ()
+    Left why -> stopping >>= \stopped -> unless stopped (logError "what was planned failed" ["why" .= why])
   threadDelay 500000

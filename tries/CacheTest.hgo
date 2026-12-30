@@ -12,6 +12,7 @@ import Lif.Cache
 import Lif.Live
 import Lif.Migration
 import Lif.Sql
+import Lif.Talk (Raw (..))
 import Lif.Test
 import qualified Network.HTTP as Client
 import Network.HTTP.Server
@@ -57,7 +58,7 @@ until' is = go (200 :: Int)
 beside :: DB -> (DB -> IO a) -> IO a
 beside db go = do
   url <- fromMaybe "" <$> lookupEnv "DATABASE_URL"
-  name <- always db (sql [T "select current_schema()"]) >>= \r -> pure (S.drop 1 (S.concat (concat r)))
+  name <- always db (sql [T "select current_schema()"]) >>= \r -> pure (S.concat [n | Just n <- map get (concat r)])
   bracket (connect (url ++ (if S.elem '?' url then "&" else "?") ++ "search_path=" ++ name)) close go
 
 isMadeOnce :: Property
@@ -174,7 +175,7 @@ crowd db cache may who go = listen "127.0.0.1:0" >>= \case
 
 shut :: DB -> Tx String ()
 shut _ = sql [T "select sold from seats where event = 2"] >>= \case
-  [["=0"]] -> pure ()
+  [[Raw "=0"]] -> pure ()
   _ -> refuse "it is closed"
 
 -- Fifty look at it, it changes once, and then nobody may: it was made twice, or once more if it was being made.

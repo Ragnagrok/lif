@@ -17,16 +17,29 @@
 --     pass db 600
 --     work (handlers db)
 --     (=== ["expired"]) <$> written db
-module Lif.Test (onDatabase, withDatabase, survives, pass) where
+--
+-- withService is another service, that does a thing once for each key and may fail before or after it:
+--
+--   isCharged = survives migrations $ \db work -> withService (\_ before -> if before == 0 then ActsAndFails else Acts) $ \bank -> do
+--     ...
+--     work (handlers bank.url)
+--     asked <- bank.done
+--     pure (map (.path) asked === ["/charges"])
+module Lif.Test (onDatabase, withDatabase, survives, pass, withService, Service (..), Mood (..), Done (..)) where
 
+import Control.Concurrent.Async (withAsync)
 import Control.Exception (finally)
 import Control.Monad
 import Data.IORef
+import Data.Json (Json (..), decode)
 import qualified Data.String as S
 import Lif.Migration (Migration, migrate)
 import Lif.Queue (Handler, death, drainDying)
 import Lif.Safe (token)
 import Lif.Sql
+import Lif.Talk (hush)
+import Network.HTTP.Server (address, defaultSettings, header, listen, route, serveOn, text, withStatus)
+import qualified Network.HTTP.Server as Http
 import System.Environment (lookupEnv)
 import Test.QuickCheck (Property, Testable, counterexample, ioProperty, property, (.&&.))
 
@@ -53,7 +66,7 @@ survives migrations test = ioProperty (from 0)
     from n = do
       places <- newIORef 0
       let alive = atomicModifyIORef' places (\k -> (k + 1, k + 1)) >>= \k -> when (k == n) (error death)
-      a <- withDatabase migrations (\db -> test db (drainDying alive db))
+      a <- withDatabase migrations (\db -> when (n > 0) (hush db) >> test db (drainDying alive db))
       reached <- readIORef places
       let this = counterexample (if n == 0 then "with nobody killed" else "killed in the place " ++ show n) (property a)
       if reached <= n then pure this else (this .&&.) <$> from (n + 1)
@@ -67,3 +80,35 @@ pass db seconds = always db $ do
   forM_ ["- interval '9000 days'", "+ interval '9000 days' - make_interval(secs => "] $ \by ->
     sql ([T ("update lif_counts set minute = minute " ++ by)] ++ (if S.isInfixOf "secs" by then [P (put seconds), T "::int)"] else []))
   () <$ sql [T "update lif_queues set starts = array(select s - make_interval(secs => ", P (put seconds), T "::int) from unnest(starts) s)"]
+
+-- What a service does when it is asked: it does it; it does it and nobody is told so, with a 502; it does not, with a 503; or it
+-- says that it will not, with this status.
+data Mood = Acts | ActsAndFails | Fails | Refuses Int
+  deriving (Eq, Show)
+
+-- Something that it did: where it was asked, with which Idempotency-Key, and the body.
+data Done = Done {path, key :: String, body :: Json}
+  deriving (Eq, Show)
+
+-- Where it is, what it did, in its order, and how many times it was asked.
+data Service = Service {url :: String, done :: IO [Done], times :: IO Int}
+
+-- One that is there while this is done. What it does is said of the path and of how many times it had been asked for that
+-- same thing. What comes with a key that it did already is answered as the first time, and not done again.
+withService :: (String -> Int -> Mood) -> (Service -> IO a) -> IO a
+withService mood go = do
+  asked <- newIORef []
+  did <- newIORef []
+  listener <- listen "127.0.0.1:0" >>= either error pure
+  let handler r = do
+        let what = Done {path = Http.path r, key = fromMaybe "" (header "Idempotency-Key" r), body = either (const JNull) id (decode r.body)}
+            same d = d.path == what.path && (if what.key == "" then d == what else d.key == what.key)
+        before <- atomicModifyIORef' asked (\as -> (what : as, length (filter same as)))
+        let act = atomicModifyIORef' did (\ds -> (if what.key /= "" && any same ds then ds else what : ds, ()))
+        case mood what.path before of
+          Acts -> Http.json (JObject []) <$ act
+          ActsAndFails -> withStatus 502 (text "who knows") <$ act
+          Fails -> pure (withStatus 503 (text "later"))
+          Refuses status -> pure (withStatus status (text "no"))
+  withAsync (serveOn defaultSettings listener [route "/" handler]) $ \_ ->
+    go (Service {url = "http://" ++ address listener, done = reverse <$> readIORef did, times = length <$> readIORef asked})

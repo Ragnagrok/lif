@@ -42,7 +42,7 @@ newtype Flow a = Flow (Run -> IO (Reached a))
 data Run = Run
   { job      :: Job
   , flow     :: Int
-  , key      :: String   -- its name and what it was given
+  , key      :: String   -- its name, what it was given, and something of its own by chance
   , failures :: Int      -- how many times in a row it could not go on
   , part     :: [Int]    -- which part it is: [3, 1] is the first of its step 3, and [] the flow itself
   , saved    :: Map Int Saved             -- its steps, by their places in it
@@ -116,7 +116,8 @@ step called tx = Flow $ \r -> visit r called $ \_ -> begun r $ do
 -- Something outside the database, as asking another service. It is tried until it
 -- gives a Right, as a step that is refused. It is done once at least: if the
 -- process dies before its result is saved, it is done again. It is given a key, the
--- same each time, by which the other side can tell.
+-- same each time, by which the other side can tell. No other flow has it, nor one of another database with the same ids:
+-- a bank that is asked by two would take the second for done. (Those begun before Líf had that have it not.)
 outside :: (ToJson a, FromJson a) => String -> (String -> IO (Either String a)) -> Flow a
 outside called act = Flow $ \r -> visit r called $ \stepKey -> roomFor r $ begun r $ do
   over <- if null r.limits then pure Nothing else numbered r (\n -> (\w -> (isJust w, w)) <$> orFail (looselyWith another r.job.db (unhurried >> ours r >> (momentIn r >>= ended r n called))))
@@ -150,13 +151,13 @@ await (Signal called) = Flow $ \r -> do
       end <- orFail $ looselyWith another r.job.db $ do
         unhurried
         ours r
-        (told, now) <- (,) <$> look [T "select id, value from lif_flow_signals where flow = ", P (put r.flow), T " and name = ", P ("=" ++ called), T " order by id limit 1"] <*> momentIn r
+        (told, now) <- (,) <$> look [T "select id, value from lif_flow_signals where flow = ", P (put r.flow), T " and name = ", P (put called), T " order by id limit 1"] <*> momentIn r
         case told of
-          [[i, value]] -> case decode (S.drop 1 value) of
+          [[i, value]] -> case decode (plain value) of
               Left why -> pure (Halted [Halt {name = called, until = Nothing, failed = Just (3600, called ++ " was told what it cannot read: " ++ why)}])
               Right a -> do
                 _ <- sql [T "delete from lif_flow_signals where id = ", P i, T "::bigint"]
-                save r n called (Just (S.drop 1 value)) Nothing
+                save r n called (Just (plain value)) Nothing
                 pure (Went a)
           _ -> ended r n called now >>= \case
             Just w -> pure (Late w False)
@@ -186,7 +187,7 @@ within seconds (Flow f) = Flow $ \r -> do
            t <- orFail $ looselyWith another r.job.db $ do
              unhurried
              ours r
-             surely (until' <$> sql [T "insert into lif_flow_steps (flow, n, part, name, until) values (", P (put r.flow), T ", ", P (put n), T ", ", P ("=" ++ dotted r.part), T ", 'within', coalesce((select max(at) from lif_flow_steps where flow = ", P (put r.flow), T " and n = any(", P ("={" ++ S.intercalate "," (map show before) ++ "}"), T "::bigint[])), (select started_at from lif_flows where id = ", P (put r.flow), T ")) + make_interval(secs => ", P (put seconds), T "::int)) returning until"])
+             surely (until' <$> sql [T "insert into lif_flow_steps (flow, n, part, name, until) values (", P (put r.flow), T ", ", P (put n), T ", ", P (put (dotted r.part)), T ", 'within', coalesce((select max(at) from lif_flow_steps where flow = ", P (put r.flow), T " and n = any(", P (numbers before), T "::bigint[])), (select started_at from lif_flows where id = ", P (put r.flow), T ")) + make_interval(secs => ", P (put seconds), T "::int)) returning until"])
            writeIORef r.before [n]
            pure (True, (n, t))
         go r n t False
@@ -277,7 +278,7 @@ opened kind many = Flow $ \r -> do
         _ <- orFail $ looselyWith another r.job.db $ do
           unhurried
           ours r
-          sql [T "insert into lif_flow_steps (flow, n, part, name, many) values (", P (put r.flow), T ", ", P (put n), T ", ", P ("=" ++ dotted r.part), T ", ", P ("=" ++ kind), T ", ", P (put many), T ")"]
+          sql [T "insert into lif_flow_steps (flow, n, part, name, many) values (", P (put r.flow), T ", ", P (put n), T ", ", P (put (dotted r.part)), T ", ", P (put kind), T ", ", P (put many), T ")"]
         pure (True, n)
       r.job.alive
       -- the time of the parts is that of what was before them
@@ -351,7 +352,7 @@ begun r go = case [l.step | l <- r.limits, l.over] of
 
 -- Whether it was told something that is waited for, in SQL.
 toldOf :: Run -> [Halt] -> Piece
-toldOf r hs = Many [T "exists (select from lif_flow_signals where flow = ", P (put r.flow), T " and name in (select json_array_elements_text(", P ("=" ++ encode [h.name | h <- hs, isNothing h.failed]), T "::json)))"]
+toldOf r hs = Many [T "exists (select from lif_flow_signals where flow = ", P (put r.flow), T " and name in (select json_array_elements_text(", P (put (encode [h.name | h <- hs, isNothing h.failed])), T "::json)))"]
 
 -- Sixteen are outside at the same time, of all the parts of a flow.
 roomFor :: Run -> IO a -> IO a
@@ -418,7 +419,7 @@ changed r k was is = "its step " ++ dotted (r.part ++ [k]) ++ " was " ++ was.nam
 
 save :: Run -> Int -> String -> Maybe String -> Maybe Limit -> Tx String ()
 save r n called value over = do
-  _ <- sql [T "insert into lif_flow_steps (flow, n, part, name, result, late, at) values (", P (put r.flow), T ", ", P (put n), T ", ", P ("=" ++ dotted r.part), T ", ", P ("=" ++ called), T ", ", P (put value), T ", ", P (put (fmap (.step) over)), T ", coalesce(", P (put (fmap (.end) over)), T "::timestamptz, now()))"]
+  _ <- sql [T "insert into lif_flow_steps (flow, n, part, name, result, late, at) values (", P (put r.flow), T ", ", P (put n), T ", ", P (put (dotted r.part)), T ", ", P (put called), T ", ", P (put value), T ", ", P (put (fmap (.step) over)), T ", coalesce(", P (put (fmap (.end) over)), T "::timestamptz, now()))"]
   when (r.failures > 0) (() <$ sql [T "update lif_flows set failures = 0, why = null where id = ", P (put r.flow)])
 
 -- Only one that took the job last goes on with it: one that the others thought dead,
@@ -444,7 +445,7 @@ ended r n called now = case [l | Just t <- [now], l <- r.limits, l.end <= t] of
 
 -- The job is let go until then, and what it waits for is said in it.
 rest :: Run -> String -> Maybe Time -> Tx String ()
-rest r called at = () <$ sql [T "update lif_jobs set worker = null, why = null, step = ", P ("=" ++ called), T ", run_at = coalesce(", P (put at), T "::timestamptz, 'infinity') where id = ", P (put r.job.number), T (" returning " ++ bell)]
+rest r called at = () <$ sql [T "update lif_jobs set worker = null, why = null, step = ", P (put called), T ", run_at = coalesce(", P (put at), T "::timestamptz, 'infinity') where id = ", P (put r.job.number), T (" returning " ++ bell)]
 
 orFail :: IO (Either String a) -> IO a
 orFail = (>>= either error pure)
@@ -475,20 +476,20 @@ start :: ToJson a => Flows a -> a -> Tx e Bool
 start (Flows name hidden) x = do
   let input = encode x
   first <- Tx (\conn -> Done . V.toList <$> goBeginning conn (queueOf name) input)
-  let new = [ T "with new as (insert into lif_flows (name, input, hidden, job) select ", P ("=" ++ name), T "::text, ", P ("=" ++ input), T "::text, ", P (put hidden)
-            , T "::boolean, nextval('lif_jobs_id_seq') on conflict do nothing returning id, job, input, hidden)" ]
+  let new = [ T "with new as (insert into lif_flows (name, input, hidden, job, mark) select ", P (put name), T "::text, ", P (put input), T "::text, ", P (put hidden)
+            , T "::boolean, nextval('lif_jobs_id_seq'), left(gen_random_uuid()::text, 8) on conflict do nothing returning id, job, input, hidden)" ]
   surely $ not . null <$> sql (new ++ case first of
     [ns, seconds, called, least] ->
       [ T ", timed as (insert into lif_flow_steps (flow, n, name, until) select new.id, w.n, 'within', now() + make_interval(secs => w.seconds) from new, unnest(", P ns, T "::bigint[], ", P seconds
-      , T "::int[]) w(n, seconds)) insert into lif_jobs (id, queue, payload, hidden, step, run_at) overriding system value select job, ", P ("=" ++ queueOf name), T "::text, input, hidden, ", P called
+      , T "::int[]) w(n, seconds)) insert into lif_jobs (id, queue, payload, hidden, step, run_at) overriding system value select job, ", P (put (queueOf name)), T "::text, input, hidden, ", P called
       , T "::text, coalesce(now() + make_interval(secs => ", P least, T "::int), 'infinity') from new returning id, ", T bell ]
-    _ -> [T " insert into lif_jobs (id, queue, payload, hidden) overriding system value select job, ", P ("=" ++ queueOf name), T "::text, input, hidden from new returning id, ", T bell])
+    _ -> [T " insert into lif_jobs (id, queue, payload, hidden) overriding system value select job, ", P (put (queueOf name)), T "::text, input, hidden from new returning id, ", T bell])
 
-foreign import go "github.com/Ragnagrok/lif/pg.Beginning" goBeginning :: Conn -> String -> String -> IO (Vector String)
+foreign import go "github.com/Ragnagrok/lif/pg.Beginning" goBeginning :: Conn -> String -> String -> IO (Vector Raw)
 
 -- What one waits for first, as start writes it: the places of its withins and their seconds, the name of what is
 -- awaited, and the seconds that it is awaited for, which may be none. Nothing at all if it does not begin so.
-beginning :: FromJson a => String -> (a -> Flow ()) -> DB -> String -> IO (Vector String)
+beginning :: FromJson a => String -> (a -> Flow ()) -> DB -> String -> IO (Vector Raw)
 beginning name body db payload = case decode payload of
   Left _ -> pure V.empty
   Right x -> do
@@ -498,14 +499,17 @@ beginning name body db payload = case decode payload of
     before <- newIORef []
     withins <- newIORef []
     whole <- wholeOf Map.empty 1
-    let r = Run {job = Job {db, number = 0, payload, try = 0, alive = pure ()}, flow = 0, key = name, failures = 0, part = [], saved = Map.empty, place, names, at, before, limits = [], most = 3600, left = pure False, ahead = Just withins, whole}
+    let r = Run {job = Job {db, number = 0, payload, try = 0, key = "", alive = pure ()}, flow = 0, key = name, failures = 0, part = [], saved = Map.empty, place, names, at, before, limits = [], most = 3600, left = pure False, ahead = Just withins, whole}
     end <- Exception.try (let Flow run = body x in run r)
     called <- readIORef at
     ws <- readIORef withins
     pure $ case end of
-      Right (Waits inside) -> V.fromList [array (map fst ws), array (map snd ws), "=" ++ called, maybe "" (\s -> "=" ++ show s) (minimum [s | (n, s) <- ws, n `elem` inside])]
+      Right (Waits inside) -> V.fromList [numbers (map fst ws), numbers (map snd ws), put called, put (minimum [s | (n, s) <- ws, n `elem` inside])]
       _ -> V.empty
-  where array ns = "={" ++ S.intercalate "," (map show ns) ++ "}"
+
+-- Many, as an array of Postgres.
+numbers :: [Int] -> Raw
+numbers ns = put ("{" ++ S.intercalate "," (map show ns) ++ "}")
 
 queueOf :: String -> String
 queueOf name = "flow " ++ name
@@ -516,13 +520,13 @@ tell :: (ToJson a, ToJson b) => Flows a -> a -> Signal b -> b -> Tx e Bool
 tell (Flows name _) x (Signal what) value = do
   -- the job first, as who goes on with the flow locks it
   surely $ not . null <$> sql
-    [ T "with told as (update lif_jobs set run_at = least(run_at, now()) where id = (select job from lif_flows where name = ", P ("=" ++ name), T " and input = ", P ("=" ++ encode x)
-    , T " and done_at is null) returning id, queue, run_at) insert into lif_flow_signals (flow, name, value) select f.id, ", P ("=" ++ what), T "::text, ", P ("=" ++ encode value)
+    [ T "with told as (update lif_jobs set run_at = least(run_at, now()) where id = (select job from lif_flows where name = ", P (put name), T " and input = ", P (put (encode x))
+    , T " and done_at is null) returning id, queue, run_at) insert into lif_flow_signals (flow, name, value) select f.id, ", P (put what), T "::text, ", P (put (encode value))
     , T "::text from told join lif_flows f on f.job = told.id returning (select ", T bell, T " from told)"
     ]
 
-woken :: String -> String -> Tx e [[String]]
-woken name input = sql [T "update lif_jobs set run_at = least(run_at, now()) where id = (select job from lif_flows where name = ", P ("=" ++ name), T " and input = ", P ("=" ++ input), T " and done_at is null) returning id, ", T bell]
+woken :: String -> String -> Tx e [[Raw]]
+woken name input = sql [T "update lif_jobs set run_at = least(run_at, now()) where id = (select job from lif_flows where name = ", P (put name), T " and input = ", P (put input), T " and done_at is null) returning id, ", T bell]
 
 -- One that could not go on, and waits to try again, tries now: what it needed is there. It says whether there is such
 -- a one, that has not ended.
@@ -535,7 +539,7 @@ flowing (Flows name _) body = (\h -> h {begins = Just (beginning name body)}) $ 
   Left why -> pure (Left why)
   Right x -> loosely job.db (load job name) >>= \case
     Left why -> pure (Left why)
-    Right (flow, failures, steps) -> do
+    Right (flow, (failures, mark), steps) -> do
       place <- newIORef 0
       names <- newIORef Map.empty
       at <- newIORef ""
@@ -545,7 +549,7 @@ flowing (Flows name _) body = (\h -> h {begins = Just (beginning name body)}) $ 
       whole <- wholeOf parts (maybe 1 (+ 1) (maximum [s.n | (_, s) <- steps]))
       let -- when a test kills who does it, no part of it goes on
         alive = readIORef dead >>= \d -> when d (error death) >> (job.alive `Exception.onException` writeIORef dead True)
-        r = Run {job = job {alive}, flow, key = name ++ "-" ++ job.payload, failures, part = [], saved = Map.findWithDefault Map.empty "" parts, place, names, at, before, limits = [], most = 3600, left = pure False, ahead = Nothing, whole}
+        r = Run {job = job {alive}, flow, key = name ++ "-" ++ job.payload ++ (if mark == "" then "" else "." ++ mark), failures, part = [], saved = Map.findWithDefault Map.empty "" parts, place, names, at, before, limits = [], most = 3600, left = pure False, ahead = Nothing, whole}
         Flow run = body x
       end <- Exception.try (run r)
       gone <- readIORef whole.gone
@@ -566,15 +570,15 @@ wholeOf parts first = do
   send next first
   Whole parts next <$> newIORef 0 <*> newChannel 16 <*> newIORef Map.empty <*> newIORef []
 
--- Its number, how many times in a row it could not go on, and its steps, each with its part.
-load :: Job -> String -> Tx String (Int, Int, [(String, Saved)])
+-- Its number, how many times in a row it could not go on and what its keys have by chance, and its steps, each with its part.
+load :: Job -> String -> Tx String (Int, (Int, String), [(String, Saved)])
 load job name = do
   (found, rows) <- (,)
-    <$> look [T "select id, failures from lif_flows where job = ", P (put job.number), T " and name = ", P ("=" ++ name), T " and input = ", P ("=" ++ job.payload)]
+    <$> look [T "select id, failures, mark from lif_flows where job = ", P (put job.number), T " and name = ", P (put name), T " and input = ", P (put job.payload)]
     <*> look [T "select s.n, s.part, s.name, s.result, s.until, s.late, s.many from lif_flow_steps s join lif_flows f on f.id = s.flow where f.job = ", P (put job.number), T " order by s.n"]
   case found of
-    [[i, f]] | Just flow <- get i, Just failures <- get f ->
-        pure (flow, failures, [(S.drop 1 part, Saved {n, name = S.drop 1 called, result = fromMaybe Nothing (get result), until = fromMaybe Nothing (get until), late = fromMaybe Nothing (get late), many = fromMaybe Nothing (get many)}) | [n', part, called, result, until, late, many] <- rows, Just n <- [get n']])
+    [[i, f, m]] | Just flow <- get i, Just failures <- get f ->
+        pure (flow, (failures, plain m), [(plain part, Saved {n, name = plain called, result = fromMaybe Nothing (get result), until = fromMaybe Nothing (get until), late = fromMaybe Nothing (get late), many = fromMaybe Nothing (get many)}) | [n', part, called, result, until, late, many] <- rows, Just n <- [get n']])
     _ -> refuse "there is no such flow"
 
 finish :: Run -> Tx String ()
@@ -594,16 +598,17 @@ halt r name halts' = do
         _ -> Just (S.intercalate "\n" (some [called ++ ": " ++ w | (called, w) <- failing]))
       places = S.intercalate ", " (some (if null failing then map (.name) halts' else map fst failing))
       some xs = take 5 xs ++ ["and " ++ show (length xs - 5) ++ " more" | length xs > 5]
-  forM_ why (\w -> logWarn "a flow will be tried again" ["flow" .= name, "of" .= r.job.payload, "why" .= w])
+  quiet <- hushed r.job.db
+  unless quiet $ forM_ why (\w -> logWarn "a flow will be tried again" ["flow" .= name, "of" .= r.job.payload, "why" .= w])
   looselyWith another r.job.db $ do
     unhurried
     ours r
     times <- case why of
       Nothing -> pure 1
-      Just w -> sql [T "update lif_flows set failures = failures + 1, why = ", P ("=" ++ w), T " where id = ", P (put r.flow), T " returning failures"] >>= \rows -> pure (case rows of { [[n]] | Just k <- get n -> k; _ -> 1 })
+      Just w -> sql [T "update lif_flows set failures = failures + 1, why = ", P (put w), T " where id = ", P (put r.flow), T " returning failures"] >>= \rows -> pure (case rows of { [[n]] | Just k <- get n -> k; _ -> 1 })
     let wait = if null halts' then Just 0 else fmap (\most -> min most (2 ^ min 20 (times - 1))) (minimum [most | Halt {failed = Just (most, _)} <- halts']) :: Maybe Int
     -- what it was told while its other parts were at something
-    _ <- sql [T "update lif_jobs set worker = null, why = ", P (put why), T ", step = ", P ("=" ++ places), T ", run_at = case when ", toldOf r halts', T " then now() else coalesce(least(now() + make_interval(secs => ", P (put wait), T "::int), ", P (put (minimum [t | Halt {until = Just t} <- halts'])), T "::timestamptz), 'infinity') end where id = ", P (put r.job.number), T (" returning case when run_at <= now() then " ++ bell ++ " end")]
+    _ <- sql [T "update lif_jobs set worker = null, why = ", P (put why), T ", step = ", P (put places), T ", run_at = case when ", toldOf r halts', T " then now() else coalesce(least(now() + make_interval(secs => ", P (put wait), T "::int), ", P (put (minimum [t | Halt {until = Just t} <- halts'])), T "::timestamptz), 'infinity') end where id = ", P (put r.job.number), T (" returning case when run_at <= now() then " ++ bell ++ " end")]
     pure (if null failing then JobStays else JobBack)
 
 -- A flow that cannot go on, since when it was started, and why.
@@ -614,4 +619,4 @@ data Trouble = Trouble {name :: String, of' :: String, since :: Time, why :: Str
 troubled :: Tx e [Trouble]
 troubled = do
   rows <- look [T "select name, input, started_at, why from lif_flows where failures > 0 and done_at is null order by id"]
-  pure [Trouble {name = S.drop 1 name, of' = S.drop 1 input, since, why = S.drop 1 why} | [name, input, at, why] <- rows, Just since <- [get at]]
+  pure [Trouble {name = plain name, of' = plain input, since, why = plain why} | [name, input, at, why] <- rows, Just since <- [get at]]

@@ -21,6 +21,7 @@ is as it is, and what each trial showed.
 | `Lif.Endpoint` | a request of an API said once: from that it is read, with all that is wrong at once, answered, and described in a page and in OpenAPI |
 | `Lif.Queue`, `Lif.Mail` | work for later, written in the transaction that asks for it |
 | `Lif.Flow` | what takes long, written from beginning to end: it goes on after a crash from where it was |
+| `Lif.Ask` | asking another service for something that it does once for each key, and telling a no from a "not now" |
 | `Lif.Watch`, `Lif.Alarm` | a page of the server, behind your own check, that shows the work in the background, says what is wrong first, and commands it; and who is told when there is too much |
 | `Lif.Live` | what changes reaches the browsers that look at it, from whichever server: told if the transaction ends well, and never left with something old |
 | `Lif.Cache` | what is asked for often and is dear, kept in memory until a transaction says that it changed |

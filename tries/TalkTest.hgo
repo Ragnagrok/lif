@@ -5,7 +5,7 @@ import Control.Exception (try)
 import Control.Monad
 import Lif.Migration
 import Lif.Sql
-import Lif.Talk (checked, look)
+import Lif.Talk (Raw (..), checked, look)
 import Lif.Test
 import System.Timeout (timeout)
 import Test.QuickCheck
@@ -20,13 +20,13 @@ migrations =
 goesAgainWhenThereIsNoRoom :: Property
 goesAgainWhenThereIsNoRoom = onDatabase migrations $ \db -> do
   got <- always db (sql [T "select room(9)"])
-  pure (got === [["=9"]])
+  pure (got === [[Raw "=9"]])
 
 endsIfThereNeverIs :: Property
 endsIfThereNeverIs = onDatabase migrations $ \db -> do
   got <- try (always db (sql [T "select room(1000)"]))
   tries <- always db (sql [T "select last_value from tries"])
-  pure ((either (const "failed") (const "went") got, tries) === ("failed", [["=60"]]))
+  pure ((either (const "failed") (const "went") got, tries) === ("failed", [[Raw "=60"]]))
 
 -- However it ends, its connection is there for the next: of those there are, 32, none is left after a few that keep it.
 givesItsConnection :: Property
@@ -57,4 +57,4 @@ undoesWhatItWrote = onDatabase migrations $ \db -> do
   a <- transaction db (write >> none)
   b <- transaction db none
   left <- always db (look [T "select count(*)::text from lif_queues"])
-  pure ((a, b, left) === (Left "none", Left "none", [["=0"]]))
+  pure ((a, b, left) === (Left "none", Left "none", [[Raw "=0"]]))

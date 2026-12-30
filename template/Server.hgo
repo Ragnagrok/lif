@@ -27,4 +27,4 @@ setting name = lookupEnv name >>= \case
 
 -- The work that is not done in a request.
 handlers :: [Handler]
-handlers = [telling written (\job n -> Right <$> putStrLn ("job " ++ show job ++ ": note " ++ show n))]
+handlers = [telling written (\key n -> Right <$> putStrLn ("job " ++ key ++ ": note " ++ show n))]

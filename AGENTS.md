@@ -3,13 +3,14 @@
 Líf is a backend framework for [Hago](https://github.com/Ragnagrok/hago/blob/main/AGENTS.md), whose page is to be read first: Hago looks
 like Haskell and is strict. This one says all that a server needs of Líf, with every name; `hago api Lif.Sql` lists the rest.
 `go run github.com/Ragnagrok/lif/cmd/lif@latest new DIR` writes an application to begin with, that of [template](template): tables, transactions, an API over HTTP, a job and tests.
+[examples/boxoffice](examples/boxoffice) is a whole one, small: what is held for ten minutes, paid, cancelled and given back, with a bank and mails that fail. Read it before one of that kind.
 
 ## The commands
 
 ```sh
 hago run Lif.hgo schema               # after changing Migrations.hgo: writes Schema.hgo. DATABASE_URL is any Postgres, left as it was
 hago verify                           # after each change: lays out, checks every file and runs the tests, which use DATABASE_URL too
-hago build Server.hgo -o bin/server   # the program
+hago build Server.hgo -o bin/server   # the program. Not hago verify -o: there are two, this and Lif.hgo, the commands
 ```
 
 ## Tables
@@ -82,7 +83,7 @@ sell item quantity = do
   `_ <- update ...`) is not waited for. So do not join by hand, or write a statement that does it all, to save trips.
 - **What there may be none left of** is `updateOr SoldOut events (\e -> [e.free .= e.free .- val n]) (\e -> e.id .== val i .&& e.free .>= val n)`: it refuses if it changed nothing.
 - **Expressions:** `val x` is a value and `tag Placed` a constructor; `.==`, `./=`, `.<`, `.<=`, `.>`, `.>=`, `.&&`, `.||`, `not_`, `.+`, `.-`, `isNull`,
-  `isThere`, `orElse e other` (coalesce), `oneOf e [a, b]`, `lower`, `contains e "text"`. A column that may be null is an `Expr (Maybe a)`: compare it with `some e`, or
+  `isThere`, `orElse e other` (coalesce), `oneOf e [a, b]` (`Lif.Endpoint` has another `oneOf`: hide one in a module with both), `lower`, `contains e "text"`. A column that may be null is an `Expr (Maybe a)`: compare it with `some e`, or
   with `val (Just x)`.
 - **Rows:** `col e` reads one, `tagged o.status` what `tag` wrote (the type derives `Read`, `Show`), `refine :: (a -> Maybe b) -> Row a -> Row b` makes of it what not every row is.
 - **A query:** `from`, `where_`, `whenJust_ m (\x -> condition)`, `ascending e`, `descending e`, `page size skip`, `groupBy_ e`, with `countAll`, `countOf e`, `sumOf e` (of an `Int`), `totalOf e` (of `Money`),
@@ -91,7 +92,8 @@ sell item quantity = do
 - **An id says which row it is, and not which came first:** some are asked for ahead of time, so of two rows of the same second the later may have the smaller. What is "the latest" is so by a column of time.
 - **To change:** `insert row`, `insertAll rows`, `insertGet row (\r -> col r.id)`; `update orders (\o -> [o.status .= tag Paid, o.paidAt .= val (Just now)]) (\o -> o.id .== val n)` and
   `delete orders (\o -> ...)` give how many rows they changed. `Data.Json` has a `.=` too: hide one of them (`import Lif.Sql hiding ((.=))`).
-- **What has no word here** is `sql [T "select ... where id = ", P (put n)] :: Tx e [[String]]`, whose values are read with `get`.
+- **What has no word here** is `sql [T "select ... where id = ", P (put n)] :: Tx e [[Raw]]`. A `Raw` is a value as Postgres wrote it, or NULL, and `get :: Raw -> Maybe a` reads it: `[[n, at]] | Just n' <- get n -> ...`; one that may be null, as a `Maybe` inside: `get at :: Maybe (Maybe Time)`.
+- **A `unique` that another transaction got to first** makes this one run again, and then the query that looks first finds the row: say it with a `refuse` there, and it is never a 500.
 - **`attempt tx`** gives an `Either` and goes on; **`refusing f tx`** changes what it refuses with.
 
 ## An API
@@ -125,12 +127,14 @@ requests db =
 - **Where:** `inPath`, `inQuery`, `inHeader`, `inBody`. **What:** `text most`, `anyText most` (also an empty one), `int least most`, `bool`, `money`, `day`, `instant`, `email`,
   `oneOf [("open", Open)]`, `listOf most value`, `group (Line <$> inBody ...)` for an object inside, `json most`; and of one's own, `fmap ItemsId (int 1 maxBound)`, and
   `where' (Because (say "It has a space.")) ok (text 20)`, with `say` of `Lif.Words`. `like "SKU-1" (text 20)` changes the example.
-- **To change something:** `ifChanged (inBody "cap" money "The most")` is Nothing if it was not sent, and `Just Nothing` if it is `null`, which takes away what there was; `ifGiven` takes both for Nothing.
+- **To change something:** `ifChanged (inBody "cap" money "The most")` is Nothing if it was not sent, and `Just Nothing` if it is `null`, which takes away what there was; `ifGiven` takes both for Nothing, and in an address or a header an empty one too: `?q=` is as if it were not there.
 - **What is wrong** is answered with 422 and all of it at once, by field; with 404 if it is the address; and a handler that fails, with 500, its reason only to the log. It is `{"status", "code", "title", "errors"}`, as RFC 9457 has it;
   `written = Just (\request problem -> ...)` in the `Api` gives it another shape or, since each `Wrong` is a value, another language.
 - **`mistakes (requests db) === []`** is a test to have: it finds an `{id}` that nobody takes, a request that is there twice and an example that would be refused.
 - **More to say:** `(problem 429 "wait" "Too many.") {more = ["seconds" .= n]}` adds a member to what is answered, and `adding = \who response -> ...` in the `Api`, a header to all that is answered to who is known.
-- `status = 204` answers nothing. `givingFile pattern title takes (File {name = "all.csv", kind = "text/csv", content}) act` gives a file. A page or a stream is a `route` of Hago's, beside these.
+- `status = 204` answers nothing. `givingFile pattern title takes (File {name = "all.csv", kind = "text/csv", content}) act` gives a file. `givingLive "GET /events/{id}/live" title takes example (\who n -> pure (Right (following db [about sold n] (left n))))`
+  gives a stream (see Live), with its place in the reference. A page is a `route` of Hago's, beside these.
+- **Who may, by what they are,** is `(endpoint ...) {may = \who -> if who.role == Manager then Nothing else Just NotYours}`: it is asked before what they sent is read, so who may not is refused with that and not with a 422. What depends on the row is a `refuse` in the transaction.
 
 ## Once
 
@@ -155,12 +159,10 @@ pay n = do
   enqueue charge n                  -- in a transaction; enqueueAt time charge n is for later
 
 handlers db =
-  [ trying Nothing 5 (telling charge $ \job n -> do            -- outside: given again until it is a Right
-      r <- post (payments ++ "/charges") "application/json" (encode (object ["reference" .= n]))   -- Network.HTTP
-      case r of
-        Right a | a.status == 200 -> Right () <$ always db (charged n a.body)
-        Right a -> pure (Left ("it answered " ++ show a.status))
-        Left why -> pure (Left why))
+  [ trying Nothing 5 (telling charge $ \key n -> ask (payments ++ "/charges") key (object ["order" .= n]) >>= \case   -- outside: again until it is a Right
+      Right (Did answer) -> Right () <$ always db (charged n answer)
+      Right (Wont status why) -> Right () <$ always db (declined n why)
+      Left why -> pure (Left why))
   , doing expire (\n -> ...)        -- in the database alone, a Tx String (): done once, in the transaction that crosses it out
   ]
 
@@ -169,9 +171,11 @@ main = race_ (work db 100 (handlers db)) (serve address (api db))   -- a hundred
 
 - **How many at once:** as many as calls may be waiting for others at a time. One that waits holds its place and nothing else, so hundreds cost little. What is slow does not hold up the rest if it has a `work` of its own:
   `concurrently_ (work db 100 slow) (work db 20 others)`.
-- **When:** who does jobs is told when one is written, and begins it some two milliseconds after the commit, or within 0.2 seconds, or a second at the very most, if nobody could tell. Between two tries go the wait and what the call takes. `post` has no limit of time: give it one, `timeout 3000000 (post ...)` of `System.Timeout`, which is a `Maybe`.
+- **When:** who does jobs is told when one is written, and begins it some two milliseconds after the commit, or within 0.2 seconds, or a second at the very most, if nobody could tell. Between two tries go the wait and what the call takes.
+- **To ask another service** is `ask url key what` of `Lif.Ask`: a `POST` of JSON, with `key` as its `Idempotency-Key`. It is a `Left`, to be asked again, if in ten seconds there is no answer, or if that is a 5xx, 408, 425 or 429; `Right (Did json)` if it did it; and
+  `Right (Wont status why)` if it says no, which it would say again, so the program decides. `post` and `send` of `Network.HTTP` are for the rest, and have no limit of time: `timeout 3000000 (post ...)` of `System.Timeout`, which is a `Maybe`.
 
-- `telling` is done **at least once**: if the process dies after the work and before crossing it out, it is done again, with the same `job`. So what it changes in the database
+- `telling` is done **at least once**: if the process dies after the work and before crossing it out, it is done again, with the same `key`, which no other job has. So what it changes in the database
   looks first whether it was changed.
 - One that fails is tried again after 1, 2, 4... seconds, up to an hour, eight times. `trying (Just 3) 60 handler` says other tries and another longest wait, in seconds; `Nothing`, that it never gives up. One that has run
   for five minutes is stopped. The one that failed the last time stays in `lif_jobs`, with `failed_at` and `why`.
@@ -247,7 +251,7 @@ handlers = [flowing trials trial]               -- for work, with the others
 
 - **What has a result is not done again.** Who goes on with a flow runs its function from the beginning, and each step that was done gives what it gave. So there is no IO in a flow but in `outside`, and the time,
   the tables and what is random are read in a step: `now <- step "now" moment`.
-- `step` is saved in its own transaction. `outside` is done **at least once**, and `key` is the same each time, for the other side to know it. A step that is refused and an `outside` that gives a `Left` are tried
+- `step` is saved in its own transaction. `outside` is done **at least once**, and `key` is the same each time, for the other side to know it (`ask url key what`, of `Lif.Ask`). It is of that step of that flow alone: another database with the same ids has others, so no reference of your own is needed. A step that is refused and an `outside` that gives a `Left` are tried
   again after 1, 2, 4... seconds, up to an hour, or up to `longest 5 (...)`. A flow never gives up by itself: `within 60 (outside ...)` does, and gives `Nothing`.
 - What may be refused and is an answer is `step "sell" (attempt (sell n))`, an `Either`. `refusing show tx` makes of any transaction one of `String`.
 - Signals are kept until they are awaited, in their order. To wait for one of several things, make them one signal with a type of several constructors (`deriving (ToJson, FromJson)`).
@@ -257,8 +261,10 @@ handlers = [flowing trials trial]               -- for work, with the others
 - **To change a flow when there are some going:** what they did has to stay the same, by name and order; what comes after may change. One that does not fit waits, with nothing lost, and `troubled` says which and why. If it
   has to be another, give the kind another name, and leave the old one until it has none.
 - **Many at once:** three thousand whose time ends in the same moment, and which write to one row, are done in 2.6 seconds. Two thousand steps in one flow are read in some 20 ms each time that it wakes.
+- **When it ends:** a flow that waits for what may never come, as a cancellation, is some rows for as long as it does, and costs nothing else. Give it an end if there is one: `within (30 * 86400) (await cancelled)`.
 - **A flow that waits for others:** a step starts them, with `start`, and the last step of each does `tell` to the first, which does an `await` for each.
-- **In tests,** `pass db 600` makes the time go by, and `survives migrations (\db work -> ...)` is `onDatabase` run again and again, with who does `work (handlers db)` killed at each step: the property has to be right in all.
+- **In tests,** `pass db 600` makes the time go by, and `survives migrations (\db work -> ...)` is `onDatabase` run again and again, with who does `work (handlers db)` killed at each step: the property has to be right in all. What will be tried again is written to the log only in the run where nobody is killed.
+  `withService (\path before -> if before == 0 then ActsAndFails else Acts) (\bank -> ...)` is another service, at `bank.url`: it `Acts`, `ActsAndFails`, `Fails` or `Refuses 402`, by the path and how many times it was asked the same; and `bank.done` is what it did, once for each key.
 
 ## Live
 
@@ -294,7 +300,7 @@ remembered left' n                              -- IO: made if it is not there, 
 ```
 
 - It is forgotten when a transaction that said `changed sold n` ends well: at once in the same process, and in some milliseconds, or a second at the very most, in the others. With `const []` it is by time alone.
-- `followingRemembered left' n (mayRead r)` is `following` for what is remembered: with a crowd, each change is read once and not once for each one. `mayRead r` is still asked for each one; `pure ()` if everybody may.
+- `followingRemembered left' n (mayRead r)` is `following` for what is remembered: with a crowd, each change is read once and not once for each one. `mayRead r` is still asked for each one; `pure ()` if everybody may. All of what is remembered is told, as JSON, so remember what they may see, and not an `Either` with why it was refused.
 - **The key says all that the value depends on:** whose it is, the language, the day. What is made has to read nothing else, so give it the key and not the seat of who asks: who may see it is looked at before, in each request.
 - A failure is given to all who were waiting, and is not kept. At most ten thousand keys are.
 - It is for what takes tens of milliseconds and is asked again and again. A query by its key does not need it, and what is kept is not to be written back: a transaction reads the tables.
@@ -323,14 +329,14 @@ Another way to reach them is one more line: `enqueue pushes ...`. Codes and invi
 - **HTTP** is Hago's: `Network.HTTP.Server` (`route "GET /items/{id}" handler`, `pathValue`, `queryParam`, `header`, `json`, `withStatus`), and `Network.HTTP` to ask others. The routes are a list, so `answer (api db) (request "GET" "/items/1")` tries
   them with no network. What the server answers by itself (404, 405, 413 for a body of more than 10 MB, 500 when a handler fails, whose reason goes to standard error) is text:
   `serveWith (defaultSettings {refuse = \status why -> ...}) address (api db)` makes it JSON, so there is no need to `try` each handler. `Data.Json` reads and writes (`deriving (ToJson, FromJson)`, `decode`, `encode`); a field that is not there is an error, and a `Maybe` one is `Nothing`.
-- `Lif.Safe`: `hashPassword`, `checkPassword`, `token letterDigits 20`, `seal` and `unseal`, `signIn`, `signedIn`, `signOut`, and `limited db key most seconds`.
+- `Lif.Safe`: `hashPassword`, `checkPassword`, `token letterDigits 20`, `seal` and `unseal`, `signIn now token who` (for thirty days, and only the hash is kept), `signedIn token` (a `Maybe` of who), `signOut`, and `limited db key most seconds`.
 - `Lif.OpenId`, to come in with Google or another that speaks OpenID Connect: `p = google client secret "https://.../google/back"` (for another, `p {issuer = "https://..."}`). A route sends them, `toSignIn db p r "/orders"`, a `Left` if the provider does not
   answer, and that of the callback has `cameBack db p r :: IO (String, Came)`: the path where they were going, and `Known n who` (sign in the account `n`, with `signIn`), `Unknown who`, or `Failed why`.
   - **Who it is, is `who.issuer` and `who.subject`,** which are linked to a number of yours. The email is not: it may pass to another person. `who.email` is there only if the provider says that it is theirs. **Never look for the account by it.**
   - **An account that exists is linked by who is in it already:** a route of `POST` with `toLink db p r n "/profile"`, that comes back as `Linked n who`, or `Taken n who` if it is another account's. One made for an `Unknown who` is linked in its transaction, `link who n`. Also `linked n` and `unlink issuer n`.
   - **Only those of a company:** `claim "hd" who == Just "example.com"`, looked at when they come back. If a page has a `Content-Security-Policy`, its `form-action` has to let the provider in, or the form leads nowhere.
   - **In tests,** `oidc/pretend` is a provider, which can be told to be wrong: `tries/OpenIdTest.hgo`. It was not tried with the real Google.
-- `Lif.Mail`: `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`, or `mailsAs page (Just (url, from))`, whose `page :: Mail -> String` gives the HTML that goes beside the text; `lif_mail` has each, with `sent_at` when it went. `Lif.Clock`: days in a zone. `Lif.Money`: exact amounts.
+- `Lif.Mail` goes by SMTP (for a service of mails with an API of its own, it is a job with `ask`): `mail (Mail {to, subject, body})` in a transaction, and the handler `mails (Just (url, from))`, or `mailsAs page (Just (url, from))`, whose `page :: Mail -> String` gives the HTML that goes beside the text; `lif_mail` has each, with `sent_at` when it went. `Lif.Clock`: days in a zone, a text as "2027-03-21": `dayAt zone time`, `startOf zone day`, `endOf`, `addDays day n`, `addMonths day n`, `daysBetween`, `workingDays n day`, `weekdayOf day` (1 is Monday, 7 Sunday; `weekday` of `Data.Time` is 0 for Sunday), `formatIn zone "15:04" time`, `parseIn`, `isZone`. `Lif.Money`: exact amounts.
 - `Lif.Sheet`: `rowsOf bytes` is the rows of an `.xlsx`, or of a CSV as Excel writes it (whichever its separator and its encoding), or why it cannot be read; `book title rows` is an `.xlsx`, and `csv rows` a text that Excel opens, or `csvIn "en" rows` where it is in English.
 - `Lif.Pdf`: `document title parts` is an A4 document of its parts (`Title`, `Says`, `Facts`, `Table columns rows`, `Sums`), as an invoice is; it is bytes, for `bytes "application/pdf"` or a file.
 - `Lif.Words`: what people read, each in their language. `say "Hola"` and `saying "Vendiste {n:una tarjeta|{n} tarjetas} de {shop}" [("n", Count n), ("shop", As name)]` are a `Say`, which is a text not yet in a language, and travels in JSON; a refusal, a mail or a column of a sheet has one. `inWords (wordsFrom "en" catalogue)` says it, where who reads is known. A catalogue is a file (`foreign import go embed "en.txt" english :: String`) with each text and below it `= ` and the same in that language. `Price`, `Points` and `Dated` are written as each language does; `keep` and `recall` have a `Say` in a column. A page can use it too.

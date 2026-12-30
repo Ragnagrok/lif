@@ -4,26 +4,36 @@ module Lif.Clock where
 
 import Data.Time (Time, addSeconds)
 
+-- formatIn zone layout time, where the layout is as Go's, how 2006-01-02 15:04:05 would be written: "15:04" is the hour.
 foreign import go "github.com/Ragnagrok/lif/clock.In" formatIn :: String -> String -> Time -> String
+-- parseIn zone layout text: when that was there.
 foreign import go "github.com/Ragnagrok/lif/clock.Parse" parseIn :: String -> String -> String -> Either String Time
+-- addDays day n; n may be negative. The same day if it is not one.
 foreign import go "github.com/Ragnagrok/lif/clock.AddDays" addDays :: String -> Int -> String
+-- addMonths day n: the 31st of January and one month is the 3rd of March, or the 2nd.
 foreign import go "github.com/Ragnagrok/lif/clock.AddMonths" addMonths :: String -> Int -> String
+-- 1 for Monday and 7 for Sunday. Data.Time's weekday, of a Time, is 0 for Sunday and 6 for Saturday.
 foreign import go "github.com/Ragnagrok/lif/clock.Weekday" weekdayOf :: String -> Int
+-- Its week of the year, as "53 de 2026", in Spanish.
 foreign import go "github.com/Ragnagrok/lif/clock.WeekOf" weekOf :: String -> String
+-- Whether there is a zone of that name, as "America/Montevideo".
 foreign import go "github.com/Ragnagrok/lif/clock.Valid" isZone :: String -> Bool
+-- daysBetween from to: how many days after the first is the second.
 foreign import go "github.com/Ragnagrok/lif/clock.DaysBetween" daysBetween :: String -> String -> Int
 
+-- dayAt zone time: which day it is there.
 dayAt :: String -> Time -> String
 dayAt zone = formatIn zone "2006-01-02"
 
+-- startOf zone day: when that day begins there, or Nothing if it is no day.
 startOf :: String -> String -> Maybe Time
 startOf zone day = either (const Nothing) Just (parseIn zone "2006-01-02" day)
 
--- Its last second.
+-- endOf zone day: its last second.
 endOf :: String -> String -> Maybe Time
 endOf zone day = addSeconds (-1) <$> startOf zone (addDays day 1)
 
--- So many working days after one, without holidays.
+-- workingDays n day: so many working days after one, without holidays.
 workingDays :: Int -> String -> String
 workingDays n day
   | n <= 0 = day

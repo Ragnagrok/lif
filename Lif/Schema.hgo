@@ -10,6 +10,7 @@ import Data.Function (on)
 import qualified Data.String as S
 import Lif.Migration
 import Lif.Sql
+import Lif.Talk (plain)
 
 data Col = Col { table :: String, name :: String, is :: String, loose :: Bool, identity :: Bool, target :: String }
 
@@ -20,10 +21,10 @@ columns db migrations = do
     _ <- sql [T "set local search_path to lif_trial"]
     forM_ migrations (\m -> forM_ m.does (\s -> sql [T s]))
     rows <- sql [T catalog]
-    refuse rows :: Tx [[String]] ()
+    refuse rows :: Tx [[Raw]] ()
   pure $ case seen of
     Left rows -> [Col { table = t, name = n, is, loose = l == "t", identity = i == "t", target }
-                 | r <- rows, [t, n, is, l, i, target] <- [map (S.drop 1) r]]
+                 | r <- rows, [t, n, is, l, i, target] <- [map plain r]]
     Right () -> []
 
 -- A foreign key counts here when it is of one column, to the other table's id.

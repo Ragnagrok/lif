@@ -201,7 +201,7 @@ reads all its results: some 8 ms for each thousand.
   another may go on, and then they all stop and the flow is taken again. When the job is let go, what was told in between is looked for with the job locked, as `tell` locks it: without that it was lost.
 - **Each part has its own places.** A row says its part, `3.1` for the first of step 3, and the order among those of the same part is what a flow of one part had. The step of a `both` is a row too, with how many parts there are, written before they begin:
   a program that has something else there, or a list of another length, stops, and does not do again what was done.
-- **A key says the part:** `order-7:3.1/charge`, and `order-7/charge` is still that of the flow itself. No name that somebody gives to a step makes two equal.
+- **A key says the part:** `order-7.1f0c9a3b:3.1/charge`, and `order-7.1f0c9a3b/charge` is still that of the flow itself. No name that somebody gives to a step makes two equal.
 - **A signal that two parts wait for stops the flow.** Which of them had it would be by chance. It is seen when both have asked for it, now or in an earlier run, so a test that goes through there finds it.
 - **What is decided is saved.** Which was the first, and that a `within` ended with parts in it, is written when all have stopped. Otherwise what is told later would change it, and the parts that were left would go on when the flow is read again.
 - **Nothing is cut in the middle.** The other part of `firstOf` ends what it was doing, since a call that is cut may have been done. If both ended, it is the left one.
@@ -365,6 +365,21 @@ serializable transaction reads.
 In the example they are the numbers of a merchant, a dozen queries over all that it sold. `numbers` took the seat of who asks, and now takes what it depends on, `Whose`, which is also the key: the type says that they are the same for whoever may see them.
 
 Not there: to keep it when the process ends, a size in bytes, and to give the old one while the new one is made.
+
+## Two who did not know it wrote an application each (2026-12-30)
+
+Two agents were given a task and the guide, and nothing else: appointments that are held, paid, reminded and given back, and expenses that two people approve, paid by a bank. Both chose a `Flow` by themselves, had it right in some fifteen
+minutes, and then killed their servers 83 and 130 times: 3,759 appointments and 276 transfers were as the bank said, none twice and none lost. What they stumbled on was changed:
+
+- **A key says which database too.** `outside` gave `order-7/charge`. A database that is made again, or brought back from a copy, or a second one that asks the same bank, gives the same ids: the bank would take a new charge for one that it had
+  done, answer that it did, and nobody would be charged. Both saw it, by reading the source. Now a flow has eight characters by chance, written when it starts, and a job the moment when it was written. A flow that began before that goes on with the
+  key that it had. While old and new programs run together, one that a new program starts and an old one goes on with has the old key, and if it changes hands in the middle of an `outside`, both: so do not leave the two together for long.
+- **`telling` gives the key** and not the number of the job, which had the same fault.
+- **To ask another service was the same ten lines in both,** and in the example: `Lif.Ask`. A 4xx is an answer, `Wont`: one of the two would have asked again for ever for what the bank would always refuse.
+- **So was the bank of their tests:** `withService`, in `Lif.Test`, does each thing once for each key, and fails before or after it.
+- **The values of `sql` are `Raw`.** They were a `String` with a sign before it, and whoever wrote `S.length` or `== "7"` of one was wrong, and it compiled.
+- **An endpoint can be a stream,** `givingLive`, and says **who may** before it reads what was sent.
+- **What is tried again is not said by a test that kills in each place:** eighty lines hid the one that mattered.
 
 ## Telling people is a recipe
 

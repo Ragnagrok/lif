@@ -24,17 +24,21 @@ letterDigits = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 -- Sessions: the browser has a token, and the database only its hash.
 
+-- signIn now t who: from now on, for thirty days, signedIn t is Just who. t is a token that nobody can guess, as
+-- token letterDigits 40 gives, for a cookie or a key; what is kept is its hash.
 signIn :: Time -> String -> Int -> Tx e ()
-signIn now t who = () <$ sql [T "insert into lif_sessions (token, who, expires_at) values (", P ("=" ++ Hash.sha256 t), T ", ", P (put who), T ", ", P (put (addSeconds (30 * 86400) now)), T ")"]
+signIn now t who = () <$ sql [T "insert into lif_sessions (token, who, expires_at) values (", P (put (Hash.sha256 t)), T ", ", P (put who), T ", ", P (put (addSeconds (30 * 86400) now)), T ")"]
 
+-- Who has this token, if anybody has and its time did not end.
 signedIn :: String -> Tx e (Maybe Int)
-signedIn t = sql [T "select who from lif_sessions where expires_at > now() and token = ", P ("=" ++ Hash.sha256 t)] >>= pure . \case
+signedIn t = sql [T "select who from lif_sessions where expires_at > now() and token = ", P (put (Hash.sha256 t))] >>= pure . \case
   [[n]] -> get n
   _ -> Nothing
 
 signOut :: String -> Tx e ()
-signOut t = () <$ sql [T "delete from lif_sessions where token = ", P ("=" ++ Hash.sha256 t)]
+signOut t = () <$ sql [T "delete from lif_sessions where token = ", P (put (Hash.sha256 t))]
 
+-- Of all their browsers, as when their password changes.
 signOutAll :: Int -> Tx e ()
 signOutAll who = () <$ sql [T "delete from lif_sessions where who = ", P (put who)]
 
@@ -43,14 +47,14 @@ signOutAll who = () <$ sql [T "delete from lif_sessions where who = ", P (put wh
 limited :: DB -> String -> Int -> Int -> IO (Either Int Int)
 limited db key most seconds = do
   rows <- loosely db $ sql
-    [ T "insert into lif_limits as l (key, since, count) values (", P ("=" ++ key), T ", now(), 1) on conflict (key) do update set "
+    [ T "insert into lif_limits as l (key, since, count) values (", P (put key), T ", now(), 1) on conflict (key) do update set "
     , T "count = case when l.since < now() - make_interval(secs => ", P (put seconds), T "::int) then 1 else l.count + 1 end, "
     , T "since = case when l.since < now() - make_interval(secs => ", P (put seconds), T "::int) then now() else l.since end "
-    , T "returning count, ceil(extract(epoch from since - now()))::bigint + ", P (put seconds), T "::bigint" ] :: IO (Either () [[String]])
+    , T "returning count, ceil(extract(epoch from since - now()))::bigint + ", P (put seconds), T "::bigint" ] :: IO (Either () [[Raw]])
   pure $ case rows of
     Right [[n, wait]] | Just n' <- get n, Just w <- get wait -> if n' <= most then Right (most - n') else Left (max 1 w)
     _ -> Right 0
 
 -- That one did not count: who comes in with the right password has not tried.
 forgiven :: DB -> String -> IO ()
-forgiven db key = () <$ (loosely db (sql [T "update lif_limits set count = greatest(count - 1, 0) where key = ", P ("=" ++ key)]) :: IO (Either () [[String]]))
+forgiven db key = () <$ (loosely db (sql [T "update lif_limits set count = greatest(count - 1, 0) where key = ", P (put key)]) :: IO (Either () [[Raw]]))

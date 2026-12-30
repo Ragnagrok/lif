@@ -15,7 +15,7 @@ mailing :: Queue Mail
 mailing = secret (labelled (.to) (queue "lif-mail"))
 
 mail :: Mail -> Tx e ()
-mail m = () <$ sql ([T "with j as ("] ++ written mailing m [] ++ [T " returning id, queue, run_at) insert into lif_mail (address, subject, body, job) select ", P ("=" ++ m.to), T "::text, ", P ("=" ++ m.subject), T "::text, ", P ("=" ++ m.body), T "::text, id from j returning (select ", T bell, T " from j)"])
+mail m = () <$ sql ([T "with j as ("] ++ written mailing m [] ++ [T " returning id, queue, run_at) insert into lif_mail (address, subject, body, job) select ", P (put m.to), T "::text, ", P (put m.subject), T "::text, ", P (put m.body), T "::text, id from j returning (select ", T bell, T " from j)"])
 
 foreign import go "github.com/Ragnagrok/lif/safe.SendMail" send :: String -> String -> String -> String -> String -> String -> IO (Either String ())
 
