@@ -243,7 +243,7 @@ The server over HTTP, JSON and the logs are those of
 ## What there is not
 
 Líf is young, and nobody has a business on it yet. It works with Postgres only. It is for
-the API: it makes no pages, nor a panel of administration, and what people see is made with
+the API: it has neither templates nor a panel of administration, and what people see is made with
 [Vef](https://hago.ragnagrok.com/en/vef) or with whatever one likes. The way in with Google was tried against a
 provider of its own, that says the wrong thing in sixteen ways, and not yet against the real one.
 
