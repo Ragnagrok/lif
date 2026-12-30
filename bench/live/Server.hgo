@@ -1,0 +1,40 @@
+-- Counters that change, and who looks at them: see bench/live/main.go.
+module Main where
+
+import Lif.Cache
+import Lif.Live
+import Lif.Migration
+import Lif.Sql
+import Network.HTTP.Server
+import System.Environment (lookupEnv)
+
+sold :: Topic Int
+sold = topic "sold"
+
+left :: Int -> Tx String Int
+left n = look' >>= \case
+  [[v]] | Just k <- get v -> pure k
+  _ -> refuse "there is no such one"
+  where look' = sql [T "select n from counters where id = ", P (put n)]
+
+buy :: Int -> Tx String Int
+buy n = do
+  rows <- sql [T "update counters set n = n + 1 where id = ", P (put n), T " returning n"]
+  changed sold n
+  case rows of
+    [[v]] | Just k <- get v -> pure k
+    _ -> refuse "there is no such one"
+
+main :: IO ()
+main = do
+  db <- lookupEnv "DATABASE_URL" >>= connect . fromMaybe ""
+  port <- fromMaybe "8000" <$> lookupEnv "PORT"
+  migrate db [migration "counters" (statement "create table counters (id bigint primary key, n bigint not null default 0)" >> statement "insert into counters (id) select generate_series(1, 1000)")] >>= either error (\_ -> pure ())
+  kept <- remembering db 60 (\n -> [about sold n]) (\n -> transaction db (left n) >>= either error pure)
+  serve ("127.0.0.1:" ++ port)
+    [ route "GET /up" (\_ -> pure (text "up"))
+    , route "GET /counters/{id}/live" (\r -> pure (following db [about sold (number r)] (left (number r))))
+    , route "GET /counters/{id}/crowd" (\r -> pure (followingRemembered kept (number r) (pure () :: Tx () ())))
+    , route "POST /counters/{id}" (\r -> either (withStatus 409 . text) (text . show) <$> transaction db (buy (number r)))
+    ]
+  where number r = fromMaybe 0 (read (pathValue "id" r))

@@ -10,7 +10,7 @@
 -- What is told is which thing changed, and not what it is now: who follows it reads that again, in a
 -- transaction of their own. So it does not matter that many changes are told as one, nor what was told while
 -- somebody was away: who comes, or comes back, is given what there is.
-module Lif.Live (Topic, topic, changed, About, about, following, follow, Ear, earOf, goLeave, goListen, goRung) where
+module Lif.Live (Topic, topic, changed, About, about, following, follow, streaming, Ear, earOf, goLeave, goListen, goRung) where
 
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Context (Context, currentContext)
@@ -53,7 +53,11 @@ bell = "case when pg_try_advisory_xact_lock(7166, hashtext(current_schema() || '
 -- time that one of these things changed, if it is not the same. It ends if the transaction refuses, and the browser
 -- asks again as in any request: so what it reads begins with whether who asked may still read it.
 following :: ToJson a => DB -> [About] -> Tx e a -> Response
-following db what tx = withHeader "X-Accel-Buffering" "no" (events (follow db what (encode <$> tx)))
+following db what tx = streaming db what (either (const Nothing) Just <$> transaction db (encode <$> tx))
+
+-- As following, of what is read in any other way: it ends with a Nothing (see followingRemembered, in Lif.Cache).
+streaming :: DB -> [About] -> IO (Maybe String) -> Response
+streaming db what readIt = withHeader "X-Accel-Buffering" "no" (events (again db what readIt))
 
 -- The same, for what is no browser: it ends when it is refused.
 --
@@ -62,13 +66,16 @@ following db what tx = withHeader "X-Accel-Buffering" "no" (events (follow db wh
 -- more is not left with it, what depends on the hour is right, and what is between the two does not take the
 -- connection for a dead one.
 follow :: Eq a => DB -> [About] -> Tx e a -> (a -> IO ()) -> IO ()
-follow db what tx give = bracket (earOf db what) goLeave (\ear -> go ear True Nothing)
+follow db what tx = again db what (either (const Nothing) Just <$> transaction db tx)
+
+again :: Eq a => DB -> [About] -> IO (Maybe a) -> (a -> IO ()) -> IO ()
+again db what readIt give = bracket (earOf db what) goLeave (\ear -> go ear True Nothing)
   where
     go ear always' last = do
       goListen ear
-      transaction db tx >>= \case
-        Left _ -> pure ()
-        Right now -> do
+      readIt >>= \case
+        Nothing -> pure ()
+        Just now -> do
           when (always' || Just now /= last) (give now)
           threadDelay 200000
           context <- currentContext

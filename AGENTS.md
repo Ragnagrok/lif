@@ -275,7 +275,7 @@ route "GET /events/{id}/live" $ \r -> do
 - **The browser** opens it with `new EventSource("/events/1/live")`, and each `message` has the whole state: at first, and after each change if it is not the same. So one that was away, or comes back, has nothing old
   and nothing to ask for. The browser comes back by itself if the connection is lost, but not from a 403: try again after some seconds. In HTTP/1 it has six connections with a server for all its tabs, so close it while `document.hidden`.
 - **The transaction begins with whether who asks may still read it.** When it refuses, the stream ends. It is made again each half minute too, with no change.
-- A process has one connection that listens, on top of those of its pool, while somebody follows something. Many changes in a moment are read together, five times in a second at most by each one who follows: for a crowd that looks at the same thing, read it from a `Lif.Cache`.
+- A process has one connection that listens, on top of those of its pool, while somebody follows something. Many changes in a moment are read together, five times in a second at most by each one who follows: for a crowd that looks at the same thing, `followingRemembered` of `Lif.Cache` makes it once for all.
 - `follow db [about sold n] tx (\x -> ...)` is the same with no browser. `examples/giftcards` has it whole: `livesOf` in `Answers.hgo`, and `followed` in `portal/Browser.hgo`, which is a `Sub` of Vef.
 
 ## Asked often, and dear
@@ -291,6 +291,7 @@ remembered left' n                              -- IO: made if it is not there, 
 ```
 
 - It is forgotten when a transaction that said `changed sold n` ends well: at once in the same process, and in some milliseconds, or a second at the very most, in the others. With `const []` it is by time alone.
+- `followingRemembered left' n (mayRead r)` is `following` for what is remembered: with a crowd, each change is read once and not once for each one. `mayRead r` is still asked for each one; `pure ()` if everybody may.
 - **The key says all that the value depends on:** whose it is, the language, the day. What is made has to read nothing else, so give it the key and not the seat of who asks: who may see it is looked at before, in each request.
 - A failure is given to all who were waiting, and is not kept. At most ten thousand keys are.
 - It is for what takes tens of milliseconds and is asked again and again. A query by its key does not need it, and what is kept is not to be written back: a transaction reads the tables.

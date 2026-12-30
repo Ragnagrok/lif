@@ -1,8 +1,8 @@
 -- What is remembered, and when it is forgotten: hago test -i . tries/CacheTest.hgo
-module CacheTest (isMadeOnce, isForgottenWhenItChanges, isNotForgottenIfRefused, isForgottenByOthers, isNotTooOldForWhoAsksNow, whatFailsIsNotKept, whoLeavesDoesNotTakeIt, isForgottenWithTime, aLostConnectionKeepsNothing, isNotEndless) where
+module CacheTest (isMadeOnce, isForgottenWhenItChanges, isNotForgottenIfRefused, isForgottenByOthers, isNotTooOldForWhoAsksNow, whatFailsIsNotKept, whoLeavesDoesNotTakeIt, isForgottenWithTime, aLostConnectionKeepsNothing, isNotEndless, isMadeOnceForACrowd, aCrowdIsAskedEach) where
 
 import Control.Concurrent
-import Control.Concurrent.Async (forConcurrently, withAsync)
+import Control.Concurrent.Async (concurrently, forConcurrently, withAsync)
 import Control.Exception (bracket, try)
 import Control.Monad
 import Data.IORef
@@ -13,6 +13,8 @@ import Lif.Live
 import Lif.Migration
 import Lif.Sql
 import Lif.Test
+import qualified Network.HTTP as Client
+import Network.HTTP.Server
 import System.Environment (lookupEnv)
 import System.Timeout (timeout)
 import Test.QuickCheck
@@ -162,3 +164,37 @@ isNotEndless = onDatabase migrations $ \db -> do
   both <- readIORef times
   -- ten thousand at most were still there
   pure (and (one ++ two) === True .&&. counterexample (show (first, both)) (both - first >= 22000))
+
+-- An event whose sales are looked at, by who may: what each one of so many was sent, when the stream ended by itself.
+crowd :: DB -> Cache Int Int -> (Request -> Tx String ()) -> [String] -> IO () -> IO [String]
+crowd db cache may who go = listen "127.0.0.1:0" >>= \case
+  Left why -> error why
+  Right l -> withAsync (serveOn defaultSettings l [route "GET /{who}" (\r -> pure (followingRemembered cache 1 (may r)))]) $ \_ ->
+    fst <$> concurrently (forConcurrently who (\w -> either show (.body) <$> Client.get ("http://" ++ address l ++ "/" ++ w))) go
+
+shut :: DB -> Tx String ()
+shut _ = sql [T "select sold from seats where event = 2"] >>= \case
+  [["=0"]] -> pure ()
+  _ -> refuse "it is closed"
+
+-- Fifty look at it, it changes once, and then nobody may: it was made twice, or once more if it was being made.
+isMadeOnceForACrowd :: Property
+isMadeOnceForACrowd = onDatabase migrations $ \db -> do
+  (cache, times) <- counting db 60
+  before <- times
+  sent <- crowd db cache (const (shut db)) (map show [1 .. 50 :: Int]) $ do
+    threadDelay 700000
+    always db (sell 1)
+    threadDelay 700000
+    always db (sell 2 >> changed sold 1)
+  made <- subtract before <$> times
+  pure (counterexample (show (made, take 2 sent)) (all (== "data: 0\n\ndata: 1\n\n") sent && made <= 4))
+
+-- What is kept is the same for all, and who may see it is not.
+aCrowdIsAskedEach :: Property
+aCrowdIsAskedEach = onDatabase migrations $ \db -> do
+  (cache, _) <- counting db 60
+  sent <- crowd db cache (\r -> if pathValue "who" r == "no" then refuse "not you" else shut db) ["yes", "no"] $ do
+    threadDelay 700000
+    always db (sell 2 >> changed sold 1)
+  pure (sent === ["data: 0\n\n", ""])

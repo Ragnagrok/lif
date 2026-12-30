@@ -250,7 +250,7 @@ The API of the example had each request written twice, once to do it and once to
 - **None is missed for being slow.** Rows are not found by a number that grows, since the transaction with the lower number may end later. Each has its transaction's, `pg_current_xact_id()`, and who listens reads those that it sees now and were not
   in the snapshot of the last time (`pg_visible_in_snapshot`). A row is taken away when a snapshot of a minute ago had it, which who listens did look at: one that has not looked for half a minute says that all changed.
 - **What goes to the browser is the state, and not the change.** There is no number of the last event to come back with, nor a history to keep for who does. It costs a read for each one who looks, at most five times in a second, which are of
-  the database: with a crowd on one thing it is read from a `Lif.Cache`. In exchange who may read it is asked each time, in the same transaction.
+  the database: with a crowd on one thing it is `followingRemembered`, of `Lif.Cache`, which reads it once in each process. In exchange who may read it is asked each time, in the same transaction.
 - **While nobody listens, all is taken as changed.** When the connection is lost and when it is there again every follower reads once more, so nothing depends on what was told in between.
 - **In the same process** it does not go through the database: who changed it rings when its transaction ends.
 - **What a `Topic a` carries** is an `a` for who tells and for who follows. It says which one, in the text of its JSON.
@@ -267,6 +267,25 @@ that change other things.
 
 In the example a merchant's sales, their first page and the counter's go on by themselves. It is one topic, `moved`, for all that counts in them: that a card of another product was sold makes these pages read again for nothing, and one topic for each
 thing would be one to forget in the next screen.
+
+### With many who look (2026-12-29)
+
+`bench/live` has so many readers of streams look at counters that change, half in each of two servers of one database, and says how late is what each sees and whether all end with what there is. The readers, the servers and the
+Postgres (`fsync` off) are in one machine, which was in use.
+
+| Two servers | Processors, both | Memory, each | Late, half and 99 of 100 |
+| --- | --- | --- | --- |
+| 1000 look at 200 counters, 100 changes in a second | 0.13 | 57 MB | 0.3 ms, 0.9 ms |
+| the same, with nginx in front | 0.13 | 50 MB | 0.7 ms, 11 ms |
+| 4000 look at one, 20 changes in a second, `following` | 1.25 | 194 MB | 177 ms, 204 ms |
+| the same, `followingRemembered` | 0.53 | 155 MB | 177 ms, 205 ms |
+
+The 200 ms are the five times in a second that one is told at most. `followingRemembered` also takes from the database a read for each one at each time, some 20,000 in a second here.
+
+**With one of the two servers killed** (`kill -9`) in the middle and back after two seconds, and nginx in front with nothing set but the two addresses and `proxy_connect_timeout`: the 500 who were on it had it again after 0.3 s, and 0.5 s at the most, on the other one; none of the 900 changes failed;
+and all of the thousand ended with what there is. Most of that is the wait of the trial's reader, 0.1 to 0.5 s: the `EventSource` of a browser waits some seconds before it asks again. Without a proxy, those whose server was killed wait until it is back.
+
+What this does not say: nothing of a network that is slow or loses things, of more than two servers, of more than some seconds, nor of real browsers, which were tried a few at a time.
 
 Not there: what is sent is all the state, and not what is different; and a WebSocket, since what the browser says goes in its requests.
 

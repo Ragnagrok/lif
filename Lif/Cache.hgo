@@ -7,18 +7,20 @@
 -- A Cache is a value, and its keys and what it keeps have their types: what is in one cannot be read as if it were
 -- of another, and what is not a key of it does not compile. The key says all that the value depends on, and so
 -- also whose it is.
-module Lif.Cache (Cache, remembering, remembered) where
+module Lif.Cache (Cache, remembering, remembered, followingRemembered) where
 
 import Control.Concurrent
 import Control.Exception (try)
 import Control.Monad
+import Data.Json (ToJson, encode)
 import qualified Data.Map as Map
 import Data.Map (Map)
 import Data.Time (Time, addSeconds, getCurrentTime)
 import Lif.Live
 import Lif.Sql
+import Network.HTTP.Server (Response)
 
-data Cache k v = Cache {seconds :: Double, ears :: k -> IO Ear, make :: k -> IO v, kept :: MVar (Kept k v)}
+data Cache k v = Cache {db :: DB, seconds :: Double, what :: k -> [About], make :: k -> IO v, kept :: MVar (Kept k v)}
 
 -- How many times something was made, and at how many entries those that are of no use are looked for.
 data Kept k v = Kept {times, tidyAt :: Int, entries :: Map k (Entry v)}
@@ -32,7 +34,7 @@ data Step v = Have v | Wait (Entry v) | Later (Entry v)
 -- Makes one that forgets a value after so many seconds, or when a transaction that says that one of these things
 -- changed ends: at once in this process, and in some milliseconds in the others.
 remembering :: Ord k => DB -> Int -> (k -> [About]) -> (k -> IO v) -> IO (Cache k v)
-remembering db seconds what make = Cache (fromIntegral seconds) (earOf db . what) make <$> newMVar (Kept {times = 0, tidyAt = 100, entries = Map.empty})
+remembering db seconds what make = Cache db (fromIntegral seconds) what make <$> newMVar (Kept {times = 0, tidyAt = 100, entries = Map.empty})
 
 -- The value of a key, which is made if it is not there. Many who ask for it at once wait for the same one; if it
 -- fails it fails for all of them, and is not kept. What changed before one asks is in what is given.
@@ -49,7 +51,7 @@ remembered cache k = go 0
       case Map.lookup k s.entries of
         Nothing -> do
           s' <- if Map.size s.entries < s.tidyAt then pure s else tidy now s
-          ear <- cache.ears k
+          ear <- earOf cache.db (cache.what k)
           begin s' ear
         Just e -> do
           rung <- goRung e.ear
@@ -73,6 +75,14 @@ remembered cache k = go 0
     forget number s = case Map.lookup k s.entries of
       Just e | e.number == number -> s {entries = Map.delete k s.entries} <$ goLeave e.ear
       _ -> pure s
+
+-- following, for what a crowd looks at: what is remembered of a key, now and each time that it changes. It is made once for
+-- all of them, and not once for each. Whether who asks may see it is another transaction, made for each one each time:
+-- pure () if everybody may, which asks nothing of the database.
+followingRemembered :: (Ord k, ToJson v) => Cache k v -> k -> Tx e () -> Response
+followingRemembered cache k may = streaming cache.db (cache.what k) $ transaction cache.db may >>= \case
+  Left _ -> pure Nothing
+  Right () -> Just . encode <$> remembered cache k
 
 -- Takes away what would not be given to anybody. If it is more than half full even so, all that are made: it is a
 -- memory, and not where things are.
