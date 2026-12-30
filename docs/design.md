@@ -189,8 +189,57 @@ which others leave to discipline (no clock, no network, nothing random): here it
 - **Who does jobs is each `work`, and not the process.** One that lost the database for a moment lets go of what it does not know that it took; with one number for the process, two `work` took
   each other's for lost. An agent that read the code found it. What stops lets go of its jobs too, though its program goes on.
 
-A flow that waits for others starts them in a step, and each does `tell` to it. Not there: parts of one flow at the same time, and one that goes round for ever, since each time that it wakes it
+A flow that waits for others starts them in a step, and each does `tell` to it. Not there: one that goes round for ever, since each time that it wakes it
 reads all its results: some 8 ms for each thousand.
+
+## Parts of a flow at the same time (2026-12-29)
+
+`both`, `forEach` and `firstOf` are the whole of it. `<*>` goes on being one after the other: flows that are waiting in a database count on it.
+
+- **It is one job still, and not one for each part.** All the parts run in the process that has it, each in a thread; when none can go on, the job is let go until the first of what they wait for. So who waits takes no
+  memory, and there is no parent to tell nor child to be lost. In exchange a flow is in one process at a time, and what one part is told while another is outside is heeded when that call ends: a part looks, before it begins a step, whether
+  another may go on, and then they all stop and the flow is taken again. When the job is let go, what was told in between is looked for with the job locked, as `tell` locks it: without that it was lost.
+- **Each part has its own places.** A row says its part, `3.1` for the first of step 3, and the order among those of the same part is what a flow of one part had. The step of a `both` is a row too, with how many parts there are, written before they begin:
+  a program that has something else there, or a list of another length, stops, and does not do again what was done.
+- **A key says the part:** `order-7:3.1/charge`, and `order-7/charge` is still that of the flow itself. No name that somebody gives to a step makes two equal.
+- **A signal that two parts wait for stops the flow.** Which of them had it would be by chance. It is seen when both have asked for it, now or in an earlier run, so a test that goes through there finds it.
+- **What is decided is saved.** Which was the first, and that a `within` ended with parts in it, is written when all have stopped. Otherwise what is told later would change it, and the parts that were left would go on when the flow is read again.
+- **Nothing is cut in the middle.** The other part of `firstOf` ends what it was doing, since a call that is cut may have been done. If both ended, it is the left one.
+- **The time** of a `within` in a part counts from what was before the `both`; after it, from the last part to end.
+- **How long it waits to try again** is counted for the flow and not for each part: when one goes on, what failed in another begins again with one second. So it waits less than it would alone, and never more.
+- **One transaction at a time,** since each locks the job: what goes at once is what is outside, and at most sixteen of it. They take turns, in a channel: with an `MVar`, which gives none, a part of quick steps did all of them before the other had looked at what it was told.
+
+| | |
+| --- | --- |
+| `tries/PartsTest.hgo`: who does it is killed at each step, with all its parts | 18 tests pass. Of twenty planted mistakes three went unseen the first time, and have a test now |
+| A database that the version of before left, with its own program, and this one going on with it | the same calls, keys and results as if that version had gone on |
+| A thousand flows of three steps; to read two thousand steps, with none at the same time | as before: 0.2 s, and 10 ms |
+| `forEach` over a thousand, with a call of 20 ms in each | 1.3 s, of which 1.25 are the calls, sixteen at a time |
+| A thousand parts that called and now wait; to read them each time that it wakes | 1.1 s, and 0.15 s |
+
+## Signing in with an account of elsewhere (2026-12-29)
+
+`Lif.OpenId` is the code flow of OpenID Connect with PKCE, as two functions: one that sends who asks to the provider, and one for the route where they come back.
+
+- **The cryptography is not ours.** The signature, the keys and their rotation, the issuer, the audience and the time are checked by `go-oidc`, and the exchange is of `golang.org/x/oauth2`. Written here are what they leave to who calls them (the
+  nonce, that there is a subject, `azp` and a token for several audiences) and the limits: https but in the same machine, ten seconds, a megabyte, no redirects.
+- **State, nonce and PKCE are not options,** since who forgets one would not know. What is kept is a row for ten minutes, that who comes back deletes: it is good once. It has hashes of the state and of a cookie, so it is of no use to who reads the
+  table, and an address that somebody else is made to open does nothing without the cookie of who left.
+- **Who it is, is the issuer and the subject.** To find an account by its email lets in who has that address today, or who made an account with it before its owner came. So the module does not do it, gives no email that the provider does not say is
+  theirs, and says `Unknown`: the application chooses between making an account and saying how to link one.
+- **To link is for who is in,** and what is linked does not pass to another account by asking for it from there: that is `Taken`.
+- **Where they go after is a path of this site,** or the first page. It is kept here, and does not go through the provider.
+- **Why it failed is for the log.** Who asks only knows that it did.
+- **No token is kept.** It is to know who somebody is, not to ask the provider for their calendar: that is another thing, with secrets to keep and renew.
+
+| | |
+| --- | --- |
+| `tries/OpenIdTest.hgo`, against `oidc/pretend`, a provider of our own that shares no code with what checks it | 8 tests pass. Sixteen things that it may say wrong let nobody in, though their account is known. Of twenty-one planted mistakes one went unseen the first time, an answer of one provider taken for that of another, and has a test now |
+| `go test ./oidc` | the keys are asked for again when one signs that was not there, and not for each token; what is redirected, too large or without https is refused |
+
+It was not tried with the real Google, for which one needs an account of theirs: what is known of it is what its pages say. Not there: to sign out at the provider too, and to be told by it that somebody did.
+
+In the example it is for those who work in the platform, and only if it is configured. Nobody is found by their email, though it is the same: each links theirs from "Equipo", being in, and who is taken out of the team loses it.
 
 ## The work in the background, seen (2026-12-28)
 

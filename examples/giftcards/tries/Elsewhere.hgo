@@ -1,0 +1,17 @@
+-- A provider that lets everybody in as the same person, for the portal's trials:
+-- hago run -i . tries/Elsewhere.hgo 127.0.0.1:PORT, and the server with OPENID_ISSUER=http://127.0.0.1:PORT
+-- OPENID_CLIENT=portal OPENID_SECRET=s3cret
+module Main where
+
+import Control.Concurrent (threadDelay)
+import Control.Monad
+import System.Environment (getArgs)
+
+foreign import go type "*github.com/Ragnagrok/lif/oidc/pretend.Provider" Provider
+foreign import go "github.com/Ragnagrok/lif/oidc/pretend.Begin" begin :: String -> String -> String -> String -> IO (Either String Provider)
+
+-- The email is of one who works in the platform, which has to let nobody in.
+main :: IO ()
+main = getArgs >>= \args -> begin (unwords args) "portal" "s3cret" "{\"sub\": \"1\", \"email\": \"equipo@example.com\", \"email_verified\": true}" >>= \case
+  Left why -> error why
+  Right _ -> forever (threadDelay 60000000)

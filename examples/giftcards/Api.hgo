@@ -403,6 +403,7 @@ data Portal f = Portal
   { me :: f () Me
   , invitation :: f String (Maybe Invitation)
   , inviterName :: f String (Maybe String)
+  , elsewhere :: f () (Maybe String) -- what the account is called that those of the platform may come in with
   , confirmMail :: f String Done
   , sendMailCode :: f String Done -- to another address, if it is not ""
   , home :: f (Maybe Int) Home
@@ -562,6 +563,8 @@ data Staff f = Staff
   , colleagues :: f () [Colleague]
   , addColleague :: f (String, String) Done -- a name and an email
   , removeColleague :: f Int Done
+  , linkedTo :: f () (Maybe (String, Bool)) -- the same, and whether who asks has linked theirs
+  , unlinkFrom :: f () Done
   }
   deriving (Calls)
 

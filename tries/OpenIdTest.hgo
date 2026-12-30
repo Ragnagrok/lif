@@ -1,0 +1,160 @@
+-- Signing in with an account of elsewhere, against a provider that runs here: hago test -i . tries/OpenIdTest.hgo
+module OpenIdTest (comesBackAsWho, isLinked, isOfThatBrowserAndOnce, isOfThatProvider, comesBackHere, givesNoEmailThatIsNotTheirs, letsInNobodyElse, triesAgainLater) where
+
+import Control.Monad
+import qualified Crypto.Hash as Hash
+import Data.List (nub, sort)
+import qualified Data.String as S
+import Lif.OpenId
+import Lif.Sql
+import Lif.Test
+import Network.HTTP.Server
+import Test.QuickCheck
+
+foreign import go type "*github.com/Ragnagrok/lif/oidc/pretend.Provider" Provider
+foreign import go "github.com/Ragnagrok/lif/oidc/pretend.Begin" begin :: String -> String -> String -> String -> IO (Either String Provider)
+foreign import go ".Address()" address' :: Provider -> IO String
+foreign import go ".Is" is :: Provider -> String -> IO ()
+foreign import go ".Wrong" wrong :: Provider -> String -> IO ()
+foreign import go "github.com/Ragnagrok/lif/oidc/pretend.Visit" visit :: String -> IO (Either String String)
+
+ana, eva :: String
+ana = "{\"sub\": \"1\", \"email\": \"ana@example.com\", \"email_verified\": true, \"name\": \"Ana\", \"hd\": \"example.com\"}"
+eva = "{\"sub\": \"2\", \"email\": \"ana@example.com\", \"email_verified\": true}"
+
+trial :: (DB -> Provider -> OpenId -> IO Property) -> Property
+trial go = onDatabase [] $ \db -> begin "" "shop" "s3cret" ana >>= \case
+  Left why -> error why
+  Right p -> do
+    issuer <- address' p
+    go db p ((google "shop" "s3cret" "http://localhost:1/back") {issuer})
+
+-- A site with that way in, where a browser is a list of cookies. link is for who is in the account that it says.
+site :: DB -> OpenId -> [Route]
+site db p =
+  [ route "GET /in" $ \r -> toSignIn db p r (fromMaybe "/" (queryParam "to" r)) >>= pure . either (withStatus 502 . text) id
+  , route "POST /link/{n}" $ \r -> toLink db p r (fromMaybe 0 (read (pathValue "n" r))) "/profile" >>= pure . either (withStatus 502 . text) id
+  , route "GET /back" $ \r -> cameBack db p r >>= \(to, came) -> pure (text (to ++ " " ++ said came))
+  ]
+
+said :: Came -> String
+said = \case
+  Known n who -> "known " ++ show n ++ " " ++ who.subject
+  Linked n who -> "linked " ++ show n ++ " " ++ who.subject
+  Taken n who -> "taken " ++ show n ++ " " ++ who.subject
+  Unknown who -> "unknown " ++ who.subject ++ " " ++ show (who.email, who.name, claim "hd" who)
+  Failed _ -> "failed"
+
+-- Goes to the provider: the address where it comes back, and the cookie that it was given.
+leaves :: DB -> OpenId -> String -> String -> String -> IO (String, String)
+leaves db p method path cookies = do
+  r <- answer (site db p) (withHeader "Cookie" cookies (request method path))
+  back <- maybe (pure (Left (show r.status))) visit (header "Location" r)
+  pure (either ("!" ++) id back, S.takeWhile (/= ';') (fromMaybe "" (header "Set-Cookie" r)))
+
+returns :: DB -> OpenId -> (String, String) -> IO String
+returns db p (back, cookies) = (.body) <$> answer (site db p) (withHeader "Cookie" cookies (request "GET" (S.replace "http://localhost:1" "" back)))
+
+trip :: DB -> OpenId -> String -> String -> IO String
+trip db p method path = leaves db p method path "" >>= returns db p
+
+comesBackAsWho :: Property
+comesBackAsWho = trial $ \db p at -> do
+  first <- trip db at "GET" "/in?to=/orders"
+  made <- always db (link (Identity {issuer = at.issuer, subject = "1", email = Nothing, name = Nothing, claims = mempty}) 7)
+  second <- trip db at "GET" "/in?to=/orders%3Fn=1"
+  is p eva
+  other <- trip db at "GET" "/in"
+  pure ((first, made, second, other) === ("/orders unknown 1 (Just \"ana@example.com\",Just \"Ana\",Just \"example.com\")", True, "/orders?n=1 known 7 1", "/ unknown 2 (Just \"ana@example.com\",Nothing,Nothing)"))
+
+-- It is the account's that asked for it, and stays there though another asks for it.
+isLinked :: Property
+isLinked = trial $ \db _ at -> do
+  a <- trip db at "POST" "/link/5"
+  b <- trip db at "POST" "/link/6"
+  c <- trip db at "POST" "/link/5"
+  d <- trip db at "GET" "/in"
+  of5 <- always db (linked 5)
+  of6 <- always db (linked 6)
+  always db (unlink at.issuer 5)
+  e <- trip db at "GET" "/in"
+  pure ((a, b, c, d) === ("/profile linked 5 1", "/profile taken 6 1", "/profile linked 5 1", "/ known 5 1") .&&. (of5, of6, S.takeWhile (/= '(') e) === ([at.issuer], [], "/ unknown 1 "))
+
+-- Who has the address where somebody comes back is not who left; and it is good once, also with a provider that
+-- takes a code twice. What is kept of it does not say how to come back.
+isOfThatBrowserAndOnce :: Property
+isOfThatBrowserAndOnce = trial $ \db p at -> do
+  wrong p "codes that last"
+  one <- leaves db at "GET" "/in" ""
+  two <- leaves db at "GET" "/in" ""
+  -- the same browser, in two tabs
+  three <- leaves db at "GET" "/in" (snd one)
+  kept <- always db (sql [T "select state || browser from lif_openid"])
+  let state = S.takeWhile (/= '&') (snd (S.breakOn "state=" (fst one)))
+  none <- returns db at (fst one, "")
+  another <- returns db at (fst one, snd two)
+  forged <- returns db at (S.replace "state=" "state=x" (fst one), snd one)
+  mine <- returns db at one
+  again <- returns db at one
+  tab <- returns db at three
+  late <- leaves db at "GET" "/in" ""
+  always db (() <$ sql [T "update lif_openid set expires_at = now()"])
+  tooLate <- returns db at late
+  let good = S.isPrefixOf "/ unknown 1"
+  pure ((none, another, forged, again, tooLate) === ("/ failed", "/ failed", "/ failed", "/ failed", "/ failed") .&&. good mine .&&. good tab .&&. snd one === snd three .&&. snd one /= snd two
+    .&&. length (nub kept) === 3 .&&. not (S.isInfixOf (S.drop 6 state) (show kept)) .&&. not (S.isInfixOf (S.drop 1 (snd (S.breakOn "=" (snd one)))) (show kept)))
+
+-- With two providers, one cannot answer what was asked of the other: here it is given the address that somebody had for the first.
+isOfThatProvider :: Property
+isOfThatProvider = trial $ \db _ at -> begin "" "shop" "s3cret" eva >>= \case
+  Left why -> error why
+  Right q -> do
+    other <- address' q
+    r <- answer (site db at) (request "GET" "/in")
+    back <- visit (S.replace at.issuer other (fromMaybe "" (header "Location" r)))
+    mixed <- returns db (at {issuer = other}) (either error id back, S.takeWhile (/= ';') (fromMaybe "" (header "Set-Cookie" r)))
+    good <- trip db (at {issuer = other}) "GET" "/in"
+    pure ((mixed, S.take 11 good) === ("/ failed", "/ unknown 2"))
+
+-- Where they come back to is of this site, whatever the address asked for.
+comesBackHere :: Property
+comesBackHere = trial $ \db _ at -> do
+  tos <- forM ["https://evil.example.com", "//evil.example.com", "/\\evil.example.com", "\\\\evil.example.com", "/%09/evil.example.com", "/%0A/evil.example.com", "evil.example.com", "javascript:alert(1)", "", "/a?b=//c"] (\to -> S.takeWhile (/= ' ') <$> trip db at "GET" ("/in?to=" ++ S.replace "\\" "%5C" to))
+  r <- answer (site db at) (request "GET" "/in")
+  s <- answer (site db (at {callback = "https://shop.example.com/back"})) (request "GET" "/in")
+  let has part = S.isInfixOf part . S.toLower . fromMaybe "" . header "Set-Cookie"
+  pure (tos === replicate 9 "/" ++ ["/a?b=//c"] .&&. map (`has` r) ["lif-openid=", "httponly", "samesite=lax", "max-age=600", "secure"] === [True, True, True, True, False] .&&. map (`has` s) ["__host-lif-openid=", "secure", "path=/"] === [True, True, True])
+
+givesNoEmailThatIsNotTheirs :: Property
+givesNoEmailThatIsNotTheirs = trial $ \db p at -> do
+  says <- forM ["", ", \"email_verified\": false", ", \"email_verified\": \"false\"", ", \"email_verified\": 1", ", \"email_verified\": \"true\""] $ \v -> do
+    is p ("{\"sub\": \"3\", \"email\": \"ana@example.com\"" ++ v ++ "}")
+    S.isInfixOf "ana@" <$> trip db at "GET" "/in"
+  pure (says === [False, False, False, False, True])
+
+-- Each thing that may be wrong in what the provider says, or with who says it. None comes in, though the account is known.
+letsInNobodyElse :: Property
+letsInNobodyElse = trial $ \db p at -> do
+  _ <- trip db at "POST" "/link/7"
+  says <- forM ["refused", "another provider", "nonce", "no nonce", "audience", "several audiences", "party", "issuer", "expired", "not yet", "no subject", "no token", "key", "changed", "unsigned", "secret"] $ \w -> do
+    wrong p w
+    trip db at "GET" "/in?to=/x"
+  wrong p ""
+  is p "{\"sub\": \"\"}"
+  nobody <- trip db at "GET" "/in"
+  is p ana
+  -- and another program, with another secret
+  secret <- trip db (at {secret = "other"}) "GET" "/in"
+  left <- leaves db at "GET" "/in" ""
+  other <- returns db (at {issuer = "http://localhost:1"}) left
+  good <- trip db at "GET" "/in?to=/x"
+  pure ((nub says, nobody, secret, other, good) === (["/x failed"], "/ failed", "/ failed", "/ failed", "/x known 7 1"))
+
+-- While the provider is away it is said, and nothing is kept of it.
+triesAgainLater :: Property
+triesAgainLater = trial $ \db _ at -> do
+  r <- answer (site db (at {issuer = "http://127.0.0.1:1"})) (request "GET" "/in")
+  plain <- answer (site db (at {issuer = "http://accounts.example.com"})) (request "GET" "/in")
+  n <- always db (sql [T "select count(*) from lif_openid"])
+  good <- trip db at "GET" "/in"
+  pure ((r.status, plain.status, n, S.take 11 good) === (502, 502, [["=0"]], "/ unknown 1"))

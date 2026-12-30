@@ -137,4 +137,16 @@ require('./people.cjs')(({ trial, buy }) => [
     await work.getByRole('link', { name: 'Planned' }).click(); await work.getByText('close-periods').first().waitFor();
     const seen = await ana.page.goto(new URL('/trabajo', work.url()).href); if (seen.status() !== 403) throw new Error('a merchant sees the work in the background');
   }),
+  // the server has to know a provider, which lets everybody in as the same person: tries/Elsewhere.hgo
+  trial('who works in the platform comes in with an account of elsewhere, once it is linked', async person => {
+    const staff = await person('equipo@example.com'), other = await person();
+    await other.go('/entrar'); await other.see('¿Trabajás en la plataforma?'); await other.picture('staff-elsewhere');
+    await other.click('Entrar con Google'); await other.see(/no está vinculada a nadie del equipo/); await other.picture('staff-elsewhere-nobody');
+    await staff.go('/plataforma/equipo'); await staff.click('Vincular mi cuenta de Google'); await staff.see('Está vinculada: podés entrar con ella.'); await staff.picture('staff-elsewhere-linked');
+    await other.click('Entrar con Google'); await other.see('Lo que espera');
+    await other.go('/plataforma/equipo'); await other.click('Desvincularla'); await other.page.getByRole('button', { name: 'Vincular mi cuenta de Google' }).waitFor();
+    const last = await person(); await last.go('/entrar'); await last.click('Entrar con Google'); await last.see(/no está vinculada a nadie del equipo/);
+    const ana = await person('ana@example.com'), r = await ana.context.request.post(new URL('/sesion/externa', staff.page.url()).href);
+    if (r.status() !== 403) throw new Error('a merchant links an account: ' + r.status());
+  }),
 ]);

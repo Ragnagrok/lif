@@ -158,6 +158,8 @@ beginsWaiting = onDatabase migrations $ \db -> do
         , ("after", \_ -> within 5 (pure ()) >> void (within 50 (await other)))
         , ("steps", \_ -> void (within 70 (step "first" (wrote "first") >> await go)))
         , ("asks", \_ -> outside "ask" (\_ -> pure (Right ())) >> await go)
+        , ("does both", \_ -> void (both (await go) (within 80 (await other))))
+        , ("the first", \_ -> void (within 90 (firstOf (await go) (await other))))
         , ("breaks", \n -> if n > 0 then error "it breaks" else await go)
         ] :: [(String, Int -> Flow ())]
       kinds = [(flows name, body) | (name, body) <- ways]
@@ -174,7 +176,7 @@ beginsWaiting = onDatabase migrations $ \db -> do
   begun <- as 2
   drain db handlers
   after <- as 2
-  let waits = filter (\r -> take 1 r `notElem` [["=steps"], ["=asks"]])
+  let waits = filter (\r -> take 1 r `notElem` [["=steps"], ["=asks"], ["=does both"], ["=the first"]])
   pure (conjoin [all (\r -> r !! 1 == Just "") none === True, waits begun === waits worked, after === worked, length (waits begun) === 6])
 
 -- What is told before it is awaited is kept, in its order.

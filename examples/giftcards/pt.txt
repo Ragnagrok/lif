@@ -2440,6 +2440,10 @@ No alcanzado
 = Não sujeito ao IVA
 
 # portal/Entering
+¿Trabajás en la plataforma?
+= Você trabalha na plataforma?
+Entrar con {name}
+= Entrar com {name}
 Merienda para dos
 = Café da tarde para dois
 Contraseña
@@ -2904,6 +2908,14 @@ Te invito a vender tus gift cards, vouchers y descuentos. Registrate con este li
 = Convido você a vender seus gift cards, vouchers e descontos. Cadastre-se com este link: {url}
 
 # portal/Look
+Esa cuenta de {name} no está vinculada a nadie del equipo. Entrá con tu contraseña y vinculala en Plataforma, Equipo.
+= Essa conta do {name} não está vinculada a ninguém da equipe. Entre com a sua senha e vincule-a em Plataforma, Equipe.
+Esa cuenta de {name} ya es de otra persona del equipo.
+= Essa conta do {name} já é de outra pessoa da equipe.
+Probaste muchas veces. Esperá unos minutos.
+= Você tentou muitas vezes. Espere alguns minutos.
+No pudimos seguir con tu cuenta de {name}. Probá de nuevo.
+= Não conseguimos continuar com a sua conta do {name}. Tente de novo.
 No hay conexión con el servidor
 = Sem conexão com o servidor
 Tu sesión terminó: volvé a entrar
@@ -3988,6 +4000,16 @@ Saltear esta
 = Pular esta
 
 # portal/Platform
+Tu cuenta de {name}
+= A sua conta do {name}
+Está vinculada: podés entrar con ella.
+= Está vinculada: você pode entrar com ela.
+Vinculala y vas a poder entrar con ella, sin tu contraseña.
+= Vincule-a e você vai poder entrar com ela, sem a sua senha.
+Desvincularla
+= Desvinculá-la
+Vincular mi cuenta de {name}
+= Vincular a minha conta do {name}
 Actualizar
 = Atualizar
 Pagos vencidos

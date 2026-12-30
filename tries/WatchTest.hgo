@@ -1,6 +1,6 @@
 -- The page of the background work, the alarms, and what mails and plans say of themselves: hago test -i . tries/WatchTest.hgo
 module WatchTest
-  ( asksWhoMaySee, everyPageAnswers, writesNothingAsHtml, refusesOtherSites, goesBackHere, commandsFromThePage, hidesSecrets, showsAFlow, wakesAFlow
+  ( asksWhoMaySee, everyPageAnswers, writesNothingAsHtml, refusesOtherSites, goesBackHere, commandsFromThePage, hidesSecrets, showsAFlow, showsItsParts, wakesAFlow
   , alarmsOnce, alarmsAgainIfItComes, tellsAnAlarmThoughKilled, countsFailures, mailsSayIfTheyWent, plansSayWhatHappened
   ) where
 
@@ -154,6 +154,21 @@ showsAFlow = onDatabase migrations $ \db -> do
   pure (has one ["welcome", "mail 12", "Waits for card, until", "A limit of time, until"] === [True, True, True, True]
     .&&. has two ["It could not go on, 1 time in a row", "the bank is closed", "subscribe fails", "4111"] === [True, True, True, True]
     .&&. has now ["1 flow cannot go on", "One thing is wrong"] === [True, False])
+
+-- Those that go at the same time, each with its steps, and what it waits for in all.
+showsItsParts :: Property
+showsItsParts = onDatabase migrations $ \db -> do
+  let trials = flows "trial" :: Flows Int
+      card = signal "card" :: Signal String
+      body _ = do
+        _ <- firstOf (pause 100) (step "quick" (pure "at once"))
+        _ <- both (await card) (forEach [1, 2 :: Int] (\n -> step "look" (pure (n * 111)) >> pause 60))
+        pure ()
+  _ <- always db (start trials 7)
+  drain db [flowing trials body]
+  text' <- (.body) <$> seen db "/work/flows/1"
+  let seen' = map (`S.isInfixOf` text') ["The first of two parts: it was part 2", "2 parts at the same time", "part 2.1</span> look", "part 2.2</span> look", "111", "222", "Waits for ", "card"]
+  pure (counterexample text' (seen' === map (const True) seen'))
 
 wakesAFlow :: Property
 wakesAFlow = onDatabase migrations $ \db -> do

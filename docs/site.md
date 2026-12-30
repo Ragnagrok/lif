@@ -30,7 +30,16 @@ It reads as if nothing could go wrong. What it does for that:
 - **If the process dies, another goes on from there.** The function runs again from its beginning,
   and what already has a result is not done again.
 
-That last one needs the function to do the same with the same results. In other languages it is a
+Two things can go at once, and the rest waits for both:
+
+```haskell
+(answer, courier) <- both (outside "charge" (\key -> charge key card))
+                          (within 600 (await accepted))
+```
+
+`forEach` does the same for a list, and `firstOf` goes on with the first to end: the delivery, or that the buyer cancelled it.
+
+Going on after a crash needs the function to do the same with the same results. In other languages it is a
 rule to remember: no clock, no network and nothing random between the steps. Here a `Flow` has no
 `IO` but in `outside`, so breaking it does not compile.
 
@@ -224,6 +233,7 @@ wait for the disk that is worth nothing, and Laravel Go sells from 1.4 to 3.8 ti
 | `Lif.Cache` | what is asked for often and is dear, kept until it changes |
 | `Lif.Watch`, `Lif.Alarm` | the pages that show all that and command it, and who is told when it goes wrong |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
+| `Lif.OpenId` | signing in with Google, or another that speaks OpenID Connect |
 | `Lif.Money`, `Lif.Clock` | exact amounts, and days as they are in a zone |
 | `Lif.Test` | tests with a database, and with crashes |
 
@@ -232,9 +242,10 @@ The server over HTTP, JSON and the logs are those of
 
 ## What there is not
 
-Líf is young, and nobody has a business on it yet. It works with Postgres only. It has no parts of a flow
-at the same time (several flows can be started, and waited for), no command that makes a panel of
-administration, and no way in with Google or the like.
+Líf is young, and nobody has a business on it yet. It works with Postgres only. It is for
+the API: it makes no pages, nor a panel of administration, and what people see is made with
+[Vef](https://hago.ragnagrok.com/en/vef) or with whatever one likes. The way in with Google was tried against a
+provider of its own, that says the wrong thing in sixteen ways, and not yet against the real one.
 
 ## Using it
 
