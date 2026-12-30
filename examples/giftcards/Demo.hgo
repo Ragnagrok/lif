@@ -3,7 +3,8 @@
 --
 -- ana@example.com, bruno@example.com, carla@example.com, diego@example.com and fabian@example.com,
 -- hugo@example.com for a merchant that is being reviewed, nadia@example.com for one that only
--- gives discounts and has just begun, and equipo@example.com for who runs the platform; the password is demo12345.
+-- gives discounts and has just begun, and equipo@example.com for who runs the platform; the password is demo12345,
+-- and for who runs the platform that of STAFF_PASSWORD, if there is one: where others may come in, it is not to be known.
 module Main where
 
 import Access
@@ -60,6 +61,7 @@ main = do
   when (there /= Nothing) (putStrLn "The demonstration is already there" >> exitWith ExitSuccess)
   now <- getCurrentTime
   hash <- hashPassword "demo12345"
+  staffHash <- lookupEnv "STAFF_PASSWORD" >>= maybe (pure hash) hashPassword
   let set = trialSettings {secret, address = "http://localhost:8080", brand}
       zone = "America/Montevideo"
       today = dayAt zone now
@@ -67,7 +69,7 @@ main = do
       picture name width = B.readFile ("demo/" ++ name ++ ".png") >>= must name >>= \b -> pure (Upload {name = name ++ ".png", type_ = "image/png", content = base64EncodeBytes b, width})
   -- who runs the platform
   boss <- always db $ do
-    insertGet (Users {id = fresh, name = val "Romina Paz", email = val "equipo@example.com", password = val (Just hash), lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}) (\u -> col u.id)
+    insertGet (Users {id = fresh, name = val "Romina Paz", email = val "equipo@example.com", password = val (Just staffHash), lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}) (\u -> col u.id)
   -- the merchant and its people
   user <- ok "sign up" (signUp set Es hash "000000" "AURORA24" (SignUp {kinds = [GiftCard, Voucher, Discount], merchant = "Café Aurora", country = "UY", zone, vat = Nothing, name = "Ana Ferreira", email = "ana@example.com", phone = "099 123 456", password = "demo12345", invite = "", heard = "Instagram", terms = True}))
   who <- always db (whoIs "Portal" user Nothing)

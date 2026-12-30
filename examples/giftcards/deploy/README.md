@@ -41,6 +41,29 @@ are in `BACKUP`, `./backup` if nothing is said, which has to go to another machi
 
 What there was is put aside and not deleted, and it says where. `docker compose exec backup bash /backup.sh now` makes a copy now.
 
+## On Vercel
+
+It fits there whole, with a Postgres of its Marketplace, and sleeps while nobody comes: `all`, the server and its worker in one container.
+`vercel/prepare.sh` leaves in `out/vercel` what is sent, after `build.sh`:
+
+```sh
+./build.sh vercel && vercel/prepare.sh && cd out/vercel
+vercel project create cards && vercel link --project cards
+vercel integration add neon --billing-plan free_v3 --meta region=iad1 --meta auth=false -e production --no-env-pull
+openssl rand -hex 32 | vercel env add SECRET -e production --type secret
+openssl rand -hex 32 | vercel env add CRON_SECRET -e production --type secret
+vercel env add ADDRESS -e production --value https://cards.example.com   # and so PORT 8080, CONNECTIONS 10, and TEST 1 if it is to be tried
+vercel deploy --prod
+```
+
+- **It goes straight to Postgres** (`DATABASE_URL_UNPOOLED`), as a pooler does not let a connection listen, and Líf's do. So each server opens
+  few, `CONNECTIONS`, for there may be several.
+- **What the portal is made of is kept by Vercel's network** (`headers` in `vercel.json`), by name: `idioma.js` is of each person.
+- **While it sleeps nothing is done:** letters, closings and what is tried again wait for somebody to come, or for `GET /despierto`, once a day,
+  that asks for `CRON_SECRET`. Where that is not enough the worker is a Daemon, `work`, which is paid by the hour.
+- **A request has at most 4.5 MB** there, so the largest sheets and files, that the portal takes up to 5 and 8, do not go in.
+- `vercel/demo.sh` puts the demonstration's data, and takes away all that there is.
+
 ## It was tried
 
 `tries/production.sh 180 8 1 2` has people who buy cards and spend them by parts for three hours, while versions change, servers die

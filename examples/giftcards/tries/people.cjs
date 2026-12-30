@@ -2,7 +2,8 @@
 //   require('./people.cjs')(({ trial, buy }) => [trial('what it is', async person => { ... }), ...]);
 // and is run as node tries/FILE.cjs http://localhost:PORT [DIRECTORY FOR PICTURES]. ONLY=text
 // does those whose name has it. PLAYWRIGHT says where its package is, if it is not installed
-// here. Each trial is of its own people, and they all go at once.
+// here. Each trial is of its own people, and they all go at once, or PLACES of them; and WAIT is for how long one waits for what
+// is to be seen, in milliseconds. STAFF_PASSWORD is that of who runs the platform, if it is not that of the others.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const { mkdirSync } = require('fs');
 const [,, at, pictures] = process.argv;
@@ -12,7 +13,7 @@ const say = (ok, what, why) => { console.log((ok ? 'ok   ' : 'FAIL ') + what + (
 
 // as many trials at once as the machine can show: in a small one each has more time too
 const processors = require('os').cpus().length;
-let places = Math.max(2, processors >> 1);
+let places = +process.env.PLACES || Math.max(2, processors >> 1);
 const waiting = [];
 const enter = () => places > 0 ? void places-- : new Promise(go => waiting.push(go));
 const leave = () => { const next = waiting.shift(); if (next) next(); else places++; };
@@ -25,12 +26,12 @@ module.exports = async trials => {
   const person = async (email, size = { width: 1280, height: 900 }, locale = 'es-UY') => {
     const context = await browser.newContext({ viewport: size, locale });
     const page = await context.newPage();
-    page.setDefaultTimeout(processors < 8 ? 30000 : 9000);
+    page.setDefaultTimeout(+process.env.WAIT || (processors < 8 ? 30000 : 9000));
     const wrong = [];
     page.on('pageerror', e => wrong.push(String(e)));
     page.on('response', r => r.status() >= 500 && wrong.push(r.status() + ' ' + r.url()));
     if (email) {
-      const r = await context.request.post(at + '/sesion', { data: { email, password: 'demo12345' } });
+      const r = await context.request.post(at + '/sesion', { data: { email, password: email === 'equipo@example.com' && process.env.STAFF_PASSWORD || 'demo12345' } });
       if (!r.ok()) throw new Error(email + ' cannot sign in: ' + r.status());
     }
     const me = {

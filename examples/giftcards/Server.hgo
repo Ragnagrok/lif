@@ -12,7 +12,7 @@ import Access
 import Account
 import Answers
 import Api
-import Control.Concurrent (forkIO)
+import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.Async (concurrently_, race_)
 import Control.Monad
 import Counter (forgetPeople)
@@ -65,7 +65,11 @@ import System.Exit
 main :: IO ()
 main = do
   let env name other = fromMaybe other <$> lookupEnv name
-  url <- env "DATABASE_URL" ""
+  -- the one that goes straight to Postgres, if there are two: a pooler between them does not let one listen
+  pooled <- env "DATABASE_URL" ""
+  direct <- env "DATABASE_URL_UNPOOLED" pooled
+  most <- lookupEnv "CONNECTIONS" -- of each server, that are 32 if nothing is said
+  let url = direct ++ maybe "" (\n -> (if S.elem '?' direct then "&" else "?") ++ "pool_max_conns=" ++ n) most
   secret <- env "SECRET" ""
   brand <- env "BRAND" "Regalos"
   args <- getArgs
@@ -84,6 +88,7 @@ main = do
   db <- connect url
   listens <- lookupEnv "LISTEN"
   delay <- lookupEnv "STOP_DELAY" -- in seconds
+  wakes <- lookupEnv "CRON_SECRET"
   support <- env "SUPPORT" "ayuda@example.com"
   test <- isJust <$> lookupEnv "TEST"
   other <- env "OPENID_NAME" "Google"
@@ -101,8 +106,14 @@ main = do
     ["migrate"] -> migrate'
     ["serve", _] -> serve' []
     ["shop", _] -> theShop set >>= Http.serve (host ++ ":" ++ port)
-    ["all", _] -> migrate' >> theShop set >>= \shop -> race_ work' (serve' shop)
+    ["all", _] -> migrate' >> theShop set >>= \shop -> race_ work' (serve' (shop ++ maybe [] (pure . awake) wakes))
     _ -> putStrLn "migrate, serve PORT, work, all PORT, ready PORT or shop PORT" >> exitWith (ExitFailure 1)
+
+-- Where the server sleeps while nobody comes, and its worker with it, somebody who has the secret comes once a day and
+-- stays for a while, for what is due to be done.
+awake :: String -> Route
+awake secret = route "GET /despierto" (\r ->
+  if secret == "" || header "Authorization" r /= Just ("Bearer " ++ secret) then pure notFound else text "done\n" <$ threadDelay 40000000)
 
 theShop :: Settings -> IO [Route]
 theShop set = fakeShop "UYU" "permiso-de-prueba" set.address

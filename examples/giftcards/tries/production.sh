@@ -17,9 +17,9 @@ die() { kill -9 "$(docker inspect -f '{{.State.Pid}}' "$(docker compose ps -q "$
 size() { docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' $(docker compose ps -q app1 app2 worker db) | sed 's/^[^ ]*-\([a-z0-9]*\)-1 \([^ ]*\) .*/\1 \2/' | tr '\n' ' '; }
 "$PEOPLE_AT" "$at" $((minutes * 60)) "$people" >"$out/people" 2>&1 &
 going=$!
-end=$((SECONDS + minutes * 60 - 60))
 n=0
-while [ $SECONDS -lt $end ] && kill -0 $going 2>/dev/null; do
+# until they end, who do not count the time that the machine was suspended
+while kill -0 $going 2>/dev/null; do
   case $((n % 10)) in
     0|5) t=${tags[$((n / 5 % 2))]}; say "version $t: $(./update.sh "$t" 2>&1 | tail -1)" ;;
     1) say "app1 dies"; die app1 ;;
