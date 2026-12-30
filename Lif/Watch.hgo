@@ -547,7 +547,7 @@ flow :: String -> Int -> Tx () (Maybe (String, [Html]))
 flow base n = do
   now <- moment
   there <- sql [T "select f.name, f.input, f.hidden, f.started_at, f.done_at, f.failures, f.why, j.run_at, j.step, j.worker, w.machine || ' ' || w.process from lif_flows f left join lif_jobs j on j.id = f.job left join lif_workers w on w.number = j.worker where f.id = ", P (put n)]
-  steps <- sql [T "select n, name, result, until, late, at from lif_flow_steps where flow = ", P (put n), T " order by n limit 500"]
+  steps <- sql [T "select n, name, result, until, late, at, part, many from lif_flow_steps where flow = ", P (put n), T " order by n limit 500"]
   told <- sql [T "select name, count(*) from lif_flow_signals where flow = ", P (put n), T " group by name order by name"]
   let back = base ++ "/flows/" ++ show n
       time t = el "time" [("title", inFull t), ("datetime", format "2006-01-02T15:04:05Z" t)] [text (format (if diffSeconds now t < 72000 then "15:04:05" else "2 Jan 15:04") t)]
@@ -565,7 +565,7 @@ flow base n = do
         , el "h2" [] [text "From its beginning"]
         , el "ol" [("class", "steps")]
             ([el "li" [] [maybeText time (timed started), el "div" [] [text "Started", if hidden == "=t" then none else el "code" [] [text ("with " ++ S.take 400 (texted input))]]]]
-              ++ [el "li" [("class", "late") | late /= ""] [maybeText time (timed at), el "div" [] (told' hidden (texted called) result until' late steps)] | [_, called, result, until', late, at] <- steps]
+              ++ [el "li" [("class", "late") | late /= ""] [maybeText time (timed at), el "div" [] (inPart part ++ told' hidden (texted called) result until' late many)] | [_, called, result, until', late, at, part, many] <- steps]
               ++ [el "li" [("class", "")] [maybeText time (timed ended), el "div" [] [text "Ended"]] | ended /= ""]
               ++ [el "li" [("class", if bad then "now wrong" else "now")] [el "span" [("class", "t")] [text "Now"], el "div" [] (if bad then [text (texted step ++ " fails")] else waits' step due worker)] | ended == ""])
         , if null told then none else el "p" [] [text ("It was told, and has not come to it: " ++ S.intercalate ", " [texted s ++ (if c == "=1" then "" else " (" ++ texted c ++ ")") | [s, c] <- told] ++ ".")]
@@ -575,7 +575,12 @@ flow base n = do
     waits' step due worker = if worker /= "" then [text "Somebody is at it"] else [text (if step == "=a pause" then "A pause" else if step == "" then "Waits to begin" else "Waits for " ++ texted step)] ++ (case timed due of
       Just t | not (S.isInfixOf "infinity" due) -> [text (", until " ++ format "2 Jan 15:04:05" t)]
       _ -> [])
-    told' hidden called result until' late steps
+    -- 3.1.2.1 is the first part of step 2 of the first part of step 3
+    inPart part = case [i | (i, isPart) <- zip (S.splitOn "." (texted part)) (concat (replicate 20 [False, True])), isPart] of
+      [] -> []
+      is -> [el "span" [("class", "dim")] [text ("part " ++ S.intercalate "." is)], text " "]
+    told' hidden called result until' late many
+      | many /= "" = [text (if called == "firstOf" then "The first of two parts" ++ (if result == "" then "" else ": it was part " ++ texted result) else texted many ++ " parts at the same time")]
       | called == "within" = [text (case timed until' of { Just t -> "A limit of time, until " ++ format "2 Jan 15:04:05" t; _ -> "A limit of time" })]
       | late /= "" = [text ((if called == "a pause" then "A pause ended" else called ++ ": its time ended"))]
       | otherwise = text called : (if hidden == "=t" then [el "code" [] [text "not shown"]] else if result `elem` ["=null", "=[]", ""] then [] else [el "code" [] [text (S.take 600 (texted result))]])

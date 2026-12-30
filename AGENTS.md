@@ -251,6 +251,9 @@ handlers = [flowing trials trial]               -- for work, with the others
   again after 1, 2, 4... seconds, up to an hour, or up to `longest 5 (...)`. A flow never gives up by itself: `within 60 (outside ...)` does, and gives `Nothing`.
 - What may be refused and is an answer is `step "sell" (attempt (sell n))`, an `Either`. `refusing show tx` makes of any transaction one of `String`.
 - Signals are kept until they are awaited, in their order. To wait for one of several things, make them one signal with a type of several constructors (`deriving (ToJson, FromJson)`).
+- **Parts at the same time:** `(paid, who) <- both (charge n) (within 600 (await courier))`; `forEach ids (\i -> ...)`, with a list that a step gave; and `firstOf (await cancelled) (deliver n)`, an `Either`, whose other part begins no step
+  more, though the one that it is in ends. One that waits or fails does not stop the rest, and `within` around them all gives them all up. Steps may have the same names in several parts, and get other keys; but a signal is awaited by one part alone, as
+  `signal ("answer " ++ show i)`, or the flow stops there and `troubled` says it. At most sixteen `outside` of a flow go at once. `forM`, `traverse` and `<*>` go in order.
 - **To change a flow when there are some going:** what they did has to stay the same, by name and order; what comes after may change. One that does not fit waits, with nothing lost, and `troubled` says which and why. If it
   has to be another, give the kind another name, and leave the old one until it has none.
 - **Many at once:** three thousand whose time ends in the same moment, and which write to one row, are done in 2.6 seconds. Two thousand steps in one flow are read in some 20 ms each time that it wakes.

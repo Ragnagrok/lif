@@ -70,7 +70,7 @@ databases+=("${n}_web")
 for t in $journeys; do databases+=("${n}_${t//-/_}"); done
 
 # The parts do not depend on each other, and go at once: each says all when it ends
-flows() { hago test -i . tries/TalkTest.hgo tries/FlowTest.hgo tries/QueueTest.hgo tries/LiveTest.hgo tries/CacheTest.hgo tries/WatchTest.hgo && hago test -i . tries/SheetTest.hgo tries/EndpointTest.hgo tries/WordsTest.hgo; }
+flows() { hago test -i . tries/TalkTest.hgo tries/FlowTest.hgo tries/PartsTest.hgo tries/QueueTest.hgo tries/LiveTest.hgo tries/CacheTest.hgo tries/WatchTest.hgo && hago test -i . tries/SheetTest.hgo tries/EndpointTest.hgo tries/WordsTest.hgo; }
 # an application of someone else, and Schema.hgo is the one that the migrations make
 applications() {
   for app in "$tmp/app" examples/boxoffice; do
