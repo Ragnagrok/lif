@@ -1,0 +1,15 @@
+-- Several servers behind a proxy, of which one can be changed for another version with nobody noticing.
+--
+--   serveWith defaultSettings {stopDelay = 3000000} "0.0.0.0:8080" [ready db, route "/" (routes pages)]
+--
+-- When it is asked to stop (SIGTERM), for so long as stopDelay says it goes on as before, but for /ready, where the proxy looks.
+module Lif.Ready (ready) where
+
+import Lif.Sql
+import Network.HTTP.Server
+
+-- GET /ready: 200 if it takes requests and the database answers, 503 if it is leaving.
+ready :: DB -> Route
+ready db = route "GET /ready" (\r -> isStopping r >>= \case
+  True -> pure (withStatus 503 (text "leaving\n"))
+  False -> text "ready\n" <$ always db (sql [T "select 1"]))

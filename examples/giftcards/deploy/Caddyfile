@@ -1,0 +1,13 @@
+{$SITE} {
+	reverse_proxy app1:8080 app2:8080 {
+		lb_policy least_conn
+		# who does not answer gets no more requests, and one that could not be given to it goes to the other
+		health_uri /ready
+		health_interval 1s
+		health_timeout 2s
+		lb_try_duration 10s
+		transport http {
+			dial_timeout 1s
+		}
+	}
+}

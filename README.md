@@ -64,6 +64,9 @@ commanded at `/trabajo` by who works in the platform, who gets a mail if it is l
 written from the requests themselves (`Rest.hgo`, `Reference.hgo`). With `OPENID_CLIENT` and `OPENID_SECRET` those who
 work in the platform may come in with their Google account, once they link it in "Equipo" (`OPENID_ISSUER` and `OPENID_NAME` for another provider). With `TEST=1` the installation says that it is one for trying.
 
+[deploy](examples/giftcards/deploy) has it in production: an image, two servers behind a proxy, a worker, a Postgres and its copies, how to go to
+another version with no stop, and how to go back to a moment.
+
 What is outside is played by the example itself: the shop (`FakeShop.hgo`, which speaks as Tiendanube's API does), the channel and
 the bank, whose transfers a person writes down. The portal, the mails, the sheets and what the API
 answers are in Spanish, Portuguese and English (`en.txt`, `pt.txt`).

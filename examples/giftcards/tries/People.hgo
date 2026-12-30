@@ -1,0 +1,101 @@
+-- People who buy cards and spend them by parts, for as long as it is said, whatever happens to the servers in the meantime: whoever
+-- has no answer asks for the same thing again, with the same reference. What each one remembers has to be what there is.
+--   hago run -i . tries/People.hgo http://localhost:PORT SECONDS PEOPLE, on the demonstration's data
+module Main where
+
+import Api
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (forConcurrently_)
+import Control.Monad
+import Data.IORef
+import Data.Json
+import Data.List (sortOn)
+import qualified Data.Map as Map
+import qualified Data.String as S
+import Data.Time (diffSeconds, getCurrentTime, iso8601)
+import Domain
+import Lif.Money
+import Lif.Safe (letterDigits, token)
+import Network.HTTP
+import Network.HTTP.Call (Call, callPath)
+import System.Environment (getArgs)
+import System.Exit
+import System.Random (randomRIO)
+import System.Timeout (timeout)
+
+data Tally = Tally {calls :: Int, again :: Map.Map String Int, longest :: Int, wrong :: [String]}
+
+main :: IO ()
+main = getArgs >>= \case
+  [at, s, p] | Just seconds <- read s, Just people <- read p -> trial at seconds people
+  _ -> putStrLn "usage: People.hgo http://localhost:PORT SECONDS PEOPLE" >> exitWith (ExitFailure 1)
+
+trial :: String -> Int -> Int -> IO ()
+trial at seconds people = do
+  began <- getCurrentTime
+  mark <- token letterDigits 8
+  tally <- newIORef (Tally {calls = 0, again = Map.empty, longest = 0, wrong = []})
+  cards <- newIORef ([] :: [(String, Money)])
+  let passed = (\now -> diffSeconds now began) <$> getCurrentTime
+      -- until there is an answer: what was in the way is counted by what it was
+      insisting :: String -> String -> String -> (Response -> Either String b) -> IO b
+      insisting cookies path body read' = go =<< getCurrentTime
+        where
+          go since = do
+            r <- timeout 15000000 (send (withHeader "Cookie" cookies (withBody "application/json" body (request "POST" (at ++ path)))))
+            now <- getCurrentTime
+            let waited = floor (1000 * diffSeconds now since)
+                failed why = do
+                  atomicModifyIORef tally (\t -> (t {calls = t.calls + 1, again = Map.insertWith (+) why 1 t.again}, ()))
+                  if waited > 300000 then error ("five minutes with no answer: " ++ why) else threadDelay 100000 >> go since
+            case r of
+              Nothing -> failed "no answer in 15 s"
+              Just (Left why) -> failed (S.takeWhileEnd (/= ':') why)
+              Just (Right a)
+                | a.status /= 200 -> failed (show a.status)
+                | otherwise -> case read' a of
+                  Left why -> failed ("what it said: " ++ why)
+                  Right x -> x <$ atomicModifyIORef tally (\t -> (t {calls = t.calls + 1, longest = max t.longest waited}, ()))
+      calling :: (ToJson a, FromJson b) => String -> Call a b -> a -> IO b
+      calling cookies c x = insisting cookies (callPath c) (encode x) (\a -> decode a.body)
+      cookieOf a = maybe (Left "no cookie") (Right . fst . S.breakOn ";") (header "Set-Cookie" a)
+      bad why = getCurrentTime >>= \now -> putStrLn (iso8601 now ++ " WRONG " ++ why) >> atomicModifyIORef tally (\t -> (t {wrong = why : t.wrong}, ()))
+      holds ana (code, left) = calling ana portal.tryCode (Try {code, branch = Just 1}) >>= \case
+        Right f | f.balance == Just left -> pure ()
+        Left (AlreadyUsed _) | left == zero -> pure ()
+        Right f -> bad (code ++ " has " ++ maybe "nothing" show f.balance ++ " and it should be " ++ show left)
+        Left why -> bad (code ++ " should have " ++ show left ++ ", and it is said: " ++ show why)
+      person ana n = do
+        buyer <- insisting "" "/comprador" (encode ("P" ++ mark ++ show n)) cookieOf
+        living ana buyer n (0 :: Int)
+      living ana buyer n i = passed >>= \t -> when (t < fromIntegral seconds) $ do
+        let reference = mark ++ "-" ++ show n ++ "-" ++ show i
+        calling buyer channel.buy (Buy {lines = [Line {product = 1, amount = Nothing, units = 1}], reference, person = Nothing}) >>= \case
+          Right [b] -> do
+            left <- spending ana b.code (units 1000) =<< randomRIO (0, 4)
+            holds ana (b.code, left)
+            atomicModifyIORef cards (\cs -> ((b.code, left) : cs, ()))
+          other -> bad ("what was bought with " ++ reference ++ ": " ++ show other) >> threadDelay 5000000
+        randomRIO (100000, 600000) >>= threadDelay
+        living ana buyer n (i + 1)
+      spending _ _ left 0 = pure left
+      spending ana code left times = do
+        part <- units <$> randomRIO (1, 400)
+        key <- token letterDigits 20
+        randomRIO (20000, 200000) >>= threadDelay
+        let amount = min part left
+        if left == zero then pure left else calling ana portal.confirm (Confirm {code, branch = Just 1, amount = Just amount, key}) >>= \case
+          Right r | r.remaining == Just (minus left amount) || left == amount -> spending ana code (minus left amount) (times - 1 :: Int)
+          other -> left <$ bad (code ++ ", " ++ show amount ++ " of " ++ show left ++ ": " ++ show other)
+  -- one session for all: to come in again and again has a limit
+  ana <- insisting "" "/sesion" (encode (LogIn {email = "ana@example.com", password = "demo12345"})) cookieOf
+  forConcurrently_ [1 .. people] (person ana)
+  -- and all of them again, now that it is over
+  all' <- readIORef cards
+  let codes = Map.size (Map.fromList all')
+  when (codes /= length all') (bad "two purchases have the same code")
+  forConcurrently_ [0 .. 7] (\k -> mapM_ (holds ana) [c | (j, c) <- zip [0 ..] all', mod j 8 == k])
+  t <- readIORef tally
+  putStrLn (show codes ++ " cards, " ++ show t.calls ++ " calls, " ++ show (sum (Map.elems t.again)) ++ " asked for again, the longest until its answer " ++ show t.longest ++ " ms, " ++ show (length t.wrong) ++ " wrong")
+  forM_ (sortOn (negate . snd) (Map.toList t.again)) (\(why, n) -> putStrLn ("  " ++ show n ++ " " ++ why))
+  unless (null t.wrong) (exitWith (ExitFailure 1))

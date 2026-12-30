@@ -394,6 +394,27 @@ in all, also in the middle of the sheets: what there was agreed with what each c
 - **What is kept for ever is said, and there is a way to forget it.** It is not done alone: a key of `once` that is forgotten is a request that would be done again, and how long that may be is of the application.
 - **What will be tried again** is written to the log once in a minute for each queue, with how many were not said. A service that failed one time in three wrote 27,000 lines.
 
+## In production (2026-12-30)
+
+The example was put as one would have it: an image, two servers behind a proxy (Caddy), a worker, a Postgres and its copies, in
+`examples/giftcards/deploy`. It was made first with nothing new in Líf, and measured, with `tries/People.hgo`: thirty people who buy cards and spend them by
+parts, ask again with the same reference when there is no answer, and compare at the end what each card has with what they remember.
+
+| Going to another version, with people buying | lost, of some 7,400 to 11,800 requests | the longest until its answer |
+| --- | --- | --- |
+| three times, and the servers die at SIGTERM | 12 | 6.6 s |
+| four times, and they end what they had | 4 | 5.3 s |
+| five times, with `stopDelay` and `ready` | 0 | 0.25 s |
+
+None was charged twice in any of them, and no card was wrong: what was lost is an answer. The two of the middle were left because the proxy sent something by a connection that was being closed, and a POST cannot be sent
+again without knowing. That is why who leaves has to say so before it does. The seconds of the longest were of the names of containers, that are not known while they are made again: `deploy` has them by number.
+
+- **`migrate` while others work** made all who came after it wait for whoever was reading the table: 3.7 s behind a query of four. Now it waits for one second, lets them go on, and tries again.
+- **What can happen to it, 17 times in four minutes** (a new version, a server, the worker or Postgres killed, Postgres begun again or frozen for twenty seconds, the proxy begun again): 3,352 cards and 16,741 requests, 28 asked for again, none
+  wrong. In another try Postgres was left frozen for four minutes, by mistake: all went on by themselves when it came back.
+- **The copies were used,** which is the only way to know that they are: all the balances were set to zero and the database was taken back to the second before, in 15 s; and its disk was deleted, and it came back whole in 5 s. The first time
+  it did so with nobody at the door, since the proxy had not been begun: that would have been found on the worst day.
+
 ## Telling people is a recipe
 
 It was to be a module, `Lif.Notify`, and it was left with nothing in it. What it would need to know is the table of the people, how each one chose to be told, in which language they read and in what place: all of it the application's. What is left is

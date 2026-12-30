@@ -1,0 +1,89 @@
+# Two servers behind a proxy, a worker, a Postgres and its copies. README.md says how it is begun and brought up to date.
+name: ${PROJECT:-giftcards}
+x-app: &app
+  image: giftcards:${TAG:?which version, as TAG=2027-01-15 in .env}
+  restart: unless-stopped
+  stop_grace_period: 30s
+  environment: &env
+    DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?in .env}@db:5432/giftcards
+    SECRET: ${SECRET:?in .env}
+    ADDRESS: ${ADDRESS:?in .env, as https://regalos.example.com}
+    STOP_DELAY: 3 # the proxy looks each second
+    BRAND:
+    SUPPORT:
+    SMTP_URL:
+    MAIL_FROM:
+    OPENID_CLIENT:
+    OPENID_SECRET:
+  # by its number: who has just been begun has a name that is not known everywhere yet
+  extra_hosts: &hosts ["db:${NET:-172.30.87}.10", "app1:${NET:-172.30.87}.11", "app2:${NET:-172.30.87}.12"]
+  # what the image says of this is not read by every one who runs it
+  healthcheck: {test: [CMD, /app/server, ready, "8080"], interval: 2s, timeout: 3s, retries: 5, start_period: 20s}
+  depends_on:
+    db: {condition: service_healthy}
+  logging: &logging {driver: json-file, options: {max-size: 20m, max-file: "5"}}
+services:
+  app1:
+    <<: *app
+    networks: {default: {ipv4_address: "${NET:-172.30.87}.11"}}
+  app2:
+    <<: *app
+    networks: {default: {ipv4_address: "${NET:-172.30.87}.12"}}
+  worker:
+    <<: *app
+    command: [work]
+    healthcheck: {disable: true}
+  migrate:
+    <<: *app
+    command: [migrate]
+    restart: "no"
+    healthcheck: {disable: true}
+    profiles: [once]
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    extra_hosts: *hosts
+    environment: {SITE: "${SITE:-${ADDRESS}}"}
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro,z", "caddy:/data"]
+    logging: *logging
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    stop_grace_period: 60s
+    networks: {default: {ipv4_address: "${NET:-172.30.87}.10"}}
+    shm_size: 256m
+    environment: {POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}", POSTGRES_DB: giftcards}
+    entrypoint: [bash, -c, 'install -d -o postgres -g postgres /backup/wal /backup/base && exec docker-entrypoint.sh "$$@"', --]
+    # what is written goes to the copies too, within a minute
+    command:
+      - postgres
+      - -carchive_mode=on
+      - -carchive_timeout=60
+      - -carchive_command=test ! -f /backup/wal/%f && cp %p /backup/wal/%f.part && sync /backup/wal/%f.part && mv /backup/wal/%f.part /backup/wal/%f
+      - -cwal_compression=zstd
+      # that two met and one of them has to go again is an error to Postgres, and nothing to Lif, which says what is one
+      - -clog_min_messages=log
+      - -cshared_buffers=${SHARED_BUFFERS:-256MB}
+    volumes: ["db:/var/lib/postgresql", "socket:/var/run/postgresql", "${BACKUP:-./backup}:/backup:z"]
+    healthcheck: {test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, giftcards], interval: 2s, timeout: 3s, retries: 30}
+    logging: *logging
+  # a whole copy each day, and it goes away with what was written before it when there are KEEP newer ones
+  backup:
+    image: postgres:18
+    restart: unless-stopped
+    user: postgres
+    environment: {KEEP: "${KEEP:-7}"}
+    entrypoint: [bash, /backup.sh]
+    command: [daily]
+    volumes: ["socket:/var/run/postgresql", "${BACKUP:-./backup}:/backup:z", "./backup.sh:/backup.sh:ro,z"]
+    depends_on:
+      db: {condition: service_healthy}
+    logging: *logging
+networks:
+  default:
+    ipam: {config: [{subnet: "${NET:-172.30.87}.0/24"}]}
+volumes:
+  db:
+  socket:
+  caddy:

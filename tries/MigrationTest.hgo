@@ -1,0 +1,39 @@
+-- The tables are changed while others work: hago test -i . tries/MigrationTest.hgo
+module MigrationTest (letsOthersGoOn, saysThatItIsReady) where
+
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async
+import Control.Monad
+import Data.IORef
+import Data.Time (diffSeconds, getCurrentTime)
+import Lif.Migration
+import Lif.Ready
+import Lif.Sql
+import Lif.Test
+import Network.HTTP.Server (Response (..), answer, request)
+import Test.QuickCheck
+
+-- Somebody reads a table for four seconds, and it is to be changed. Who only reads a row of it waits for a second at most, and not
+-- until the first one ends; and the table is changed.
+letsOthersGoOn :: Property
+letsOthersGoOn = onDatabase [first] $ \db -> do
+  always db (() <$ sql [T "insert into things values (1, 0)"])
+  over <- newIORef False
+  long <- async (always db (() <$ sql [T "select pg_sleep(4) from things"]))
+  threadDelay 300000
+  changed <- async (migrate db [first, migration "b" (statement "alter table things add more text")] <* writeIORef over True)
+  let reads worst = readIORef over >>= \case
+        True -> pure worst
+        False -> do
+          t <- getCurrentTime
+          always db (() <$ sql [T "select n from things where id = 1"])
+          t' <- getCurrentTime
+          threadDelay 10000 >> reads (max worst (diffSeconds t' t))
+  worst <- reads 0
+  wait long
+  done <- wait changed
+  pure (counterexample (show worst) (worst < 2) .&&. done === Right ["b"])
+  where first = migration "a" (statement "create table things (id bigint primary key, n bigint)")
+
+saysThatItIsReady :: Property
+saysThatItIsReady = onDatabase [] $ \db -> (\r -> (r.status, r.body) === (200, "ready\n")) <$> answer [ready db] (request "GET" "/ready")

@@ -329,6 +329,16 @@ inform user subject body = do
 `keep` writes a `Say` in no language yet, so it is read, with `recall`, in the one that its reader has that day; `inLang` is the application's (`Words.hgo` in the example). The mail goes by the queue, and is not sent if the transaction does not end well.
 Another way to reach them is one more line: `enqueue pushes ...`. Codes and invitations are not notices: send them with `mail`. `tell` in `examples/giftcards/Access.hgo` tells all of a role, and `Notices.hgo` and `portal/Inbox.hgo` are the list, with what is unread.
 
+## In production
+
+`hago build Server.hgo -o server` is one file that needs nothing else, but the directories that it serves (`CGO_ENABLED=0` for an image with nothing in it). [examples/giftcards/deploy](examples/giftcards/deploy) is a whole one to copy: an image, two servers behind a proxy, a worker, a Postgres and its copies, `update.sh` and `restore.sh`.
+
+- **Another version with no stop:** `[ready db, ...]` (`Lif.Ready`) among the routes, for the proxy to look at `/ready` each second, and `serveWith defaultSettings {stopDelay = 3000000}`: after SIGTERM it says there that it is leaving, and goes on until the proxy gives it no more. Then the other server.
+  `serve` and `serveWith` listen to SIGTERM, and `serveOn` does not. `race_ (work db 4 handlers) (serveWith ...)` ends the work with the server; what it left half done goes to another.
+- **The tables are changed first, and by themselves:** a program that only does `migrate db migrations`, before the servers are begun. It may be done while others work: it waits for a table for a second at most, and tries again, so nobody stops behind it. There are servers of the version before on the new tables for a while: only
+  add, what is `nullable` or has a default (`column "seen" "boolean" " default false"`), and take away what is not used in the version after.
+- **Who asks again has to ask for the same,** with a key and `once`: a server that dies leaves requests without an answer, and nobody knows which were done.
+
 ## The rest
 
 - **Connections:** `?pool_max_conns=20` in the address of the database says how many each server opens, at most; if not, 32. Postgres comes with room for a hundred in all.

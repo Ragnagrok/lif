@@ -2,11 +2,15 @@
 -- shown, compared with what has run, and tried without leaving a trace.
 module Lif.Migration where
 
+import Control.Concurrent (threadDelay)
+import qualified Control.Exception as Exception
 import Control.Monad
 import Control.Monad.Writer
+import Data.Json ((.=))
 import qualified Data.String as S
-import Lif.Sql
+import Lif.Sql hiding ((.=))
 import Lif.Talk (plain)
+import System.Log (logWarn)
 
 data Migration = Migration { name :: String, does :: [String] }
 
@@ -92,13 +96,30 @@ statement s = tell [s]
 -- Running them --------------------------------------------------------
 
 -- Those that had not run, all or none; two servers that start at once take turns.
+--
+-- It may be done while others work. To change a table is to wait for who is reading it, and all who come after wait too,
+-- also those that only read: so it waits for a second, and if it was not enough it lets them go on, and tries again.
 migrate :: DB -> [Migration] -> IO (Either String [String])
 migrate db migrations = do
   _ <- transaction db (own :: Tx String ())
+  patiently (100 :: Int)
+  where
+    patiently n = Exception.try (running db migrations) >>= \case
+      Right done -> pure done
+      Left why
+        | not (S.isInfixOf "lock timeout" why) -> error why
+        | n <= 1 -> pure (Left ("somebody has a table that is to be changed, and does not leave it: " ++ why))
+        | otherwise -> do
+          logWarn "a table that is to be changed is in use: it will be tried again" ["why" .= why]
+          threadDelay 3000000 >> patiently (n - 1)
+
+running :: DB -> [Migration] -> IO (Either String [String])
+running db migrations =
   transaction db $ do
     -- before anything is read, so that what is read is of after the wait
     _ <- sql [T "lock table lif_migrations in exclusive mode"]
     done <- map row <$> sql [T "select name, did from lif_migrations"]
+    _ <- sql [T "select set_config('lock_timeout', '1s', true)"]
     fmap concat $ forM migrations $ \m -> case lookup m.name done of
       Just did
         | did == unlines m.does -> pure []
