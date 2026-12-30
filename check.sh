@@ -70,7 +70,7 @@ databases+=("${n}_web")
 for t in $journeys; do databases+=("${n}_${t//-/_}"); done
 
 # The parts do not depend on each other, and go at once: each says all when it ends
-flows() { hago test -i . tries/TalkTest.hgo tries/FlowTest.hgo tries/PartsTest.hgo tries/QueueTest.hgo tries/LiveTest.hgo tries/CacheTest.hgo tries/WatchTest.hgo && hago test -i . tries/SheetTest.hgo tries/EndpointTest.hgo tries/WordsTest.hgo; }
+flows() { hago test -i . tries/TalkTest.hgo tries/FlowTest.hgo tries/PartsTest.hgo tries/QueueTest.hgo tries/LiveTest.hgo tries/CacheTest.hgo tries/WatchTest.hgo tries/OpenIdTest.hgo && hago test -i . tries/SheetTest.hgo tries/EndpointTest.hgo tries/WordsTest.hgo; }
 # an application of someone else, and Schema.hgo is the one that the migrations make
 applications() {
   for app in "$tmp/app" examples/boxoffice; do
@@ -100,16 +100,21 @@ portal() {
   vef web portal -i . -base / -o web & made=$!
   hago build Server.hgo -o "$tmp/server" & built=$!
   hago build Demo.hgo -o "$tmp/demo"
+  hago build tries/Elsewhere.hgo -o "$tmp/elsewhere"
   "$tmp/demo"
   both $made $built
   port=${PORT:-18190}
+  "$tmp/elsewhere" "127.0.0.1:$((port + 20))" & echo $! >"$tmp/elsewhere.pid"
   copy web "$port"
   bad=
   hago run -i . tries/Web.hgo "http://localhost:$port" & going=($!)
   if [ -n "${PLAYWRIGHT:-}" ] || [ -d ../../node_modules/playwright ]; then
     for t in $journeys; do
       port=$((port + 1))
-      copy "${t//-/_}" "$port"
+      # only in one is there a provider to come in with
+      elsewhere=()
+      [ $t != portal-staff ] || elsewhere=(OPENID_ISSUER="http://127.0.0.1:$((${PORT:-18190} + 20))" OPENID_CLIENT=portal OPENID_SECRET=s3cret)
+      copy "${t//-/_}" "$port" "${elsewhere[@]}"
       node "tries/$t.cjs" "http://localhost:$port" >"$tmp/$t.says" 2>&1 &
       # in a small machine, one after the other
       if [ "$(nproc)" -ge 12 ]; then going+=($!); else wait $! || bad=yes; fi
@@ -119,10 +124,10 @@ portal() {
   for t in $journeys; do [ ! -f "$tmp/$t.says" ] || { echo "- $t"; cat "$tmp/$t.says"; }; done
   [ -z "$bad" ]
 }
-# A server at a port, with a copy of the demonstration
+# A server at a port, with a copy of the demonstration, and with what else is said to it
 copy() {
   DATABASE_URL=$all "$tmp/sql" "create database ${n}_$1 template ${n}_demo"
-  DATABASE_URL=$(at "${n}_$1") "$tmp/server" all "$2" >"$tmp/$1.log" 2>&1 &
+  env DATABASE_URL="$(at "${n}_$1")" "${@:3}" "$tmp/server" all "$2" >"$tmp/$1.log" 2>&1 &
   echo $! >"$tmp/$1.pid"
   for _ in $(seq 200); do curl -sfo /dev/null "http://localhost:$2/" && return; sleep 0.1; done
   echo "the server did not begin:"; tail -5 "$tmp/$1.log"; return 1

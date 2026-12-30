@@ -47,6 +47,7 @@ portalOf db set numbersOf = Portal
   { me = Signed (\w () -> always db (me set w))
   , invitation = Anyone (\t -> always db (invitation set t))
   , inviterName = Anyone (\c -> always db (inviterName c))
+  , elsewhere = Anyone (\() -> pure (fmap (.name) set.elsewhere))
   , confirmMail = Signed (\w c -> join <$> transaction db (confirmMail set w c))
   , sendMailCode = Signed mailCode
   , home = reading Domain.Export home
@@ -229,6 +230,8 @@ staffOf db set = Staff
   , colleagues = Only (.staff) (\w () -> always db (Staff.colleagues w))
   , addColleague = inviting (Staff.addColleague set)
   , removeColleague = writing Staff.removeColleague
+  , linkedTo = Only (.staff) (\w () -> always db (Staff.elsewhereOf set w))
+  , unlinkFrom = writing (Staff.unlinkElsewhere set)
   }
   where
     reading :: (a -> Tx () b) -> Answer Who a b

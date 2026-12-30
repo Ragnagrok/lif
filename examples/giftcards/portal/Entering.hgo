@@ -21,17 +21,17 @@ import World
 data Which = SignIn | NewAccount | Invited
   deriving (Eq, Show, ToJson, FromJson)
 
-data Model = Model {which :: Which, form :: Form, to :: Loading (Maybe Invitation), inviter :: Maybe (String, Maybe String)} -- of the code that was written, whose it is
+data Model = Model {which :: Which, form :: Form, to :: Loading (Maybe Invitation), inviter :: Maybe (String, Maybe String), elsewhere :: Maybe String, came :: String} -- of the code that was written, whose it is; and another way in
   deriving (Eq, Show, ToJson, FromJson)
 
-data Msg = Wrote String String | Send | Answered (Either Error Done) | To (Loading (Maybe Invitation)) | Whose String (Loading (Maybe String))
+data Msg = Wrote String String | Send | Answered (Either Error Done) | To (Loading (Maybe Invitation)) | Whose String (Loading (Maybe String)) | Elsewhere (Loading (Maybe String))
 
 start :: Server -> Url -> (Model, [Cmd Msg])
 start server url = case url.path of
   ["crear-cuenta"] ->
-    let code = param "invitacion" url in (Model {which = NewAccount, form = formOf ([("invite", code), ("password", "")] ++ phoneForm "phone" "UY" "") |> ofCountry "UY", to = Waiting, inviter = Nothing}, whose server code)
-  ["invitacion"] -> (Model {which = Invited, form = formOf [("token", param "t" url)], to = Waiting, inviter = Nothing}, [ask server portal.invitation (param "t" url) To])
-  _ -> (Model {which = SignIn, form = blank, to = Waiting, inviter = Nothing}, [])
+    let code = param "invitacion" url in (Model {which = NewAccount, form = formOf ([("invite", code), ("password", "")] ++ phoneForm "phone" "UY" "") |> ofCountry "UY", to = Waiting, inviter = Nothing, elsewhere = Nothing, came = param "externa" url}, whose server code)
+  ["invitacion"] -> (Model {which = Invited, form = formOf [("token", param "t" url)], to = Waiting, inviter = Nothing, elsewhere = Nothing, came = param "externa" url}, [ask server portal.invitation (param "t" url) To])
+  _ -> (Model {which = SignIn, form = blank, to = Waiting, inviter = Nothing, elsewhere = Nothing, came = param "externa" url}, [ask server portal.elsewhere () Elsewhere])
 
 -- A country has its hour, and the phone is of it until another is chosen.
 ofCountry :: String -> Form -> Form
@@ -54,6 +54,7 @@ update server msg m = case msg of
   Whose code l | code == f # "invite" -> (m {inviter = case l of { Got name' -> Just (code, name'); _ -> Nothing }}, [], Nothing)
                | otherwise -> (m, [], Nothing)
   To i -> (m {to = i}, [], Nothing)
+  Elsewhere l -> (m {elsewhere = case l of { Got name' -> name'; _ -> Nothing }}, [], Nothing)
   Send | f.sending -> (m, [], Nothing)
        | otherwise -> (m {form = sent f}, [perform (Answered <$> send)], Nothing)
   Answered r -> case answered (loaded r) f of
@@ -93,10 +94,11 @@ view brand m = div [class_ "door"]
        in labelled f "country" (tell "País") (if null these then tell "Ninguno se llama así" else hint) (select ([id_ "country", value (f # "country"), onInput (Wrote "country")] ++ wrongs f "country" hint) [group' (tell "Latinoamérica") latin, group' (tell "Otros países") abroad])
     body = case m.which of
       SignIn ->
-        [ h1 [] [text (tell "Entrá a tu comercio")]
+        [ h1 [] [text (tell "Entrá a tu comercio")], div [] (maybe [] (`fromElsewhere` m.came) m.elsewhere)
         , form [onSubmit Send, novalidate True]
             [t "email" (tell "Email") "" [type_ "email", attribute "autocomplete" "username", autofocus True], password "" "current-password", ending f (tell "Entrar") []]
-        , p [] [text (tell "¿Todavía no vendés acá?"), text " ", goes ["crear-cuenta"] (tell "Registrate")] ]
+        , p [] [text (tell "¿Todavía no vendés acá?"), text " ", goes ["crear-cuenta"] (tell "Registrate")]
+        , div [] (maybe [] (\name' -> [p [class_ "hint"] [text (tell "¿Trabajás en la plataforma?")], toElsewhere "get" (telling "Entrar con {name}" [("name", As name')])]) m.elsewhere) ]
       Invited ->
         case m.to of
           Got (Just i) ->

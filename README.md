@@ -26,6 +26,7 @@ is as it is, and what each trial showed.
 | `Lif.Cache` | what is asked for often and is dear, kept in memory until a transaction says that it changed |
 | `Lif.Schedule` | what is done at its hour, once, by one of the servers, also if nobody was there then |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
+| `Lif.OpenId` | signing in with Google, or another that speaks OpenID Connect: who comes back is known by the provider's number for them, and not by their email |
 | `Lif.Words`, `Lif.Spelling` | what people read, each in their language: the text in the program is the key, and a test finds what is not translated |
 | `Lif.Money`, `Lif.Clock` | exact amounts, which a page can use too, and days as they are in a zone |
 
@@ -59,7 +60,8 @@ hago run Server.hgo all 8080                        # the server and its worker
 `ana@example.com` runs the merchant and `demo12345` is everyone's password; `Demo.hgo` has the others. With no `SMTP_URL`, mails
 are read in the platform's screen of mails. What is done in the background (periods that close, sheets, codes, mails) is seen and
 commanded at `/trabajo` by who works in the platform, who gets a mail if it is late. What a system can ask with a key is at `/docs/partner`, a page that is
-written from the requests themselves (`Rest.hgo`, `Reference.hgo`). With `TEST=1` the installation says that it is one for trying.
+written from the requests themselves (`Rest.hgo`, `Reference.hgo`). With `OPENID_CLIENT` and `OPENID_SECRET` those who
+work in the platform may come in with their Google account, once they link it in "Equipo" (`OPENID_ISSUER` and `OPENID_NAME` for another provider). With `TEST=1` the installation says that it is one for trying.
 
 What is outside is played by the example itself: the shop (`FakeShop.hgo`, which speaks as Tiendanube's API does), the channel and
 the bank, whose transfers a person writes down. The portal, the mails, the sheets and what the API

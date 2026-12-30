@@ -233,6 +233,7 @@ though, up to twice: with a Postgres that does not wait for the disk, Laravel Go
 | `Lif.Cache` | what is asked for often and is dear, kept until it changes |
 | `Lif.Watch`, `Lif.Alarm` | the pages that show all that and command it, and who is told when it goes wrong |
 | `Lif.Safe` | passwords, secrets, sessions and limits |
+| `Lif.OpenId` | signing in with Google, or another that speaks OpenID Connect |
 | `Lif.Money`, `Lif.Clock` | exact amounts, and days as they are in a zone |
 | `Lif.Test` | tests with a database, and with crashes |
 
@@ -242,7 +243,8 @@ The server over HTTP, JSON and the logs are those of
 ## What there is not
 
 Líf is young, and nobody has a business on it yet. It works with Postgres only. It has no command that makes a panel of
-administration, and no way in with Google or the like.
+administration. The way in with Google was tried against a provider of its own, that says the wrong thing in sixteen
+ways, and not yet against the real one.
 
 ## Using it
 

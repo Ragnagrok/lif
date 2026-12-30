@@ -1,0 +1,155 @@
+-- Signing in with an account that people have elsewhere, as Google's: OpenID Connect. The program
+-- never sees their password, but is told who they are by a token that the provider signs.
+--
+--   google' = google client secret "https://shop.example.com/google/back"
+--
+--   [ route "GET /google" $ \r -> toSignIn db google' r (fromMaybe "/" (queryParam "to" r)) >>= either failed pure
+--   , route "GET /google/back" $ \r -> cameBack db google' r >>= \case
+--       (to, Known n _) -> ...       -- it is of the account n: sign it in, and redirect to
+--       (to, Unknown who) -> ...     -- of none: make one with link, or say how to link it
+--       ... ]
+--
+-- Whose it is, is what the issuer and the subject say together. An email is not: it may pass to another
+-- person, and an account made here with it before its owner came would be theirs and somebody else's.
+module Lif.OpenId (OpenId (..), google, toSignIn, toLink, cameBack, Came (..), Identity (..), claim, link, unlink, linked) where
+
+import qualified Crypto.Hash as Hash
+import Control.Concurrent.Context (Context, currentContext)
+import Data.Json
+import qualified Data.Map as Map
+import Data.Map (Map)
+import qualified Data.String as S
+import Lif.Safe (token)
+import Lif.Sql hiding ((.=))
+import Network.HTTP.Server
+import System.Log (logWarn)
+
+-- A provider, and what it gave to the program when it was registered there. callback is the whole
+-- address of the route that has cameBack, as it was said to the provider.
+data OpenId = OpenId {issuer, client, secret, callback :: String, scopes :: [String]}
+
+-- client, secret and callback.
+google :: String -> String -> String -> OpenId
+google client secret callback = OpenId {issuer = "https://accounts.google.com", client, secret, callback, scopes = ["openid", "email", "profile"]}
+
+-- Who it is for a provider. The email is there only if the provider says that it is theirs, and it is to
+-- write to them, not to find an account with.
+data Identity = Identity {issuer, subject :: String, email, name :: Maybe String, claims :: Map String Json}
+
+-- What else the token says that is a text, as "hd", the domain of a company in Google's.
+claim :: String -> Identity -> Maybe String
+claim what who = Map.lookup what who.claims >>= either (const Nothing) Just . fromJson
+
+data Came
+  = Known Int Identity  -- it is of that account
+  | Linked Int Identity -- it is now, as who was in that account asked with toLink
+  | Taken Int Identity  -- the same, but it is of another account
+  | Unknown Identity    -- it is of none
+  | Failed String       -- nobody came: they said no, or something is not right. Why is for the log
+
+foreign import go "github.com/Ragnagrok/lif/oidc.Leave" goLeave :: Context -> String -> String -> String -> String -> String -> String -> String -> String -> IO (Either String String)
+foreign import go "github.com/Ragnagrok/lif/oidc.Verifier" goVerifier :: IO String
+foreign import go "github.com/Ragnagrok/lif/oidc.Arrive" goArrive :: Context -> String -> String -> String -> String -> String -> String -> String -> IO (Either String String)
+
+-- Sends who asks to sign in at the provider, and to come back later to a path of this site: what
+-- is not one is the first page. It fails if the provider does not answer.
+toSignIn :: DB -> OpenId -> Request -> String -> IO (Either String Response)
+toSignIn db p r back = leaving db p r Nothing back
+
+-- The same, for who is in an account already and wants to come in to it so from now on. The number is of
+-- that account. It is for a route of POST: a page of another site cannot ask it for them.
+toLink :: DB -> OpenId -> Request -> Int -> String -> IO (Either String Response)
+toLink db p r n back = leaving db p r (Just n) back
+
+-- What it will be known by when it comes back is said to the browser alone, in a cookie, and to the
+-- provider alone, in the state. Here there are only their hashes, for ten minutes, and once.
+leaving :: DB -> OpenId -> Request -> Maybe Int -> String -> IO (Either String Response)
+leaving db p r who back = do
+  state <- token alphabet 40
+  nonce <- token alphabet 40
+  new <- token alphabet 40
+  verifier <- goVerifier
+  context <- currentContext
+  let browser = fromMaybe new (cookie (cookieOf p) r >>= \c -> if S.length c == 40 then Just c else Nothing)
+  goLeave context p.issuer p.client p.secret p.callback (unwords p.scopes) state nonce verifier >>= \case
+    Left why -> pure (Left why)
+    Right to -> do
+      quick db $ do
+        _ <- sql [T "delete from lif_openid where expires_at < now()"]
+        sql [T "insert into lif_openid (state, browser, issuer, nonce, verifier, back, who, expires_at) values (", P (hashed state), T ", ", P (hashed browser), T ", ", P ("=" ++ p.issuer), T ", ", P ("=" ++ nonce), T ", ", P ("=" ++ verifier), T ", ", P ("=" ++ here back), T ", ", P (put who), T ", now() + interval '10 minutes')"]
+      pure (Right (setCookie (defaultCookie {maxAge = Just 600, secure = isSecure p}) (cookieOf p) browser (withHeader "Cache-Control" "no-store" (redirect to))))
+
+alphabet :: String
+alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+hashed :: String -> String
+hashed t = "=" ++ Hash.sha256 t
+
+quick :: DB -> Tx () a -> IO a
+quick db tx = loosely db tx >>= either (\_ -> error "it refused, and it could not") pure
+
+isSecure :: OpenId -> Bool
+isSecure p = S.isPrefixOf "https://" p.callback
+
+-- With this name a browser takes it only from this same host, by https.
+cookieOf :: OpenId -> String
+cookieOf p = if isSecure p then "__Host-lif-openid" else "lif-openid"
+
+-- A path of this site, and nothing that a browser would take for the address of another.
+here :: String -> String
+here path = if S.isPrefixOf "/" path && not (S.isPrefixOf "//" path) && not (S.any odd' path) && S.length path <= 2000 then path else "/"
+  where odd' c = c == '\\' || c < ' ' || c == '\x7f'
+
+-- Who came back from the provider, and the path where they were going.
+cameBack :: DB -> OpenId -> Request -> IO (String, Came)
+cameBack db p r = do
+  let given name = fromMaybe "" (queryParam name r)
+  -- it is of this browser, and of no use a second time
+  found <- quick db (sql [T "delete from lif_openid where state = ", P (hashed (given "state")), T " and browser = ", P (hashed (fromMaybe "" (cookie (cookieOf p) r))), T " and issuer = ", P ("=" ++ p.issuer), T " and expires_at > now() returning back, nonce, verifier, who"])
+  (to, came) <- case found of
+     [[back, nonce, verifier, asker]] -> (S.drop 1 back,) <$> arrived (S.drop 1 nonce) (S.drop 1 verifier) (fromMaybe Nothing (get asker))
+     _ -> pure ("/", Failed "this browser had not asked for it, or did more than ten minutes ago, or came back already")
+  case came of
+    Failed why -> logWarn "nobody signed in" ["with" .= p.issuer, "why" .= why]
+    _ -> pure ()
+  pure (to, came)
+  where
+    arrived nonce verifier asker
+      | Just why <- queryParam "error" r = pure (Failed ("the provider says " ++ S.take 40 (S.filter (\c -> c == '_' || c >= 'a' && c <= 'z') why)))
+      | Just i <- queryParam "iss" r, i /= p.issuer = pure (Failed "it comes from another provider")
+      | otherwise = do
+        context <- currentContext
+        says <- goArrive context p.issuer p.client p.secret p.callback (fromMaybe "" (queryParam "code" r)) nonce verifier
+        case says >>= decode >>= identityOf p.issuer of
+          Left why -> pure (Failed why)
+          Right who -> always db $ case asker of
+            Just n -> (\mine -> if mine then Linked n who else Taken n who) <$> link who n
+            Nothing -> maybe (Unknown who) (\n -> Known n who) <$> accountOf who
+
+identityOf :: String -> Map String Json -> Either String Identity
+identityOf issuer claims = case fromMaybe "" (text' "sub") of
+  "" -> Left "the token does not say whose it is"
+  subject -> Right (Identity {issuer, subject, email = if verified then text' "email" else Nothing, name = text' "name", claims})
+  where
+    text' what = Map.lookup what claims >>= either (const Nothing) Just . fromJson
+    verified = Map.lookup "email_verified" claims `elem` [Just (JBool True), Just (JString "true")]
+
+accountOf :: Identity -> Tx e (Maybe Int)
+accountOf who = sql [T "select who from lif_identities where issuer = ", P ("=" ++ who.issuer), T " and subject = ", P ("=" ++ who.subject)] >>= pure . \case
+  [[n]] -> get n
+  _ -> Nothing
+
+-- From now on, who comes with it comes to that account. If it is of another it stays there, and
+-- this is False. It is for an account that is made for it, in the same transaction.
+link :: Identity -> Int -> Tx e Bool
+link who n = do
+  rows <- sql [T "insert into lif_identities as i (issuer, subject, who) values (", P ("=" ++ who.issuer), T ", ", P ("=" ++ who.subject), T ", ", P (put n), T ") on conflict (issuer, subject) do update set who = i.who returning who"]
+  pure (rows == [["=" ++ show n]])
+
+-- An account that is not to be entered so any more, with that issuer; and one that is gone.
+unlink :: String -> Int -> Tx e ()
+unlink issuer n = () <$ sql [T "delete from lif_identities where who = ", P (put n), T " and issuer = ", P ("=" ++ issuer)]
+
+-- The issuers with which an account is entered.
+linked :: Int -> Tx e [String]
+linked n = (\rows -> [S.drop 1 i | [i] <- rows]) <$> sql [T "select distinct issuer from lif_identities where who = ", P (put n), T " order by issuer"]

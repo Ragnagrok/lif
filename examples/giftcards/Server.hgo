@@ -33,6 +33,7 @@ import Lif.Words hiding (keep)
 import Words
 import Lif.Mail (mailing, mailsAs)
 import Lif.Migration (migrate)
+import Lif.OpenId (Came (..), OpenId (..), cameBack, google, toLink, toSignIn)
 import Lif.Queue
 import Lif.Safe
 import Lif.Schedule
@@ -72,7 +73,12 @@ main = do
   db <- connect url
   support <- env "SUPPORT" "ayuda@example.com"
   test <- isJust <$> lookupEnv "TEST"
-  let set = Settings {secret, address, brand, support, sends = isJust smtp, test}
+  other <- env "OPENID_NAME" "Google"
+  client <- lookupEnv "OPENID_CLIENT"
+  hidden <- lookupEnv "OPENID_SECRET"
+  issuer <- lookupEnv "OPENID_ISSUER"
+  let elsewhere = (\c s -> let g = google c s (address ++ "/sesion/externa/vuelta") in Elsewhere {name = other, provider = g {issuer = fromMaybe g.issuer issuer}}) <$> client <*> hidden
+      set = Settings {secret, address, brand, support, sends = isJust smtp, test, elsewhere}
       work' = working db set (fmap (\s -> (s, sender)) smtp)
       serve' = serving db set port
   case args of
@@ -232,7 +238,8 @@ sessions db set =
       Just lang -> do
         whoAsks db r >>= mapM_ (\w -> always db (() <$ update users (\u -> [u.lang .= val (nameOf lang)]) (\u -> u.id .== val w.user)))
         pure (keeping spoken name ok)
-  , route "POST /comprador" $ body $ \name _ ->
+  ] ++ maybe [] external set.elsewhere ++
+  [ route "POST /comprador" $ body $ \name _ ->
       let clean' = S.strip name in if clean' == "" || S.length clean' > 60 then no "name" (say "Escribí tu nombre") else pure (keeping buyerName clean' ok)
   ]
   where
@@ -246,11 +253,29 @@ sessions db set =
     no' :: Wrong -> Done
     no' = Left
     ok = json (Right () :: Done)
-    enters (UsersId n) = do
+    enters = entering ok
+    entering next (UsersId n) = do
       t <- token letterDigits 40
       now <- getCurrentTime
       always db (signIn now t n)
-      pure (keeping session t (gone inMerchant ok))
+      pure (keeping session t (gone inMerchant next))
+    -- Those who work in the platform, with the account that they have elsewhere. It is of nobody until somebody who is in asks for it,
+    -- by a form of this site: that it has the email of one of them is not enough.
+    external e =
+      [ route "GET /sesion/externa" $ \r -> limited db ("elsewhere/" ++ from' r) 20 300 >>= \case
+          Left _ -> pure (sorry "/" "muchas")
+          Right _ -> toSignIn db e.provider r "/" >>= pure . either (\_ -> sorry "/" "no") id
+      , route "POST /sesion/externa" $ \r -> whoAsks db r >>= \case
+          Just (Who {staff = True, user = UsersId n}) -> toLink db e.provider r n "/plataforma/equipo" >>= pure . either (\_ -> sorry "/plataforma/equipo" "no") id
+          _ -> pure (withStatus 403 (text "It is for those who work in the platform"))
+      , route "GET /sesion/externa/vuelta" $ \r -> cameBack db e.provider r >>= \(to, came) -> case came of
+          Known n _ -> always db (Staff.works (UsersId n)) >>= \works -> if works then entering (redirect to) (UsersId n) else pure (sorry to "nadie")
+          Linked _ _ -> pure (redirect to)
+          Taken _ _ -> pure (sorry to "otra")
+          Unknown _ -> pure (sorry to "nadie")
+          Failed _ -> pure (sorry to "no")
+      ]
+    sorry to why = redirect ((if to == "/" then "/entrar" else to) ++ "?externa=" ++ why)
     settings = defaultCookie {maxAge = Just (30 * 86400), secure = S.isPrefixOf "https://" set.address}
     keeping = setCookie settings
     gone name = setCookie settings {maxAge = Just 0} name ""

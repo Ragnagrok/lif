@@ -11,6 +11,7 @@ import Domain
 import Lif.Clock
 import Lif.Live
 import Lif.Mail
+import Lif.OpenId (OpenId (..))
 import Lif.Words
 import Lif.Sql
 import Schema
@@ -27,11 +28,15 @@ data Who = Who {user :: UsersId, name, email :: String, lang :: Lang, staff, con
 -- What the program is told when it starts.
 -- What is told to people is signed by the brand, and support is where they write
 -- to. sends is whether mails leave, and test whether what happens here is not for real.
-data Settings = Settings {secret, address, brand, support :: String, sends, test :: Bool}
+data Settings = Settings {secret, address, brand, support :: String, sends, test :: Bool, elsewhere :: Maybe Elsewhere}
+
+-- Where those who work in the platform have another account that they may come in with, as Google: what people call
+-- it, and what it is for the program.
+data Elsewhere = Elsewhere {name :: String, provider :: OpenId}
 
 -- Those of a trial, to say only what matters of them.
 trialSettings :: Settings
-trialSettings = Settings {secret = "a secret for a trial, of 32 or so", address = "http://localhost", brand = "Regalos", support = "ayuda@example.com", sends = False, test = True}
+trialSettings = Settings {secret = "a secret for a trial, of 32 or so", address = "http://localhost", brand = "Regalos", support = "ayuda@example.com", sends = False, test = True, elsewhere = Nothing}
 
 -- Something of a merchant was sold or used, or is counted in another way. The screens that show it follow it.
 moved :: Topic MerchantsId

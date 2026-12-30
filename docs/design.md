@@ -210,8 +210,32 @@ reads all its results: some 8 ms for each thousand.
 | `tries/PartsTest.hgo`: who does it is killed at each step, with all its parts | 18 tests pass. Of twenty planted mistakes three went unseen the first time, and have a test now |
 | A database that the version of before left, with its own program, and this one going on with it | the same calls, keys and results as if that version had gone on |
 | A thousand flows of three steps; to read two thousand steps, with none at the same time | as before: 0.2 s, and 10 ms |
-| `forEach` over a thousand, with a call of 20 ms in each | 1.4 s, of which 1.25 are the calls, sixteen at a time |
-| A thousand parts that called and now wait; to read them each time that it wakes | 1 s, and 0.1 s |
+| `forEach` over a thousand, with a call of 20 ms in each | 1.3 s, of which 1.25 are the calls, sixteen at a time |
+| A thousand parts that called and now wait; to read them each time that it wakes | 1.1 s, and 0.15 s |
+
+## Signing in with an account of elsewhere (2026-12-29)
+
+`Lif.OpenId` is the code flow of OpenID Connect with PKCE, as two functions: one that sends who asks to the provider, and one for the route where they come back.
+
+- **The cryptography is not ours.** The signature, the keys and their rotation, the issuer, the audience and the time are checked by `go-oidc`, and the exchange is of `golang.org/x/oauth2`. Written here are what they leave to who calls them (the
+  nonce, that there is a subject, `azp` and a token for several audiences) and the limits: https but in the same machine, ten seconds, a megabyte, no redirects.
+- **State, nonce and PKCE are not options,** since who forgets one would not know. What is kept is a row for ten minutes, that who comes back deletes: it is good once. It has hashes of the state and of a cookie, so it is of no use to who reads the
+  table, and an address that somebody else is made to open does nothing without the cookie of who left.
+- **Who it is, is the issuer and the subject.** To find an account by its email lets in who has that address today, or who made an account with it before its owner came. So the module does not do it, gives no email that the provider does not say is
+  theirs, and says `Unknown`: the application chooses between making an account and saying how to link one.
+- **To link is for who is in,** and what is linked does not pass to another account by asking for it from there: that is `Taken`.
+- **Where they go after is a path of this site,** or the first page. It is kept here, and does not go through the provider.
+- **Why it failed is for the log.** Who asks only knows that it did.
+- **No token is kept.** It is to know who somebody is, not to ask the provider for their calendar: that is another thing, with secrets to keep and renew.
+
+| | |
+| --- | --- |
+| `tries/OpenIdTest.hgo`, against `oidc/pretend`, a provider of our own that shares no code with what checks it | 8 tests pass. Sixteen things that it may say wrong let nobody in, though their account is known. Of twenty-one planted mistakes one went unseen the first time, an answer of one provider taken for that of another, and has a test now |
+| `go test ./oidc` | the keys are asked for again when one signs that was not there, and not for each token; what is redirected, too large or without https is refused |
+
+It was not tried with the real Google, for which one needs an account of theirs: what is known of it is what its pages say. Not there: to sign out at the provider too, and to be told by it that somebody did.
+
+In the example it is for those who work in the platform, and only if it is configured. Nobody is found by their email, though it is the same: each links theirs from "Equipo", being in, and who is taken out of the team loses it.
 
 ## The work in the background, seen (2026-12-28)
 

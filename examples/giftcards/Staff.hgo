@@ -17,6 +17,7 @@ import Domain
 import Lif.Safe (unseal)
 import Lif.Clock
 import Lif.Money
+import Lif.OpenId
 import Lif.Sql
 import Lif.Words
 import Payouts
@@ -533,3 +534,16 @@ removeColleague w n = do
   needs "" (say "No podés sacarte a vos: pedíselo a otra persona del equipo") (UsersId n /= w.user)
   gone <- update users (\u -> [u.staff .= val False, u.invitation .= val Nothing]) (\u -> u.id .== val (UsersId n) .&& (u.staff .|| isThere u.invitation))
   needs "" (say "Esa persona no es del equipo") (gone == 1)
+  linked n >>= mapM_ (`unlink` n)
+
+works :: UsersId -> Tx e Bool
+works user = fromMaybe False <$> selectOne (do { u <- from users; where_ (u.id .== val user); pure (col u.staff) })
+
+-- The account elsewhere: what it is called, and whether who asks has linked theirs.
+elsewhereOf :: Settings -> Who -> Tx e (Maybe (String, Bool))
+elsewhereOf set w = forM set.elsewhere (\e -> (\is -> (e.name, e.provider.issuer `elem` is)) <$> linked n)
+  where UsersId n = w.user
+
+unlinkElsewhere :: Settings -> Who -> () -> Tx Wrong ()
+unlinkElsewhere set w () = forM_ set.elsewhere (\e -> unlink e.provider.issuer n)
+  where UsersId n = w.user

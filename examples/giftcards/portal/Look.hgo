@@ -128,6 +128,19 @@ choosing most tooLarge types = do
 -- twice is to do it once.
 foreign import go "crypto/rand.Text" newKey :: IO String
 
+-- What went wrong when somebody came in with an account of elsewhere, from the address they were sent to.
+fromElsewhere :: String -> String -> [Html msg]
+fromElsewhere name = \case
+  "" -> []
+  "nadie" -> [notice "bad" [text (telling "Esa cuenta de {name} no está vinculada a nadie del equipo. Entrá con tu contraseña y vinculala en Plataforma, Equipo." [("name", As name)])]]
+  "otra" -> [notice "bad" [text (telling "Esa cuenta de {name} ya es de otra persona del equipo." [("name", As name)])]]
+  "muchas" -> [notice "bad" [text (tell "Probaste muchas veces. Esperá unos minutos.")]]
+  _ -> [notice "bad" [text (telling "No pudimos seguir con tu cuenta de {name}. Probá de nuevo." [("name", As name)])]]
+
+-- A button that leaves the page for there.
+toElsewhere :: String -> String -> Html msg
+toElsewhere how text' = form [action "/sesion/externa", attribute "method" how] [button [type_ "submit", class_ "plain"] [text text']]
+
 -- Elements of a form ----------------------------------------------------
 
 type Writer msg = String -> String -> msg

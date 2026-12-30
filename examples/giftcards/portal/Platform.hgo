@@ -46,7 +46,12 @@ view m = case m.which of
   Team -> screen (tell "Equipo de la plataforma") [main' (Open (Just (0, "join")) [("name", ""), ("email", "")]) (tell "Sumar a alguien") | not (isJust m.open)] (trouble m
     : doing m 0 "join" Join' (tell "Sumarlo") [div [class_ "pair"] [t "name" (tell "Nombre") "" [], t "email" (tell "Email") (tell "Si ya tiene cuenta entra con ella; si no, le llega una invitación") [type_ "email"]]]
     ++ once' m.team Again (\cs ->
-         [grid [tell "Nombre", tell "Email", tell "Estado", ""] [(show c.id, [text (if c.you then telling "{name} (vos)" [("name", As c.name)] else c.name), text c.email, if c.waiting then mark "warn" (tell "Invitación pendiente") else mark "good" (tell "Activo"), if c.you then nothing else if opened m c.id "leave" then div [class_ "row"] [button [type_ "button", class_ "danger", disabled m.busy, onClick (Leave' c.id)] [text (tell "Sacarlo del equipo")], act (Open Nothing []) (tell "Cancelar")] else small' (Open (Just (c.id, "leave")) []) (tell "Sacar")]) | c <- cs]]))
+         [grid [tell "Nombre", tell "Email", tell "Estado", ""] [(show c.id, [text (if c.you then telling "{name} (vos)" [("name", As c.name)] else c.name), text c.email, if c.waiting then mark "warn" (tell "Invitación pendiente") else mark "good" (tell "Activo"), if c.you then nothing else if opened m c.id "leave" then div [class_ "row"] [button [type_ "button", class_ "danger", disabled m.busy, onClick (Leave' c.id)] [text (tell "Sacarlo del equipo")], act (Open Nothing []) (tell "Cancelar")] else small' (Open (Just (c.id, "leave")) []) (tell "Sacar")]) | c <- cs]])
+    ++ (case m.elsewhere of
+         Got (Just (name', isIt)) ->
+           [h2 [] [text (telling "Tu cuenta de {name}" [("name", As name')])]] ++ fromElsewhere name' m.came
+             ++ [p [class_ "hint"] [text (if isIt then tell "Está vinculada: podés entrar con ella." else tell "Vinculala y vas a poder entrar con ella, sin tu contraseña.")], if isIt then quick m Unlink (tell "Desvincularla") else toElsewhere "post" (telling "Vincular mi cuenta de {name}" [("name", As name')])]
+         _ -> []))
   Deeds -> screen (tell "Historial") [] (searching m (tell "Comercio, persona o qué hizo") [("staff", tell "Lo que hizo el equipo"), ("", tell "Todo")]
     : once' m.deeds Again (\l -> if null l.rows then [empty' (tell "No hay nada así.") []] else [deeds True l.rows, pager 30 m.page' l.count To]))
   where

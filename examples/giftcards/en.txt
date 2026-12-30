@@ -2440,6 +2440,10 @@ No alcanzado
 = Not subject to VAT
 
 # portal/Entering
+¿Trabajás en la plataforma?
+= Do you work for the platform?
+Entrar con {name}
+= Sign in with {name}
 Merienda para dos
 = Afternoon tea for two
 Contraseña
@@ -2904,6 +2908,14 @@ Te invito a vender tus gift cards, vouchers y descuentos. Registrate con este li
 = I invite you to sell your gift cards, vouchers and discounts. Sign up with this link: {url}
 
 # portal/Look
+Esa cuenta de {name} no está vinculada a nadie del equipo. Entrá con tu contraseña y vinculala en Plataforma, Equipo.
+= That {name} account is not linked to anyone on the team. Sign in with your password and link it in Platform, Team.
+Esa cuenta de {name} ya es de otra persona del equipo.
+= That {name} account already belongs to someone else on the team.
+Probaste muchas veces. Esperá unos minutos.
+= You have tried many times. Wait a few minutes.
+No pudimos seguir con tu cuenta de {name}. Probá de nuevo.
+= We could not continue with your {name} account. Try again.
 No hay conexión con el servidor
 = There is no connection to the server
 Tu sesión terminó: volvé a entrar
@@ -3988,6 +4000,16 @@ Saltear esta
 = Skip this one
 
 # portal/Platform
+Tu cuenta de {name}
+= Your {name} account
+Está vinculada: podés entrar con ella.
+= It is linked: you can sign in with it.
+Vinculala y vas a poder entrar con ella, sin tu contraseña.
+= Link it and you will be able to sign in with it, without your password.
+Desvincularla
+= Unlink it
+Vincular mi cuenta de {name}
+= Link my {name} account
 Actualizar
 = Refresh
 Pagos vencidos

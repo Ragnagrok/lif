@@ -1,6 +1,7 @@
 module StaffTest
   ( aPersonDecides, aClosedAccountIsShut, aSuspensionIsLifted, aCurpIsNoRfc, aValueIsCorrectedUnsold, aNameIsChangedAlways, itGoesBackToDraft, aLotIsAnnulledForThem, theFirstAdminAcceptsTheTerms
-  , whoRunsThePlatform, theMorningSaysWhatWaits, whatIsLateComesFirst, whoDidItIsKept ) where
+  , whoRunsThePlatform, theMorningSaysWhatWaits, whatIsLateComesFirst, whoDidItIsKept
+  , whoLeavesLosesTheOtherWayIn ) where
 
 import Access
 import Account
@@ -9,7 +10,9 @@ import Catalog
 import Control.Monad
 import qualified Data.String as S
 import Domain
+import Data.Time (getCurrentTime)
 import Lif.Money
+import Lif.OpenId (Identity (..), google, link, linked)
 import Lif.Safe
 import Lif.Sql
 import Lif.Test
@@ -237,3 +240,25 @@ whoDidItIsKept = onDatabase migrations $ \db -> do
   deeds <- take 1 <$> past db s
   theirs <- always db (events s 0)
   pure (conjoin [map (\d -> (d.signed, d.who, es d.what)) deeds === [("Regalos", "Ana", "Cambió la zona horaria: America/Montevideo → America/Buenos_Aires")], take 1 (map (.who) theirs.rows) === ["Regalos"], wrong' === "Esa zona horaria no existe"])
+
+-- With no provider there is no other way in. With one, each has their own, and who leaves the team loses it.
+whoLeavesLosesTheOtherWayIn :: Property
+whoLeavesLosesTheOtherWayIn = onDatabase migrations $ \db -> do
+  now <- getCurrentTime
+  let person n = always db (insertGet (Users {id = fresh, name = val n, email = val (n ++ "@example.com"), password = val Nothing, lang = val "es", staff = val True, emailCode = val Nothing, emailCodeUntil = val Nothing, emailCodeTries = val 0, createdAt = val now, invitation = val Nothing}) (\u -> col u.id))
+      with = set {elsewhere = Just (Elsewhere {name = "Google", provider = google "a" "b" "c"})}
+      who user = runs {user}
+      theirs subject = Identity {issuer = "https://accounts.google.com", subject, email = Nothing, name = Nothing, claims = mempty}
+      seen = traverse (always db . Staff.elsewhereOf with . who)
+  a@(UsersId x) <- person "a"
+  b@(UsersId y) <- person "b"
+  none <- always db (Staff.elsewhereOf set (who a))
+  before <- seen [a, b]
+  _ <- always db ((,) <$> link (theirs "1") x <*> link (theirs "2") y)
+  after <- seen [a, b]
+  works <- always db (traverse Staff.works [a, UsersId 0])
+  _ <- transaction db (Staff.removeColleague (who a) y)
+  left <- always db ((,,) <$> linked x <*> linked y <*> Staff.works b)
+  _ <- transaction db (Staff.unlinkElsewhere with (who a) ())
+  end <- seen [a]
+  pure ((none, before, after, works, left, end) === (Nothing, [Just ("Google", False), Just ("Google", False)], [Just ("Google", True), Just ("Google", True)], [True, False], (["https://accounts.google.com"], [], False), [Just ("Google", False)]))

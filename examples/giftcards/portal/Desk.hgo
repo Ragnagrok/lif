@@ -24,7 +24,7 @@ data Model = Model
   { which :: Which, form :: Form, search :: Form, page' :: Int, open :: Maybe (Int, String), busy :: Bool, problem :: String
   , waits :: Loading Waits, clients :: Loading (Listed Client), client :: Loading (Maybe ClientPage), pubs :: Loading [(String, Pub)], payouts :: Loading (Listed Payout)
   , mails :: Loading (Listed Mailed), team :: Loading [Colleague], deeds :: Loading (Listed Deed)
-  , whole :: Loading (Either Wrong WholeBank), proof :: Maybe Upload, companies :: Loading [Company] }
+  , whole :: Loading (Either Wrong WholeBank), proof :: Maybe Upload, companies :: Loading [Company], elsewhere :: Loading (Maybe (String, Bool)), came :: String }
   deriving (ToJson, FromJson)
 
 data Msg
@@ -67,13 +67,15 @@ data Msg
   | Invite'
   | Join'
   | Leave' Int
+  | Elsewhere (Loading (Maybe (String, Bool)))
+  | Unlink
   | Did (Loading Done)
 
 start :: Server -> Url -> (Model, [Cmd Msg])
 start server url = (m, load server m)
   where
     m = Model {which, form = blank, search = formOf [("which", fromMaybe "" (lookup which [(Pays, param "ver" url), (Clients, param "ver" url), (Deeds, "staff")]))], page' = 0, open = Nothing, busy = False, problem = ""
-      , waits = Waiting, clients = Waiting, client = Waiting, pubs = Waiting, payouts = Waiting, mails = Waiting, team = Waiting, deeds = Waiting, whole = Waiting, proof = Nothing, companies = Waiting}
+      , waits = Waiting, clients = Waiting, client = Waiting, pubs = Waiting, payouts = Waiting, mails = Waiting, team = Waiting, deeds = Waiting, whole = Waiting, proof = Nothing, companies = Waiting, elsewhere = Waiting, came = param "externa" url}
     which = case drop 1 url.path of
       "comercios" : n : rest | Just i <- read n -> One i (fromMaybe "" (head rest))
       "comercios" : _ -> Clients
@@ -94,7 +96,7 @@ load server m = case m.which of
   Pays -> [ask server staff.allPayouts wanted Pays']
   Mails -> [ask server staff.mail wanted Mails']
   Billed -> [ask server staff.companies () Companies']
-  Team -> [ask server staff.colleagues () Team']
+  Team -> [ask server staff.colleagues () Team', ask server staff.linkedTo () Elsewhere]
   Deeds -> [ask server staff.deeds wanted Deeds']
   where wanted = Search {text = m.search # "text", which = m.search # "which", page = m.page'}
 
@@ -143,6 +145,8 @@ update server msg m = case msg of
   Invite' -> to staff.inviteAdmin (here, Member {id = 0, name = f # "name", email = f # "email", role = Admin, branches = [], waiting = True, you = False})
   Join' -> to staff.addColleague (f # "name", f # "email")
   Leave' n -> to staff.removeColleague n
+  Elsewhere l -> (m {elsewhere = l}, [], Quiet)
+  Unlink -> to staff.unlinkFrom ()
   Did r -> case answered r f of
     Right () -> (m {busy = False, open = Nothing, problem = "", form = blank, whole = Waiting, proof = Nothing}, load server m, Toast (tell "Hecho"))
     Left f' -> (m {busy = False, form = f', problem = maybe "" (told . (.why)) f'.wrong}, toWrong f', Quiet)
