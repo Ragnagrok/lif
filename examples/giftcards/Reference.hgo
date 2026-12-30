@@ -63,7 +63,7 @@ request set e = S.concat
   where
     (method, path') = splitPattern e
     field f = S.concat ["<tr><th scope=\"row\"><code>", h f.name, "</code>", if f.must then "<b>obligatorio</b>" else "", "</th><td><span>", h (f.kind ++ placed f.place), "</span>", para f.about, "</td></tr>"]
-    placed = \case { InPath -> ", en la dirección"; InQuery -> ", en la dirección, después de ?"; InHeader -> ", en un encabezado"; InBody -> "" }
+    placed = \case { InPath -> ", en la dirección"; InQuery -> ", en la dirección, después de ?"; InHeader -> ", en un encabezado"; InBody -> ""; InFile -> ", un archivo" }
     answer' = case e.request.sample of
       _ | e.request.status == 204 -> "<p class=\"status\">Responde 204, sin nada más.</p>"
       Download _ -> "<p class=\"status\">Responde 200, con el archivo.</p>"

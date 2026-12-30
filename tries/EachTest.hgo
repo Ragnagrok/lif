@@ -1,0 +1,97 @@
+-- Of each, one at a time: hago test -i . tries/EachTest.hgo
+module EachTest (neverTwoOfOne, theLastToldIsRight, passesOverWhatWaits, keysAreForgotten, flowsAreForgotten) where
+
+import Control.Concurrent
+import Control.Concurrent.Async (mapConcurrently_, race_)
+import Control.Monad
+import Data.IORef
+import qualified Data.Map as Map
+import Lif.Flow
+import Lif.Migration
+import Lif.Queue
+import Lif.Sql
+import Lif.Test
+import Test.QuickCheck
+
+migrations :: [Migration]
+migrations = [migration "goods" (statement "create table goods (id bigint primary key, n bigint not null)" >> statement "insert into goods select g, 0 from generate_series(1, 3) g")]
+
+telling' :: Queue Int
+telling' = queue "tell"
+
+-- Three goods that change all the time, two processes, and shops that take a while to be told, and fail one time in three, some of them
+-- after having heard.
+told :: DB -> IO ([(Int, Int)], Int, Int)
+told db = do
+  now' <- newIORef (Map.empty :: Map.Map Int Int)
+  most <- newIORef 0
+  shops <- newIORef (Map.empty :: Map.Map Int Int)
+  calls <- newIORef 0
+  let handler = trying Nothing 1 (oneOfEach (telling telling' (\_ i -> do
+        rows <- always db (sql [T "select n from goods where id = ", P (put i)])
+        let n = sum [k | [c] <- rows, Just k <- [get c]] :: Int
+        here <- atomicModifyIORef' now' (\m -> let m' = Map.insertWith (+) i 1 m in (m', fromMaybe 0 (Map.lookup i m')))
+        modifyIORef' most (max here)
+        c <- atomicModifyIORef' calls (\c -> (c + 1, c))
+        threadDelay (5000 + mod c 5 * 10000)
+        when (mod c 6 /= 0) (atomicModifyIORef' shops (\m -> (Map.insert i n m, ())))
+        atomicModifyIORef' now' (\m -> (Map.insertWith (+) i (-1) m, ()))
+        pure (if mod c 3 == 0 then Left "who knows" else Right ()))))
+      change i = always db (sql [T "update goods set n = n + 1 where id = ", P (put i)] >> enqueueOnce (show i) telling' i)
+  race_ (mapConcurrently_ (\_ -> work db 8 [handler]) [1, 2 :: Int]) (mapConcurrently_ (\i -> replicateM_ 40 (change i >> threadDelay 5000)) [1, 2, 3, 1, 2, 3] >> allDone db)
+  (,,) <$> (Map.toList <$> readIORef shops) <*> readIORef most <*> readIORef calls
+
+allDone :: DB -> IO ()
+allDone db = always db (sql [T "select count(*) from lif_jobs"]) >>= \r -> unless (r == [[put (0 :: Int)]]) (threadDelay 50000 >> allDone db)
+
+neverTwoOfOne :: Property
+neverTwoOfOne = onDatabase migrations $ \db -> told db >>= \(_, most, calls) -> pure (most === 1 .&&. counterexample (show calls ++ " calls for 240 changes") (calls < 150))
+
+theLastToldIsRight :: Property
+theLastToldIsRight = onDatabase migrations $ \db -> told db >>= \(shops, _, _) -> pure (shops === [(1, 80), (2, 80), (3, 80)])
+
+-- One that takes long holds up those of its key, and no other, also if they are many and came before.
+passesOverWhatWaits :: Property
+passesOverWhatWaits = onDatabase migrations $ \db -> do
+  begun <- newEmptyMVar
+  done <- newIORef []
+  let handler = oneOfEach (telling telling' (\_ i -> do
+        when (i == 1) (putMVar begun () >> threadDelay 300000)
+        atomicModifyIORef' done (\d -> (i : d, ()))
+        pure (Right ())))
+      once' key i = () <$ always db (enqueueOnce key telling' i)
+  once' "a" 1
+  race_ (work db 4 [handler]) $ do
+    takeMVar begun
+    once' "a" 2
+    once' "b" 3
+    always db (enqueue telling' 4)
+    threadDelay 200000
+    early <- readIORef done
+    writeIORef done [length early]
+    allDone db
+  d <- readIORef done
+  pure (d === [2, 1, 2])
+
+keysAreForgotten :: Property
+keysAreForgotten = onDatabase migrations $ \db -> do
+  let ask key = always db (once () key () (sql [T "update goods set n = n + 1 where id = 1 returning n"] >>= \r -> pure (sum [k | [c] <- r, Just k <- [get c]] :: Int)))
+  _ <- ask "old"
+  _ <- always db (sql [T "update lif_once set at = at - interval '40 days'"])
+  _ <- ask "new"
+  gone <- forgetKeys db 30
+  again <- (,) <$> ask "old" <*> ask "new"
+  pure ((gone, again) === (1, (3, 2)))
+
+flowsAreForgotten :: Property
+flowsAreForgotten = onDatabase migrations $ \db -> do
+  let orders = flows "order" :: Flows Int
+      handlers = [flowing orders (\_ -> pure ())]
+  _ <- always db (start orders 1)
+  drain db handlers
+  _ <- always db (sql [T "update lif_flows set done_at = done_at - interval '40 days'"])
+  _ <- always db (start orders 2)
+  before <- always db (start orders 1)
+  gone <- forgetFlows db orders 30
+  after <- (,) <$> always db (start orders 1) <*> always db (start orders 2)
+  pure ((before, gone, after) === (False, 1, (True, False)))

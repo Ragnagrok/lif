@@ -4,6 +4,8 @@ module Lif.Talk where
 
 import Control.Concurrent.Context (Context, currentContext)
 import Control.Exception (onException)
+import Control.Monad (when)
+import Data.Json (Json, (.=))
 import qualified Data.String as S
 import qualified Data.Vector as V
 import Data.Vector (Vector)
@@ -181,6 +183,12 @@ foreign import go ".Err()" goEnded :: Context -> IO (Either String ())
 -- What is tried again is not said any more: in a test that makes it fail in every place.
 foreign import go "github.com/Ragnagrok/lif/pg.Hush" hush :: DB -> IO ()
 foreign import go "github.com/Ragnagrok/lif/pg.Hushed" hushed :: DB -> IO Bool
+
+-- What may be said many times in a second is said once in a minute for each thing, with how many were not said since.
+sometimes :: DB -> String -> ([(String, Json)] -> IO ()) -> IO ()
+sometimes db what say = goSometimes db what >>= \n -> when (n >= 0) (say ["unsaid" .= n | n > 0])
+
+foreign import go "github.com/Ragnagrok/lif/pg.Sometimes" goSometimes :: DB -> String -> IO Int
 
 foreign import go ".Close()" close :: DB -> IO ()
 

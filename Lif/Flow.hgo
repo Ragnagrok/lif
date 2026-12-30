@@ -15,7 +15,7 @@
 -- IO in it but in outside, and the time and the tables are only read in a step.
 module Lif.Flow
   ( Flow, step, outside, Signal, signal, await, within, pause, longest, both, forEach, firstOf
-  , Flows, flows, secretFlows, jobsOf, start, tell, wake, flowing, Trouble (..), troubled
+  , Flows, flows, secretFlows, jobsOf, start, tell, wake, forgetFlows, flowing, Trouble (..), troubled
   ) where
 
 import Control.Concurrent.Async (mapConcurrently)
@@ -466,6 +466,11 @@ secretFlows name = Flows name True
 jobsOf :: Flows a -> Queue a
 jobsOf (Flows name _) = queue (queueOf name)
 
+-- The row of a flow that ended stays, so that one that is started again for the same is not another. This takes away those that ended
+-- so many days ago, and says how many: after that, start for the same begins a new one.
+forgetFlows :: DB -> Flows a -> Int -> IO Int
+forgetFlows db (Flows name _) days = forgetting db [T "lif_flows where name = ", P (put name), T " and done_at < now() - make_interval(days => ", P (put days), T "::int)"]
+
 -- Begins one, in the transaction that asks for it. What it is given is who it is, so
 -- there is one for each, however many times it is started: give it an id, and let it
 -- read the rest. It says whether it was not there.
@@ -599,7 +604,7 @@ halt r name halts' = do
       places = S.intercalate ", " (some (if null failing then map (.name) halts' else map fst failing))
       some xs = take 5 xs ++ ["and " ++ show (length xs - 5) ++ " more" | length xs > 5]
   quiet <- hushed r.job.db
-  unless quiet $ forM_ why (\w -> logWarn "a flow will be tried again" ["flow" .= name, "of" .= r.job.payload, "why" .= w])
+  unless quiet $ forM_ why (\w -> sometimes r.job.db (queueOf name) (\more -> logWarn "a flow will be tried again" (["flow" .= name, "of" .= r.job.payload, "why" .= w] ++ more)))
   looselyWith another r.job.db $ do
     unhurried
     ours r

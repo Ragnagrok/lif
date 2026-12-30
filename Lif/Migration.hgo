@@ -132,6 +132,7 @@ ownTables =
   , "create table if not exists lif_jobs (id bigint generated always as identity primary key, queue text not null, payload text not null, run_at timestamptz not null default now(), tries bigint not null default 0, failed_at timestamptz, why text)"
   , "alter table lif_jobs add column if not exists worker bigint"
   , "alter table lif_jobs add column if not exists label text, add column if not exists hidden boolean not null default false, add column if not exists key text, add column if not exists waiting text, add column if not exists made_at timestamptz, alter column made_at set default now(), add column if not exists began_at timestamptz, add column if not exists step text"
+  , "create index if not exists lif_jobs_key on lif_jobs (queue, key) where key is not null"
   , "create index if not exists lif_jobs_ready on lif_jobs (queue, run_at, id) where failed_at is null"
   , "create index if not exists lif_jobs_in_hand on lif_jobs (queue, worker) where worker is not null"
   , "create index if not exists lif_jobs_failed on lif_jobs (queue, failed_at) where failed_at is not null"

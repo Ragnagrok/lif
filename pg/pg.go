@@ -29,7 +29,9 @@ type Base struct {
 	moments sync.Map     // the first statements of the transactions that ask for their time
 	ending  atomic.Int64 // how long a commit takes, in nanoseconds, more or less
 	hushed  atomic.Bool  // what is tried again is not said: it is a test of that
-	begins  sync.Map     // what the flows of each queue wait for first, by who does them here
+	sayMu   sync.Mutex
+	said    map[string]*saying
+	begins  sync.Map // what the flows of each queue wait for first, by who does them here
 }
 
 func Open(ctx context.Context, url string) (DB, error) {
@@ -51,6 +53,31 @@ func Open(ctx context.Context, url string) (DB, error) {
 	b := &Base{Pool: pool}
 	b.turns.base, b.hub = b, newHub(b)
 	return b, nil
+}
+
+// Sometimes says whether something is to be said, once in a minute for each: how many times it was not since the
+// last that it was, or -1 if it is not to be said now either.
+func Sometimes(b DB, what string) int {
+	b.sayMu.Lock()
+	defer b.sayMu.Unlock()
+	last := b.said[what]
+	if last != nil && time.Since(last.at) < time.Minute {
+		last.unsaid++
+		return -1
+	}
+	if b.said == nil {
+		b.said = map[string]*saying{}
+	}
+	b.said[what] = &saying{at: time.Now()}
+	if last == nil {
+		return 0
+	}
+	return last.unsaid
+}
+
+type saying struct {
+	at     time.Time
+	unsaid int
 }
 
 func Hush(b DB)        { b.hushed.Store(true) }

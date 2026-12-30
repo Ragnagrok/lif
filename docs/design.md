@@ -385,6 +385,15 @@ minutes, and then killed their servers 83 and 130 times: 3,759 appointments and 
 - **An endpoint can be a stream,** `givingLive`, and says **who may** before it reads what was sent.
 - **What is tried again is not said by a test that kills in each place:** eighty lines hid the one that mattered.
 
+A third one, the same day, was given something unlike any example: the stock of several warehouses, with sheets of 50,000 rows, streams, closings at 23:00 of each zone and shops that are told how much there is. It took 43 minutes, and four trials with 92 `kill -9`
+in all, also in the middle of the sheets: what there was agreed with what each client had been told, and the shops with it, for 50,001 products. A sheet of 50,000 rows took some 9 to 13 seconds. What it found:
+
+- **A line at a row that nobody writes,** told above in its place.
+- **Of each, one at a time,** is `oneOfEach`: it had to be written by hand with three columns. Who takes such jobs has the row of the queue meanwhile, as with `atOnce`, and passes over one whose key is being done, or is due before it.
+- **A file that is sent** had no word: `aFile`. Nor an address that gives JSON or a file: `giving`.
+- **What is kept for ever is said, and there is a way to forget it.** It is not done alone: a key of `once` that is forgotten is a request that would be done again, and how long that may be is of the application.
+- **What will be tried again** is written to the log once in a minute for each queue, with how many were not said. A service that failed one time in three wrote 27,000 lines.
+
 ## Telling people is a recipe
 
 It was to be a module, `Lif.Notify`, and it was left with nothing in it. What it would need to know is the table of the people, how each one chose to be told, in which language they read and in what place: all of it the application's. What is left is

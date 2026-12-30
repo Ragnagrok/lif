@@ -28,7 +28,7 @@ must place name v sample = taking name (if sample == JNull then v else like samp
       InPath -> Lif.Endpoint.inPath
       InQuery -> inQuery
       InHeader -> inHeader
-      InBody -> inBody
+      _ -> inBody
 
 -- One that a null takes away, which is not to leave it out.
 mayClear :: String -> Value a -> Json -> String -> Takes (Maybe (Maybe a))

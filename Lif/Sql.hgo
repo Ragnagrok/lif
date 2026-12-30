@@ -3,7 +3,7 @@
 module Lif.Sql
   ( DB, connect, close
     -- transactions
-  , Tx, transaction, loosely, always, refuse, refuseWhen, attempt, refusing, broken, moment, once
+  , Tx, transaction, loosely, always, refuse, refuseWhen, attempt, refusing, broken, moment, once, forgetKeys, forgetting
     -- what there is in the tables
   , Query, Named, from, Joined, leftJoin, joined, missing, where_, whenJust_, groupBy_, ascending, descending, page, exists, sub
   , Row, col, refine, tagged, kept, select, selectOne, selectOr
@@ -411,6 +411,22 @@ moment = Tx $ \conn -> further MayBreak said <$> sent MayBreak (map V.toList . V
     said = \case
       [[t]] | Just time <- get t -> Right time
       _ -> Left (Broken "Postgres did not say the time")
+
+-- The keys of once are kept, and what was answered to each. This takes away those of so many days ago, and says how many: who asks again
+-- with one of them, asks for something new.
+forgetKeys :: DB -> Int -> IO Int
+forgetKeys db days = forgetting db [T "lif_once where at < now() - make_interval(days => ", P (put days), T "::int)"]
+
+-- Some at a time, for nobody to wait for it. It reads the whole table, and a serializable one would be met by all who write there.
+forgetting :: DB -> [Piece] -> IO Int
+forgetting db which = go 0
+  where
+    go n = loosely db (countOf' <$> sql ([T "with gone as (delete from "] ++ take 1 table ++ [T " where ctid = any(array(select ctid from "] ++ which ++ [T " limit 5000)) returning 1) select count(*) from gone"])) >>= \case
+      Right k | k > 0 -> go (n + k)
+      Right _ -> pure n
+      Left () -> pure n
+    table = [T (S.takeWhile (/= ' ') t) | T t <- which]
+    countOf' rows = sum [k | [c] <- rows, Just k <- [get c]] :: Int
 
 -- The answer to a request that has a key, made once: who asks again gets the
 -- same one. The same key for another request is refused.

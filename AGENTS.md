@@ -77,7 +77,7 @@ sell item quantity = do
   given to it. What happens outside is a job.
 - **A transaction that touches few rows is fast.** One that reads what everybody writes meets them all: give the query a `where_` that an `index` has,
   and keep in the row what is asked for at every moment (as how many are left) if hundreds write to it at once.
-- **A crowd on one row goes together, and nothing is to be done about it:** they wait in a line, and are written to the disk many at once. `loosely db tx` is a read committed transaction, where what is read
+- **A crowd that writes one row goes together, and nothing is to be done about it:** they wait in a line, and are written to the disk many at once. `loosely db tx` is a read committed transaction, where what is read
   has to be locked by hand (`select ... for update`) before it is decided with: it is not needed for that.
 - **What does not depend on each other goes in one trip** if it is said together: `(a, b) <- (,) <$> selectOr NotFound qa <*> select qb`, `traverse` for a list. What gives nothing that is read (`insert`, `enqueue`,
   `_ <- update ...`) is not waited for. So do not join by hand, or write a statement that does it all, to save trips.
@@ -89,7 +89,7 @@ sell item quantity = do
 - **A query:** `from`, `where_`, `whenJust_ m (\x -> condition)`, `ascending e`, `descending e`, `page size skip`, `groupBy_ e`, with `countAll`, `countOf e`, `sumOf e` (of an `Int`), `totalOf e` (of `Money`),
   `latest e`, `earliest e` and `only aggregate condition`. Two `from` are a join, whose condition goes in `where_`. `j <- leftJoin items (\i -> i.id .== o.itemId)` is read with `joined j (\i -> col i.name)`, a
   `Maybe`. `exists (do { ... })` and `sub (do { ... pure countAll })` are a query inside another, and give an expression: `n <- sub (...)`.
-- **An id says which row it is, and not which came first:** some are asked for ahead of time, so of two rows of the same second the later may have the smaller. What is "the latest" is so by a column of time.
+- **An id says which row it is, and not which came first:** some are asked for ahead of time, and lost if the process dies, so there are gaps, and of two rows of the same second the later may have the smaller. What is "the latest" is so by a column of time.
 - **To change:** `insert row`, `insertAll rows`, `insertGet row (\r -> col r.id)`; `update orders (\o -> [o.status .= tag Paid, o.paidAt .= val (Just now)]) (\o -> o.id .== val n)` and
   `delete orders (\o -> ...)` give how many rows they changed. `Data.Json` has a `.=` too: hide one of them (`import Lif.Sql hiding ((.=))`).
 - **What has no word here** is `sql [T "select ... where id = ", P (put n)] :: Tx e [[Raw]]`. A `Raw` is a value as Postgres wrote it, or NULL, and `get :: Raw -> Maybe a` reads it: `[[n, at]] | Just n' <- get n -> ...`; one that may be null, as a `Maybe` inside: `get at :: Maybe (Maybe Time)`.
@@ -130,16 +130,19 @@ requests db =
 - **To change something:** `ifChanged (inBody "cap" money "The most")` is Nothing if it was not sent, and `Just Nothing` if it is `null`, which takes away what there was; `ifGiven` takes both for Nothing, and in an address or a header an empty one too: `?q=` is as if it were not there.
 - **What is wrong** is answered with 422 and all of it at once, by field; with 404 if it is the address; and a handler that fails, with 500, its reason only to the log. It is `{"status", "code", "title", "errors"}`, as RFC 9457 has it;
   `written = Just (\request problem -> ...)` in the `Api` gives it another shape or, since each `Wrong` is a value, another language.
+- **A file that is sent** is `aFile "sheet" "What was counted" :: Takes File`: the body, or the file with that name in a form. `f.content` is its bytes, for `rowsOf` of `Lif.Sheet`; keep it in a row (`bytea` has no word: a `text`, or its rows) and let jobs do it by parts, each of which
+  enqueues the next in its transaction. A body has ten megabytes at most, unless `serveWith (defaultSettings {maxBody = ...})` says another thing.
 - **`mistakes (requests db) === []`** is a test to have: it finds an `{id}` that nobody takes, a request that is there twice and an example that would be refused.
 - **More to say:** `(problem 429 "wait" "Too many.") {more = ["seconds" .= n]}` adds a member to what is answered, and `adding = \who response -> ...` in the `Api`, a header to all that is answered to who is known.
 - `status = 204` answers nothing. `givingFile pattern title takes (File {name = "all.csv", kind = "text/csv", content}) act` gives a file. `givingLive "GET /events/{id}/live" title takes example (\who n -> pure (Right (following db [about sold n] (left n))))`
   gives a stream (see Live), with its place in the reference. A page is a `route` of Hago's, beside these.
+  `giving pattern title takes` with `(Data (toJson example))`, whose function gives a `Data json` or a `Download file`, is for an address that gives the one or the other (`?as=xlsx`).
 - **Who may, by what they are,** is `(endpoint ...) {may = \who -> if who.role == Manager then Nothing else Just NotYours}`: it is asked before what they sent is read, so who may not is refused with that and not with a 422. What depends on the row is a `refuse` in the transaction.
 
 ## Once
 
 `once other key request action` is `action` for the first request with that key, and what that one gave for those that come later, also when they come at the same time.
-With another request it refuses with `other`. Nothing else is needed for two that come at once. The answer is kept, so give one that does not change, as an id, and read the rest again.
+With another request it refuses with `other`. Nothing else is needed for two that come at once. The answer is kept, so give one that does not change, as an id, and read the rest again. It is kept for ever: `forgetKeys db 90`, in `IO`, takes away those of ninety days ago, and a key that was forgotten is a new one.
 
 ```haskell
 buy key new = once OtherRequest key new (placed new) >>= order
@@ -181,10 +184,13 @@ main = race_ (work db 100 (handlers db)) (serve address (api db))   -- a hundred
   for five minutes is stopped. The one that failed the last time stays in `lif_jobs`, with `failed_at` and `why`.
 - **At an hour:** `keep db [planned "close" (daily 9) (\at -> ...)]` runs for ever, beside `work`, and does a transaction each day at 9 UTC, once among all the servers. `daily 9` is a function from a time to the next
   one, `addSeconds 60` is every minute, and those that passed while nobody was there are done one by one. A plan that concerns many rows enqueues a job for each. What has an
-  hour of its own is a job of `enqueueAt`.
+  hour of its own, as the 23:00 of each zone, is a job of `enqueueAt`, that writes the next one in its transaction: with `trying Nothing 60`, since one that is given up after its eight tries would write no more.
 
 - **One for many:** `enqueueOnce "stock" recount n` writes it if none with that key waits, and says whether it did. The one that waits begins after this transaction ends, so it sees what this one wrote. One that is being done
   already does not count, since it may have looked before.
+- **To tell others how much there is of something,** each time that it changes, and that the last that they are told is right: `enqueueOnce sku stock sku` in each transaction that changes it, and the handler `oneOfEach (telling stock ...)`, which never does two with the same
+  key at once, reads how much there is **when it does it**, and tells that. A thousand changes in a moment are a few calls. What is told is how it is and not what happened, so let its `Idempotency-Key` be another if it is another: made of a `moment` read with it, and not of `key`, or a second try with a
+  new amount would be taken for the first.
 - **What another side bears:** `atOnce 4 handler` is at most four at the same time, and `paced 10 1 handler` at most ten begun in each second, among all the processes. A failed try counts as one. They go together, as in `atOnce 4 (paced 10 1 (telling charge ...))`.
 - **To be known by people:** `charge = labelled (\n -> "order " ++ show n) (queue "charge")` gives each a name in `Lif.Watch`, and `secret (queue "...")` hides what its jobs are given (`secretFlows` for flows). Its label and
   why it failed are shown.
@@ -261,6 +267,7 @@ handlers = [flowing trials trial]               -- for work, with the others
 - **To change a flow when there are some going:** what they did has to stay the same, by name and order; what comes after may change. One that does not fit waits, with nothing lost, and `troubled` says which and why. If it
   has to be another, give the kind another name, and leave the old one until it has none.
 - **Many at once:** three thousand whose time ends in the same moment, and which write to one row, are done in 2.6 seconds. Two thousand steps in one flow are read in some 20 ms each time that it wakes.
+- **What is left of one that ended** is its row, so that `start` for the same does nothing: `forgetFlows db trials 90`, in `IO`, takes away those that ended ninety days ago.
 - **When it ends:** a flow that waits for what may never come, as a cancellation, is some rows for as long as it does, and costs nothing else. Give it an end if there is one: `within (30 * 86400) (await cancelled)`.
 - **A flow that waits for others:** a step starts them, with `start`, and the last step of each does `tell` to the first, which does an `await` for each.
 - **In tests,** `pass db 600` makes the time go by, and `survives migrations (\db work -> ...)` is `onDatabase` run again and again, with who does `work (handlers db)` killed at each step: the property has to be right in all. What will be tried again is written to the log only in the run where nobody is killed.

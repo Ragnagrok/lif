@@ -10,14 +10,15 @@
 -- From that it is read, with all that is wrong said at once; answered; and described, in OpenAPI. So a field cannot be
 -- in the reference and not in the program, nor what is answered be of another shape than what the reference shows.
 module Lif.Endpoint
-  ( Endpoint (..), endpoint, givingFile, givingLive, File (..), Answer (..), serving, reference, Api (..), apiOf, Problem (..), problem, answered, Wrong (..), said
-  , Takes, Input (..), Place (..), inPath, inQuery, inHeader, inBody, ifGiven, ifChanged
+  ( Endpoint (..), endpoint, givingFile, givingLive, giving, File (..), Answer (..), serving, reference, Api (..), apiOf, Problem (..), problem, answered, Wrong (..), said
+  , Takes, Input (..), Place (..), inPath, inQuery, inHeader, inBody, aFile, ifGiven, ifChanged
   , Value (..), text, anyText, int, bool, money, day, instant, email, oneOf, listOf, group, json, where', like
   , openApi, mistakes
   ) where
 
 import Control.Exception (try)
 import Control.Monad
+import qualified Data.ByteString as B
 import Data.ByteString (ByteString)
 import Data.Json hiding (field)
 import Data.List (nub)
@@ -206,6 +207,17 @@ inQuery = input InQuery
 inHeader = input InHeader
 inBody = input InBody
 
+-- A file that is sent: as the body, or in a form, as a browser does, where its field has this name. It goes alone, or with what is in the
+-- address or in a header. Its name is "" if it is not said. The server takes bodies of ten megabytes, if maxBody does not say another thing.
+aFile :: String -> String -> Takes File
+aFile name about = Takes
+  { inputs = [Input {place = InFile, name, about, must = True, kind = "a file", schema = ["type" .= ("string" :: String), "format" .= ("binary" :: String)], example = JString name, inside = [], good = True}]
+  , taken = \s -> case s.request of
+      Just r | S.isPrefixOf "multipart/form-data" (kindOf r), Just (called, content) <- formFile name r -> Right (File {name = called, kind = "", content})
+             | not (S.isPrefixOf "multipart/form-data" (kindOf r)), not (B.null (bodyBytes r)) -> Right (File {name = "", kind = kindOf r, content = bodyBytes r})
+      _ -> Left [(InFile, name, IsMissing)] }
+  where kindOf r = S.toLower (fromMaybe "" (header "Content-Type" r))
+
 input :: Place -> String -> Value a -> String -> Takes a
 input place name v about = Takes
   { inputs = [Input {place, name, about, must = True, kind = v.kind, schema = v.schema, example = v.example, inside = v.inside, good = either (const False) (const True) (v.reads v.example)}]
@@ -242,6 +254,7 @@ sentAs place name s = case place of
   InPath -> ofRequest (Just . pathValue name)
   InQuery -> ofRequest (queryParam name)
   InHeader -> ofRequest (header name)
+  InFile -> maybe JNull (\r -> if B.null (bodyBytes r) then JNull else JBool True) s.request -- whether there is one
   where
     ofRequest get = case s.request >>= get of
       Just t | t /= "" -> JString t
@@ -280,6 +293,10 @@ givingFile pattern title takes sample = asked pattern title takes (Download samp
 -- following, or of followingRemembered, of the type of the example.
 givingLive :: ToJson b => String -> String -> Takes a -> b -> (who -> a -> IO (Either e Response)) -> Endpoint who e
 givingLive pattern title takes sample = asked pattern title takes (EachTime (toJson sample) noContent) (EachTime JNull)
+
+-- One that gives the one or the other, as Data and Download, by what it was asked: ?as=xlsx.
+giving :: String -> String -> Takes a -> Answer -> (who -> a -> IO (Either e Answer)) -> Endpoint who e
+giving pattern title takes sample = asked pattern title takes sample id
 
 asked :: String -> String -> Takes a -> Answer -> (b -> Answer) -> (who -> a -> IO (Either e b)) -> Endpoint who e
 asked pattern title takes sample given go = Endpoint
@@ -395,6 +412,7 @@ mistakes es = concatMap ofOne es ++ [p ++ ": it is there twice" | p <- nub [e.pa
        in map ((e.pattern ++ ": ") ++) (
             [n ++ " is in the path, and is not taken" | n <- inIt, n `notElem` taken] ++ [n ++ " is taken of the path, which has it not" | n <- taken, n `notElem` inIt]
               ++ [n ++ " is taken twice" | (p, n) <- nub names, length [() | x <- names, x == (p, n)] > 1]
-              ++ [i.name ++ " is taken of the body, and a GET has none" | i <- e.inputs, i.place == InBody, S.isPrefixOf "GET " e.pattern]
+              ++ [i.name ++ " is taken of the body, and a GET has none" | i <- e.inputs, i.place `elem` [InBody, InFile], S.isPrefixOf "GET " e.pattern]
+              ++ [i.name ++ " is a file, which goes alone in the body" | i <- e.inputs, i.place == InFile, any (\x -> x.place == InBody || x.place == InFile && x.name /= i.name) e.inputs]
               ++ [i.name ++ " is a list or an object, which only the body can have" | i <- e.inputs, i.place /= InBody, lookup "type" i.schema `elem` map (Just . JString) ["array", "object"]]
               ++ ["the example of " ++ i.name ++ " would be refused" | i <- e.inputs, not i.good])

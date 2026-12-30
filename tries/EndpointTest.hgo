@@ -2,7 +2,7 @@
 module EndpointTest
   ( readsWhatItTakes, saysAllThatIsWrong, whatIsNotGivenIsNothing, anAddressThatCannotBeIsNotFound, onlyWhoMayAsks, refusesInItsWords
   , aFailureSaysNothingOfItself, speaksAnotherLanguage, aNumberIsNoText, answersNothing, describesWhatItTakes, everyExampleIsTaken, thePageEscapes, findsMistakes
-  , nullIsNotToLeaveOut, addsToWhatIsAnswered, saysWhatElseHelps, givesAFile, whoMayNotIsToldFirst, tellsEachTime
+  , nullIsNotToLeaveOut, addsToWhatIsAnswered, saysWhatElseHelps, givesAFile, whoMayNotIsToldFirst, tellsEachTime, takesAFile, givesTheOneOrTheOther
   ) where
 
 import qualified Data.ByteString as B
@@ -154,3 +154,25 @@ tellsEachTime = ioProperty $ do
   bad <- ask "/api/free/soon"
   d <- ask "/api/openapi.json"
   pure (conjoin [(no.status, bad.status, header "Content-Type" a) === (409, 404, Just "text/event-stream"), counterexample d.body (S.isInfixOf "\"content\":{\"text/event-stream\"" d.body), mistakes [live] === []])
+
+takesAFile :: Property
+takesAFile = ioProperty $ do
+  let load = endpoint "POST /loads/{id}" "Load" ((,) <$> inPath "id" (int 1 9) "Which" <*> aFile "sheet" "What was counted") ("", 1 :: Int) (\_ (n, f) -> pure (Right (f.name ++ "/" ++ f.kind, n * B.length f.content)))
+      ask path kind body = answer (serving shop [load] ++ reference shop [load]) (withHeader "Authorization" "Bearer ana" (withBody kind body (Network.HTTP.request "POST" path)))
+      form name = "--x\r\nContent-Disposition: form-data; name=\"" ++ name ++ "\"; filename=\"a.csv\"\r\n\r\nsku,1\r\n--x--\r\n"
+  a <- ask "/api/loads/2" "text/csv" "sku"
+  b <- ask "/api/loads/2" "multipart/form-data; boundary=x" (form "sheet")
+  other <- ask "/api/loads/2" "multipart/form-data; boundary=x" (form "photo")
+  none <- ask "/api/loads/0" "text/csv" ""
+  d <- answer (reference shop [load]) (Network.HTTP.request "GET" "/api/openapi.json")
+  pure (conjoin [(a.status, a.body) === (200, "[\"/text/csv\",6]"), (b.status, b.body) === (200, "[\"a.csv/\",10]"), other.status === 422, none.status === 404
+    , counterexample d.body (S.isInfixOf "\"multipart/form-data\":{\"schema\":{\"type\":\"object\",\"properties\":{\"sheet\"" d.body), mistakes [load] === []])
+
+givesTheOneOrTheOther :: Property
+givesTheOneOrTheOther = ioProperty $ do
+  let sheet = giving "GET /sheet" "All of it" (ifGiven (inQuery "as" (oneOf [("csv", ())]) "A file")) (Data (toJson [1 :: Int]))
+        (\_ as -> pure (Right (maybe (Data (toJson [1 :: Int])) (\() -> Download (File {name = "all.csv", kind = "text/csv", content = B.pack [49]})) as)))
+      ask path = answer (serving shop [sheet]) (withHeader "Authorization" "Bearer ana" (Network.HTTP.request "GET" path))
+  a <- ask "/api/sheet"
+  b <- ask "/api/sheet?as=csv"
+  pure ((a.body, header "Content-Type" a, b.body, header "Content-Type" b) === ("[1]", Just "application/json", "1", Just "text/csv"))

@@ -10,7 +10,7 @@ import Lif.Html
 foreign import go embed "reference.css" style :: String
 foreign import go embed "reference.js" script :: String
 
-data Place = InPath | InQuery | InHeader | InBody
+data Place = InPath | InQuery | InHeader | InBody | InFile
   deriving (Eq, Show)
 
 -- good is whether its example is taken.
@@ -40,6 +40,7 @@ operation standard a = object (
   ["summary" .= a.title] ++ described a.about ++ ["tags" .= [a.tag] | a.tag /= ""] ++
   ["parameters" .= [object (["name" .= i.name, "in" .= place, "required" .= i.must, "schema" .= object i.schema, "example" .= i.example] ++ described i.about) | i <- a.inputs, Just place <- [placeName i.place]]] ++
   ["requestBody" .= object ["required" .= any (.must) body, "content" .= object ["application/json" .= object ["schema" .= object (fieldsSchema body), "example" .= object [i.name .= i.example | i <- body]]]] | not (null body)] ++
+  ["requestBody" .= object ["required" .= f.must, "content" .= object ["*/*" .= object ["schema" .= object f.schema], "multipart/form-data" .= object ["schema" .= object (fieldsSchema [f])]]] | f <- take 1 [i | i <- a.inputs, i.place == InFile]] ++
   [ "responses" .= object
       [ show a.status .= object (("description" .= ("It was done." :: String)) : ["content" .= object [either file example a.sample] | a.status /= 204])
       , "default" .= object (("description" .= ("It was not, and why." :: String)) : ["content" .= object ["application/problem+json" .= object ["schema" .= object ["$ref" .= ("#/components/schemas/Problem" :: String)]]] | standard]) ] ])
@@ -48,7 +49,7 @@ operation standard a = object (
     file kind = kind .= object []
     body = [i | i <- a.inputs, i.place == InBody]
     placeName :: Place -> Maybe String
-    placeName = \case { InPath -> Just "path"; InQuery -> Just "query"; InHeader -> Just "header"; InBody -> Nothing }
+    placeName = \case { InPath -> Just "path"; InQuery -> Just "query"; InHeader -> Just "header"; InBody -> Nothing; InFile -> Nothing }
 
 fieldsSchema :: [Input] -> [(String, Json)]
 fieldsSchema is = ["type" .= ("object" :: String), "properties" .= object [i.name .= object (i.schema ++ described i.about) | i <- is], "required" .= [i.name | i <- is, i.must]]
@@ -107,7 +108,7 @@ request base bearer a = el "article" [("id", anchor a)]
       Left kind -> el "p" [] [text ("It answers " ++ show a.status ++ ", with the file, "), code kind, text "."]
       Right j | a.live -> many [el "p" [] [text "It answers with server-sent events, for an EventSource: each has the whole of it, now and each time that it changes."], block "Each data" (encodePretty j)]
       Right j -> block ("Answer " ++ show a.status) (encodePretty j)
-    places = [(InPath, "In the address"), (InQuery, "After ? in the address"), (InHeader, "In a header"), (InBody, "In the body, as JSON")]
+    places = [(InPath, "In the address"), (InQuery, "After ? in the address"), (InHeader, "In a header"), (InBody, "In the body, as JSON"), (InFile, "The body, or a file of a form")]
 
 -- What is to be changed for something else is told apart.
 pathPieces :: String -> [Html]
@@ -129,7 +130,8 @@ curl :: String -> Bool -> Asked -> String
 curl base bearer a = S.intercalate " \\\n  " (
   ["curl " ++ (if a.method == "GET" then "" else "-X " ++ a.method ++ " ") ++ quoted (base ++ foldl (\p i -> S.replace ("{" ++ i.name ++ "}") (plain i.example) p) a.path (at InPath) ++ query)]
   ++ ["-H \"Authorization: Bearer $KEY\"" | bearer] ++ ["-H " ++ quoted (i.name ++ ": " ++ plain i.example) | i <- wanted InHeader]
-  ++ (if null (at InBody) then [] else ["-H 'Content-Type: application/json'", "-d " ++ quoted (encode (object [i.name .= i.example | i <- body]))]))
+  ++ (if null (at InBody) then [] else ["-H 'Content-Type: application/json'", "-d " ++ quoted (encode (object [i.name .= i.example | i <- body]))])
+  ++ ["--data-binary @" ++ i.name | i <- at InFile])
   where
     at place = [i | i <- a.inputs, i.place == place]
     wanted place = filter (.must) (at place)
