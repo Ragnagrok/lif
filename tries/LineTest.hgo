@@ -1,0 +1,33 @@
+-- A line is for a row that somebody writes: hago test -i . tries/LineTest.hgo
+-- Thirty transactions, each of which changes a row of its own, and all read one row in common, that nobody writes. They go at once, until
+-- some others that also read it meet at rows of theirs: then Lif makes a line at the row that they only read, and all go one by one.
+module LineTest (goesAtOnce) where
+
+import Control.Concurrent.Async (mapConcurrently)
+import Data.Time (diffSeconds, getCurrentTime)
+import Lif.Migration
+import Lif.Sql
+import Lif.Test
+import Test.QuickCheck
+
+goesAtOnce :: Property
+goesAtOnce = onDatabase [migration "a" (statement "create table shops (id bigint primary key, name text)" >> statement "create table things (id bigint primary key, n bigint)")] $ \db -> do
+  always db (() <$ sql [T "insert into shops values (1, 'a')"])
+  always db (() <$ sql [T "insert into things select g, 0 from generate_series(1, 50000) g"])
+  always db (() <$ sql [T "analyze things"])
+  let shared = sql [T "select s.name from shops s where s.id = ", P (put (1 :: Int))]
+      wait = sql [T "select pg_sleep(0.1)"]
+      writes n = () <$ sql [T "update things set n = n + 1 where id = ", P (put (n :: Int))]
+      own n = shared >> wait >> writes n
+      -- of each two, one reads what the other writes
+      meets (a, b) = shared >> sql [T "select t.n from things t where t.id = ", P (put (a :: Int))] >> wait >> writes b
+      timed = do
+        t <- getCurrentTime
+        _ <- mapConcurrently (\n -> always db (own (1000 * n))) [1 .. 30]
+        (\t' -> diffSeconds t' t) <$> getCurrentTime
+  _ <- timed >> timed
+  before <- timed
+  _ <- mapConcurrently (always db . meets) (concat [[(k, k + 1), (k + 1, k)] | k <- [40000, 41000, 42000]])
+  after <- timed
+  putStrLn ("before " ++ show before ++ " s, after " ++ show after ++ " s")
+  pure (counterexample "one by one" (after < 3 * before))

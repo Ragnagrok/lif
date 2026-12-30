@@ -94,10 +94,14 @@ with the read as it was written. `tries/Own.hgo` tries it: none is undone.
 
 ## Those who want the same row go together
 
-When two transactions meet at a row, there is a line for that row for two seconds: who comes to it takes a place, and waits with no connection. It is known by the table and the first column
-that is compared with a value, so nobody else waits. And the one that ends its work, if there is somebody next, does not commit: the next goes on in the same transaction behind a
+When two transactions meet at a row, there is a line for that row for two seconds: who comes to it takes a place, and waits with no connection. It is known by the table and the columns
+that are compared with a value, so nobody else waits. And the one that ends its work, if there is somebody next, does not commit: the next goes on in the same transaction behind a
 savepoint, and so on, for some milliseconds, four times what a commit takes. The last one commits for all, and only then is each told that it was done. What one refuses or gets wrong is undone alone. If the end fails, none was done and each
 is tried again. So a hundred who buy the same thing write to the disk a few times, and not a hundred.
+
+Postgres says at which row two met if both wrote it, and not if one read what the other wrote. Then it is the row that has been in most of those that met lately, **if what they wrote may have changed it**: that row, or another of its table that was found
+by other columns, as a new order does with the sum of the orders of an event. Until 2026-12-30 it was any row that they had in common, and a warehouse that all the movements read, to say that there is none, and nobody writes, had them all one by one for as long
+as they came: thirty that take 0.1 s took 3 (`tries/LineTest.hgo`). An agent found it.
 
 The lines are of a process. Those of several servers meet in Postgres, and one that has met others six times takes a turn there.
 

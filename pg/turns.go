@@ -19,8 +19,9 @@ type turns struct {
 	lines map[string]*line
 	some  atomic.Int32
 
-	writers sync.Map       // the first statements of the transactions that write
-	met     map[string]int // how many times each row was in one that met another
+	writers sync.Map                   // the first statements of the transactions that write
+	met     map[string]int             // how many times each row was in one that met another
+	wrote   map[string]map[string]bool // and what those wrote, by its table: the rows, and by which columns
 	since   time.Time
 }
 
@@ -44,24 +45,70 @@ func (ts *turns) heat(key string) {
 }
 
 // The row that has been in most of the transactions that met others lately, of those of one
-// that did now: where they meet, if they are many. "" when there is none in two.
-func (ts *turns) common(keys []string) string {
+// that did now: where they meet, if they are many. "" when there is none in two. It is only one
+// that what was written changes: at one that they all read, and nobody writes, they do not meet,
+// and a line for it would stop them all for nothing.
+func (ts *turns) common(about, wrote []string) string {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	if ts.met == nil || time.Since(ts.since) > staysHot {
-		ts.met, ts.since = map[string]int{}, time.Now()
+		ts.met, ts.wrote, ts.since = map[string]int{}, map[string]map[string]bool{}, time.Now()
+	}
+	for _, key := range wrote {
+		table, columns := columnsOf(key)
+		if ts.wrote[table] == nil {
+			ts.wrote[table] = map[string]bool{}
+		}
+		ts.wrote[table][columns] = true
+		if columns != "" {
+			ts.wrote[table][key] = true
+		}
 	}
 	best, most := "", 1
-	for i, key := range keys {
-		if slices.Contains(keys[:i], key) {
+	for i, key := range about {
+		if slices.Contains(about[:i], key) {
 			continue
 		}
 		ts.met[key]++
-		if ts.met[key] > most {
+		if ts.met[key] > most && ts.changes(key) {
 			best, most = key, ts.met[key]
 		}
 	}
+	// who sums the orders of the event 7 looked at the event 7 before, and there it is known a trip earlier
+	for _, key := range about {
+		if best != "" && ts.met[key] >= most && valuesOf(key) == valuesOf(best) {
+			return key
+		}
+	}
 	return best
+}
+
+func valuesOf(key string) string {
+	_, values, _ := strings.Cut(key, "=")
+	return values
+}
+
+// Whether what was written may have changed what is read by this key: that row, or some of the
+// table that were looked for by other columns, as an order of an event does with the sum of its
+// orders. Another row, by the same columns, does not; nor a new one, to who reads one by its id.
+func (ts *turns) changes(key string) bool {
+	table, columns := columnsOf(key)
+	if ts.wrote[table][key] {
+		return true
+	}
+	for other := range ts.wrote[table] {
+		if !strings.Contains(other, "=") && other != columns && (other != "" || columns != "id") {
+			return true
+		}
+	}
+	return false
+}
+
+// Of "stock.shop,item=7=9", stock and "shop,item"; of "stock.", which is what an insert writes, "".
+func columnsOf(key string) (table, columns string) {
+	table, rest, _ := strings.Cut(key, ".")
+	columns, _, _ = strings.Cut(rest, "=")
+	return table, columns
 }
 
 func (ts *turns) hot(key string) bool {
@@ -172,40 +219,84 @@ func (ts *turns) pass(key string, on *link) bool {
 	return l != nil && ts.next(l, on)
 }
 
-// The row that a statement is about, as "events.id=7": its table, and the first column that
-// has to be equal to a value. "" if it is not of one table, or has none.
+// The row that a statement is about, as "events.id=7", or "stock.shop,item=7=9": its table, and
+// the first column that has to be equal to a value, with those that follow it. "" if it is not of
+// one table, or has none.
 func rowOf(sql string, args []string) string {
-	var table, rest string
-	sql = strings.TrimPrefix(sql, "with it as (")
-	switch {
-	case strings.HasPrefix(sql, "update "):
-		table, rest, _ = strings.Cut(sql[7:], " ")
-	case strings.HasPrefix(sql, "delete from "):
-		table, rest, _ = strings.Cut(sql[12:], " ")
-	case strings.HasPrefix(sql, "select "):
-		_, from, _ := strings.Cut(sql, " from ")
-		table, rest, _ = strings.Cut(from, " ")
-	default:
-		return ""
-	}
+	table, rest := tableOf(sql)
 	_, where, there := strings.Cut(rest, " where ")
-	if !there || strings.Contains(rest[:len(rest)-len(where)], " join ") {
+	if table == "" || !there || strings.Contains(rest[:len(rest)-len(where)], " join ") {
 		return ""
 	}
 	i := strings.Index(where, " = $")
 	if i < 0 {
 		return ""
 	}
-	column := where[strings.LastIndexAny(where[:i], " (.")+1 : i]
-	n := 0
-	for _, c := range where[i+4:] {
-		if c < '0' || c > '9' {
+	columns, values := "", ""
+	for {
+		n, k := 0, i+4
+		for ; k < len(where) && where[k] >= '0' && where[k] <= '9'; k++ {
+			n = 10*n + int(where[k]-'0')
+		}
+		if n < 1 || n > len(args) {
+			return ""
+		}
+		if columns != "" {
+			columns += ","
+		}
+		columns += where[strings.LastIndexAny(where[:i], " (.")+1 : i]
+		values += args[n-1]
+		// the next one, if there is nothing in the middle but its type and the end of a parenthesis
+		if strings.HasPrefix(where[k:], "::") {
+			for k += 2; k < len(where) && (where[k] >= 'a' && where[k] <= 'z' || where[k] >= '0' && where[k] <= '9'); k++ {
+			}
+		}
+		where = strings.TrimLeft(where[k:], ")")
+		if columns == "id" || !strings.HasPrefix(where, " and ") { // an id says which row by itself
 			break
 		}
-		n = 10*n + int(c-'0')
+		where = where[5:]
+		i = strings.Index(where, " = $")
+		if i < 0 || strings.Contains(strings.TrimLeft(where[:i], "("), " ") {
+			break
+		}
 	}
-	if n < 1 || n > len(args) {
+	return table + "." + columns + values
+}
+
+// What a statement writes, as rowOf says it; "stock." if it is not known which rows, or if they are new.
+func writeOf(sql string, args []string) string {
+	table, _ := tableOf(sql)
+	if strings.HasPrefix(strings.TrimPrefix(sql, "with it as ("), "select ") {
+		return "" // one that was written by hand is sent as if it wrote
+	}
+	if key := rowOf(sql, args); key != "" {
+		return key
+	}
+	if table == "" {
 		return ""
 	}
-	return table + "." + column + args[n-1]
+	return table + "."
+}
+
+// The table of a statement, and what follows its name.
+func tableOf(sql string) (table, rest string) {
+	sql = strings.TrimPrefix(sql, "with it as (")
+	switch {
+	case strings.HasPrefix(sql, "update "):
+		sql = sql[7:]
+	case strings.HasPrefix(sql, "delete from "):
+		sql = sql[12:]
+	case strings.HasPrefix(sql, "insert into "):
+		sql = sql[12:]
+	case strings.HasPrefix(sql, "select "):
+		_, sql, _ = strings.Cut(sql, " from ")
+	default:
+		return "", ""
+	}
+	i := strings.IndexAny(sql, " (")
+	if i < 0 {
+		return sql, ""
+	}
+	return sql[:i], sql[i:]
 }

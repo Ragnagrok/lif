@@ -82,6 +82,7 @@ type Talk struct {
 	keys    []string // what it has the turn for, in order
 	want    string   // and what it would need it for
 	about   []string // the rows its statements are about
+	writes  []string // and those that it writes, as writeOf says them
 	first   string   // its first statement, by which one of its kind is known
 	passed  string   // a row with a line that it read without a turn
 	wrote   bool
@@ -279,6 +280,11 @@ func (t *Talk) line(a *Answer) {
 		if t.passed != "" {
 			t.goTo(t.passed)
 			return
+		}
+	}
+	if !a.pure && len(t.writes) < 50 {
+		if wrote := writeOf(a.sql, a.args); wrote != "" {
+			t.writes = append(t.writes, wrote)
 		}
 	}
 	key := rowOf(a.sql, a.args)
@@ -644,7 +650,7 @@ func (t *Talk) met(pe *pgconn.PgError, at *Answer) {
 			return
 		}
 	}
-	if key := t.base.turns.common(t.about); key != "" && !slices.Contains(t.keys, key) {
+	if key := t.base.turns.common(t.about, t.writes); key != "" && !slices.Contains(t.keys, key) {
 		t.want = key
 		t.base.turns.heat(key)
 	}
