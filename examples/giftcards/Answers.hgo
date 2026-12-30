@@ -140,7 +140,7 @@ portalOf db set numbersOf = Portal
   , exports = reading Domain.Export exportsOf
   , newExport = seated Domain.Export (\s e -> token letterDigits 30 >>= \seed -> transaction db (newExport seed s e))
   , shop = reading SeeCatalog (\s () -> shopOf' s)
-  , connectShop = seated HandleShop (\s x -> connectShop db s (seal set.secret) x)
+  , connectShop = seated HandleShop (\s x -> connectShop db set s x)
   , setEveryLot = writing HandleShop setEveryLot
   , disconnectShop = writing HandleShop (\s () -> disconnectShop s)
   , retryCoupon = writing SetCoupons retryCoupon

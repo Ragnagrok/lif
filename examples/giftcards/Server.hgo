@@ -122,7 +122,7 @@ theShop set = fakeShop "UYU" "permiso-de-prueba" set.address
 
 working :: DB -> Settings -> Maybe (String, String) -> IO ()
 working db set smtp = do
-  let handlers = mailsAs (page set) smtp : Exports.handlers db set ++ Loads.handler set : doing closing closeOf : doing assuming (assume . PayoutsId) : doing reminding (remind set . PayoutsId) : Shop.handlers db set.secret
+  let handlers = mailsAs (page set) smtp : Exports.handlers db set ++ Loads.handler set : doing closing closeOf : doing assuming (assume . PayoutsId) : doing reminding (remind set . PayoutsId) : Shop.handlers db set
   -- several at once: a shop that does not answer does not hold the mails
   _ <- forkIO (concurrently_ (work db 3 handlers) (alarms db late))
   keep db

@@ -48,7 +48,7 @@ fakeShop currency secret own = do
           Nothing -> pure (redirect "/tienda?dice=no")
           Just (coupon, n) -> do
             let body = encode (Used' {coupon, order = show n})
-            _ <- send (withHeader "X-Signature" (Hash.hmacSha256 secret body) (withBody "application/json" body (request "POST" (own ++ fromMaybe "" (formValue "to" r)))))
+            _ <- send (withHeader "X-Signature" (Hash.hmacSha256 secret body) (withBody "application/json" body (request "POST" (own ++ "/avisos/tienda/" ++ S.takeWhileEnd (/= '/') (fromMaybe "" (formValue "to" r))))))
             pure (redirect ("/tienda?dice=" ++ show n)))
     ]
   where

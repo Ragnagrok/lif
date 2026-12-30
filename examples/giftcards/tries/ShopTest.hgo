@@ -1,0 +1,22 @@
+module ShopTest (aShopIsNotOfTheNetworkOfTheServers) where
+
+import Access
+import Control.Concurrent.Async (withAsync)
+import Lif.Test
+import Merchant
+import Migrations
+import Network.HTTP.Server hiding (Settings)
+import Shop
+import Test.QuickCheck
+
+-- What answers as a shop beside the server is one for who tries the program at a desk, and not where it is for everybody.
+aShopIsNotOfTheNetworkOfTheServers :: Property
+aShopIsNotOfTheNetworkOfTheServers = onDatabase migrations $ \db -> do
+  (s, _) <- merchant db
+  listen "127.0.0.1:0" >>= \case
+    Left e -> error e
+    Right l -> withAsync (serveOn defaultSettings l [route "GET /store" (\_ -> pure (json (Store {name = "Of here", currency = "UYU"})))]) $ \_ -> do
+      let at = "http://" ++ address l
+      public <- connectShop db (set {address = "https://cards.example.com"}) s (at, "permission")
+      desk <- connectShop db set s (at, "permission")
+      pure (why public === "Esa tienda no responde" .&&. why desk === "")
