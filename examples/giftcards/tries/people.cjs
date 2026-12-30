@@ -67,6 +67,8 @@ module.exports = async trials => {
       say(wrong.length === 0, what, wrong.join('; '));
     } catch (e) {
       say(false, what, String(e).split('\n').slice(0, 3).join(' '));
+      // what each of them had in front, which is what there is to know of it where it cannot be done again
+      for (const p of people) console.log('       ' + p.page.url() + ' ' + p.wrong.join('; ') + '\n       ' + (await p.page.locator('main').innerText({ timeout: 2000 }).catch(() => 'nothing')).replace(/\s*\n\s*/g, ' / ').slice(0, 700));
       if (pictures) for (const [i, p] of people.entries()) await p.page.screenshot({ path: `${pictures}/failed-${what.replace(/\W+/g, '-')}-${i}.png`, fullPage: true }).catch(() => {});
     }
     for (const p of people) await p.context.close();
@@ -82,8 +84,8 @@ module.exports = async trials => {
     await fill();
     await someone.page.locator('.buying button[type=submit]').click();
     await someone.see('Listo, es tuyo.');
-    const code = someone.page.locator('.buying .code');
-    return await code.count() ? code.innerText() : '';
+    // of what is said, whether there is one: to count them could be to come before it
+    return await someone.page.getByText('El código es').count() ? someone.page.locator('.buying .code').innerText() : '';
   };
 
   await Promise.all(trials({ trial, buy }));
