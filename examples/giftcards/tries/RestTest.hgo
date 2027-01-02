@@ -131,7 +131,7 @@ oneLimitForAPerson = onDatabase migrations $ \db -> do
   (s, _) <- merchant db
   keys <- mapM (\_ -> keyOf db s) [1, 2 :: Int]
   let UsersId n = s.user
-  replicateM_ 119 (limited db ("requests/" ++ show n) 120 60)
+  _ <- replicateM 119 (limited db ("requests/" ++ show n) 120 60)
   answers <- mapM (\k -> asking db k [] "GET" "/me" []) keys
   let wait = [w | (429, j) <- answers, Right w <- [fromJson (at ["error", "details", "retryAfter"] j)]] :: [Int]
   pure (conjoin [map fst answers === [200, 429], counterexample (show wait) (all (\w -> w > 0 && w <= 60) wait && length wait == 1)])

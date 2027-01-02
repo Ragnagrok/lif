@@ -90,7 +90,7 @@ happens db s ids step what luck = do
        i <- pure (fromMaybe 0 (ids !! mod n 2))
        b <- transaction db (buyOne set code Nothing "comprador" i Nothing code Nothing) >>= must "buy"
        let parts = if mod n 2 == 0 then [Just (units (1 + mod luck 400)), parseAmount (show (mod luck 300) ++ "." ++ show (10 + mod luck 90))] else [Nothing]
-       forM_ (zip [1 :: Int ..] parts) $ \(k, amount) -> transaction db (confirm Nothing s (Confirm {code = b.code, branch = Nothing, amount, key = code ++ show k}))
+       forM_ (zip [1 :: Int ..] parts) $ \(k, amount) -> void (transaction db (confirm Nothing s (Confirm {code = b.code, branch = Nothing, amount, key = code ++ show k})))
        pure "sold and redeemed"
       | n < 12 -> ("closed: " ++) . show <$> always db (closePeriod set today s.merchant)
       | n < 14 -> on' "invoice" (\i -> sendInvoice s (i, Upload {name = "f.pdf", type_ = "application/pdf", content = base64Encode ("%PDF-1.4 " ++ show s.merchant ++ show step), width = 0}))
@@ -131,14 +131,16 @@ silence db s = do
         now <- today
         -- so many working days ago: the last day from which as many have gone by
         let since = head [d | n <- [0 .. 40], let d = addDays now (-n), workingDays days d <= now]
+            -- at a weekend the tenth is a day that is over
+            late = maybe False (\d -> workingDays 10 d < now) since
         always db (change i (\x -> [x.assumedFrom .= val (startOf buenosAires =<< since)]))
         replicateM_ 2 (always db (assume (PayoutsId i) >> remind set (PayoutsId i)))
-        always db (payoutsOf (Just s.merchant) (Just i)) >>= \ps -> pure (any (\p -> p.received /= Nothing) ps)
+        always db (payoutsOf (Just s.merchant) (Just i)) >>= \ps -> pure (any (\p -> p.received /= Nothing) ps, late)
       asked' = always db (sql [T "select count(*) from lif_mail where subject like '%STL-9000%' and address = (select u.email from users u join members m on m.user_id = u.id where m.merchant_id = ", P (put s.merchant), T ")"])
   rs <- mapM after [1, 4, 5, 9, 10]
   n <- asked'
-  late <- after 11
-  pure (["it was taken as received at " ++ show rs | or rs] ++ ["it was not taken as received" | not late] ++ ["it was asked " ++ show n | n /= [[put (1 :: Int)]]])
+  (received', _) <- after 11
+  pure (["it was taken as received, and should have been, at " ++ show rs | any (uncurry (/=)) rs] ++ ["it was not taken as received" | not received'] ++ ["it was asked " ++ show n | n /= [[put (1 :: Int)]]])
 
 main :: IO ()
 main = do

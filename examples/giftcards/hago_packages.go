@@ -9,6 +9,7 @@ package main
 import (
 	_ "github.com/Ragnagrok/lif"
 	_ "github.com/Ragnagrok/lif/clock"
+	_ "github.com/Ragnagrok/lif/oidc"
 	_ "github.com/Ragnagrok/lif/oidc/pretend"
 	_ "github.com/Ragnagrok/lif/pdf"
 	_ "github.com/Ragnagrok/lif/pg"

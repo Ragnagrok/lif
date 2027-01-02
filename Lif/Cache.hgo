@@ -45,7 +45,7 @@ remembered cache k = go 0
     go after = modifyMVar cache.kept (look after) >>= \case
       Have v -> pure v
       Wait e -> readMVar e.value >>= either error (pure . snd)
-      Later e -> readMVar e.value >> go e.number
+      Later e -> readMVar e.value >>= \_ -> go e.number
     look after s = do
       now <- getCurrentTime
       case Map.lookup k s.entries of

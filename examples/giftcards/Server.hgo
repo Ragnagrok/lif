@@ -203,7 +203,7 @@ whoIn r = case cookie session r of
 counted :: DB -> Request -> IO (Maybe Who)
 counted db r = do
   who <- whoAsks db r
-  forM_ who (\w -> let UsersId n = w.user in limited db ("requests/" ++ show n) 120 60)
+  forM_ who (\w -> let UsersId n = w.user in void (limited db ("requests/" ++ show n) 120 60))
   pure who
 
 buyerOf :: Request -> Maybe String
